@@ -133,20 +133,21 @@ Every transition in the state machine appends one event. Seq 0 is always `CONSEN
 | `OPTION_CHOSEN` | DECIDED (selects) | `variantId`, `verdictKind`, `join` (`kind`, `where-worn` key) or absent, `minClearanceUm`, `basis{}`, `relaxation` or absent; refs `layout` | No |
 | `APPROVAL_SHOWN` | DECIDED | `chosenLayoutHash`, `locale`; refs `image` (its hash is the record of what was shown) | No |
 | `APPROVED` | DECIDED to CUTTING | `shownSeq`, `shownImageHash`, `chosenLayoutHash`, `approverMethod` (`TAP`), `joinAcknowledged`, `keyLevel`, optional `note` | **Yes** |
-| `REFUSED` | DECIDED (stays) | `shownSeq`, `reason` (`TOO_TIGHT`, `PREFERS_OTHER`, `OTHER`), optional `note` | **Yes** |
+| `REFUSED` | DECIDED (stays) | `shownSeq`, `reason` (`TOO_TIGHT`, `PREFERS_OTHER`, `OTHER`), `keyLevel`, optional `note` | **Yes** |
 | `APPROVED_REMOTELY` | DECIDED to CUTTING | `note` (required), `channel` (`WHATSAPP`, `CALL`, `OTHER`), `chosenLayoutHash`, `cardHash` of the proposal card sent (the `card` ref of its `CARD_ISSUED`), `keyLevel`; optional ref `evidence` | **Yes** |
 | `CARD_ISSUED` | none | `forSeq` (the event the card is for: `APPROVAL_SHOWN`, `APPROVED`, `APPROVED_REMOTELY` or `REFUSED`), `shopName` and `orderLabel` as printed; refs `card` (the `CARD_DOC`, added by the store). The image and PDF are renderings kept in cache; they are not stored and their hashes are not recorded | No |
 | `CUT_RECORDED` | CUTTING to CUTTING | `pieceIds[]`, `staleResult` (`SAME`, `SLID`), `slideUm{dx,dy}`, `rotMicroDeg`, `deviationUm{pieceId:max}`, `outcome` (`UNCHANGED`); refs `raster`, `cloth`, `layout` (re-solved remainder) | No |
 | `REPLANNED` | CUTTING to DECIDED | `reason` (`OPTION_CHANGED`, `JOIN_ADDED`, `FLAW_FOUND`, `CLOTH_CHANGED`), `previousLayoutHash`, `previousApprovalSeq`; refs `cloth`, `board` | No |
 | `STALE_PLAN_REFUSED` | none (CUTTING stays, locked) | `residualUm`, `thresholdUm` (half guard), `plannedClothHash`; refs `cloth_now` | No |
-| `ORDER_COMPLETED` | CUTTING to DONE | `piecesDone`, `remnantAreaMm2` or absent | **Yes** |
-| `ORDER_STOPPED` | READ, ORDERED, DECIDED or CUTTING to STOPPED | `reason` (`NO_FIT`, `ALL_REFUSED`, `ABANDONED`, `TAILOR_STOPPED`), `basis{}` and `shortfallMm` summary when the reason is `NO_FIT` | **Yes** |
+| `ORDER_COMPLETED` | CUTTING to DONE | `piecesDone`, `remnantAreaMm2` or absent, `keyLevel` | **Yes** |
+| `ORDER_STOPPED` | READ, ORDERED, DECIDED or CUTTING to STOPPED | `reason` (`NO_FIT`, `ALL_REFUSED`, `ABANDONED`, `TAILOR_STOPPED`), `basis{}` and `shortfallMm` summary when the reason is `NO_FIT`, `keyLevel` | **Yes** |
 
 Notes.
 - `CUT_RECORDED` for a re-check includes a new `raster` and `cloth`; the new still is discarded after rectification (section 9).
 - A new photo after a cut that finds the shape changed appends `STALE_PLAN_REFUSED`. When the tailor retakes, the photo is an `INTAKE_CAPTURED` with `phase` `RECHECK` (state stays CUTTING), followed by `CUT_RECORDED` if the cloth now matches the plan, or `REPLANNED` with reason `CLOTH_CHANGED` (back to DECIDED, new approval needed) if it does not.
 - `basis{}` is `{gridUm, turns[], guardUm, pieceGapUm, proof, joinsTried, foldScheme, residualRmsUm, captureMode, partial, accuracyMeasured}`: the data for the stated-basis line (FR-04). Solver `millis` and `nodes` are deliberately not in it (section 5).
 - **A caller never computes a hash.** Every hash in a payload is one of three things: a ref the store fills in from the event's `docs`; a value the caller copies from the `refs` an earlier `append` returned (`chosenLayoutHash`, `shownImageHash`, `plannedClothHash`, the `cardHash` in `APPROVED_REMOTELY`); or a field the store derives itself (`surveyHash`, `inputsHash`). The card's hash is needed before the card can be drawn, because it is inside the QR, so the store builds `CARD_DOC` and returns it with its hash (`OrderStore.cardDoc`); the caller appends `CARD_ISSUED` (the store adds the `card` ref) and renders the image and PDF from that document.
+- **`keyLevel` is on every signed payload** (`APPROVED`, `APPROVED_REMOTELY`, `REFUSED`, `ORDER_COMPLETED`, `ORDER_STOPPED`) and is filled by the store, which owns the key; a caller leaves it unset. A card's signing line comes from the `keyLevel` of its `forSeq` event. A proposal card is for an unsigned event and prints no signing line.
 - **Which event a card belongs to.** A card is always for one event, `forSeq`, and its kind follows that event's type. For `APPROVED` or `APPROVED_REMOTELY` it is an approval card; for `REFUSED`, a refusal card; for `APPROVAL_SHOWN`, a proposal card, watermarked `NOT YET APPROVED`. `Share for approval` (customer not present) appends `APPROVAL_SHOWN` with the image to be sent, then `CARD_ISSUED` for that event; this is the card `APPROVED_REMOTELY.cardHash` names. Once the reply is recorded, an approval card can be issued for the `APPROVED_REMOTELY` event as usual. The QR and short hash on any card carry the `eventHash` of its own `forSeq` event.
 - **Reading back.** `OrderEvent.refs` gives every event's role-to-hash map, `OrderStore.payload` returns an event's payload (with the refs and hashes the store filled in) and `OrderStore.read` returns a stored document as `Present(file)` or, after compaction, `Pruned(at)`. Every document is a real file once stored, including one supplied in memory. An unknown hash is a programmer error and throws. An order resumed after a restart therefore has every earlier hash and document without keeping anything in memory.
 - **The order label** is set with `OrderStore.setLabel`. It lives in the `order` row, outside the chain, and can change at any time. A card records the label and shop name as printed in its own `CARD_ISSUED` event, so `CARD_DOC` is still derived from the record alone and a later rename does not alter a card already issued. `cardDoc` always builds from the record and the current label and shop name: if nothing has changed, the document and its hash equal the card already issued and it is shared again with no new event; after a rename it is a new card with its own `CARD_ISSUED`, and both cards verify.
@@ -219,7 +220,7 @@ Step 4: `signature` = ECDSA P-256 with SHA-256 over the same 324 body bytes, DER
 | Attestation | Request with a random 32-byte challenge; keep the chain if returned. |
 | Export | Non-exportable (private key never leaves the Keystore). The public key is copied to `signing_key.spki`. |
 
-**Phone without hardware-backed keys.** The level is recorded as `SOFTWARE` in `signing_key`, in the `keyLevel` field of each signed payload, and on the card ("signed with a software key; weaker protection"). Signing still works. If key generation fails outright, the approval still goes ahead with `kid` and `signature` absent and `keyLevel` `NONE`; verification returns `Ok` with the warning `UNSIGNED_APPROVAL`, and the card says "not signed on this phone". Blocking the approval instead is open item 1.
+**Phone without hardware-backed keys.** The level is recorded as `SOFTWARE` in `signing_key`, in the `keyLevel` field of each signed payload, and on the card ("signed with a software key; weaker protection"). Signing still works. If key generation fails outright, the approval (or any other signed event) still goes ahead with `kid` and `signature` absent and `keyLevel` `NONE`; verification returns `Ok` with the warning `UNSIGNED_APPROVAL`, and the card says "not signed on this phone". Blocking the approval instead is open item 1.
 
 **Key loss.** Clearing app data or reinstalling deletes the key and the database together. If only the key is missing, old events still verify from `spki`; new approvals generate the next alias and a new `signing_key` row.
 
@@ -253,7 +254,7 @@ The card is a rendering of `CARD_DOC`, a canonical document derived only from th
 | Intake condition | Flaw count, each flaw's note, from `FLAW_ADDED` with phase `INTAKE` |
 | Chosen option | `variantId` name, relaxation, join and where it sits when worn |
 | Stated basis line | Template below |
-| Signing line | "Signed with a hardware key" / "software key" / "not signed" from `keyLevel` |
+| Signing line | "Signed with a hardware key" / "software key" / "not signed" from the `keyLevel` of the event at `forSeq`; none on a proposal card |
 | Short hash, app version | First 12 hex of `eventHash` of the event at `forSeq`, grouped `XXXX-XXXX-XXXX`, uppercase; `av` as "v0.1.0 (1)" |
 | QR | See below |
 | Footer | "The time is this phone's clock. The record shows what was shown and tapped on this phone." (08-privacy-security limits) |
