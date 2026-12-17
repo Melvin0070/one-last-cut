@@ -4,13 +4,12 @@ kotlin = "2.4.21"
 androidMinSdk = "31"
 androidTargetSdk = "36"
 androidCompileSdk = "37"
+androidCompileSdkMinor = "1"   # Compose BOM 2026.12.00 needs 37.1 or later
 androidBuildTools = "36.0.0"
 
 coroutines = "1.11.0"
 serialization = "1.13.0"
-# The pinned 2026.12.00 compiles only against platform 37.1 or later; 2026.09.00 is the newest that accepts 37.0.
-# Once 37.1 is installed, move this and set the minor API level beside compileSdk in build.gradle.kts.
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 activity = "1.13.0"
 
 # Placeholders: no library entry uses these yet. The ticket that first needs the library adds its

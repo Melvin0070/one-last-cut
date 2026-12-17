@@ -10,7 +10,7 @@ Every library, build plugin and model this repository uses. Add the row in the c
 | Kotlin coroutines (Android) | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines | Main dispatcher |
 | kotlinx.serialization (core) | `org.jetbrains.kotlinx:kotlinx-serialization-core` | 1.13.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.serialization | Serialisable contract types |
 | kotlinx.serialization (JSON) | `org.jetbrains.kotlinx:kotlinx-serialization-json` | 1.13.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.serialization | Reading the canned documents |
-| Compose BOM | `androidx.compose:compose-bom` | 2026.09.00 | Apache-2.0 | https://developer.android.com/develop/ui/compose/bom | Versions of the Compose libraries below |
+| Compose BOM | `androidx.compose:compose-bom` | 2026.12.00 | Apache-2.0 | https://developer.android.com/develop/ui/compose/bom | Versions of the Compose libraries below |
 | Compose UI | `androidx.compose.ui:ui` | from the BOM | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/compose-ui | User interface |
 | Compose Material 3 | `androidx.compose.material3:material3` | from the BOM | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/compose-material3 | User interface |
 | AndroidX Activity Compose | `androidx.activity:activity-compose` | 1.13.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/activity | Single activity hosting Compose; brings AndroidX Lifecycle |

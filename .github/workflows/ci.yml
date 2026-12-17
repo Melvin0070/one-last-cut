@@ -27,7 +27,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Install SDK packages
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
 
       # Also runs the unit tests, lint, the offline-manifest check and the THIRD_PARTY.md check.
       - name: Build and check

@@ -17,7 +17,9 @@ val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 fun sdk(alias: String) = catalog.findVersion(alias).get().requiredVersion.toInt()
 
 fun CommonExtension.sharedAndroidConfig() {
-    compileSdk = sdk("androidCompileSdk")
+    compileSdk {
+        version = release(sdk("androidCompileSdk")) { minorApiLevel = sdk("androidCompileSdkMinor") }
+    }
     buildToolsVersion = catalog.findVersion("androidBuildTools").get().requiredVersion
     defaultConfig.minSdk = sdk("androidMinSdk")
     compileOptions.sourceCompatibility = JavaVersion.VERSION_17
