@@ -1,0 +1,55 @@
+package com.onelastcut.app
+
+import com.onelastcut.core.model.CaptureController
+import com.onelastcut.core.model.CaptureMode
+import com.onelastcut.core.model.ClothReader
+import com.onelastcut.core.model.CutVerifier
+import com.onelastcut.core.model.Drafter
+import com.onelastcut.core.model.GuidanceBuilder
+import com.onelastcut.core.model.LayoutSolver
+import com.onelastcut.core.model.ModelRuntime
+import com.onelastcut.core.model.OptionPlanner
+import com.onelastcut.core.model.OrderStore
+import com.onelastcut.core.model.PreviewRenderer
+import com.onelastcut.core.model.Rectifier
+import com.onelastcut.core.model.RunLog
+import com.onelastcut.core.model.Speaker
+import com.onelastcut.core.model.StalePlanCheck
+import com.onelastcut.core.model.TableSurvey
+import com.onelastcut.core.model.fakes.Canned
+import com.onelastcut.core.model.fakes.FakeCaptureController
+import com.onelastcut.core.model.fakes.FakeClothReader
+import com.onelastcut.core.model.fakes.FakeCutVerifier
+import com.onelastcut.core.model.fakes.FakeDrafter
+import com.onelastcut.core.model.fakes.FakeGuidanceBuilder
+import com.onelastcut.core.model.fakes.FakeLayoutSolver
+import com.onelastcut.core.model.fakes.FakeModelRuntime
+import com.onelastcut.core.model.fakes.FakeOptionPlanner
+import com.onelastcut.core.model.fakes.FakeOrderStore
+import com.onelastcut.core.model.fakes.FakePreviewRenderer
+import com.onelastcut.core.model.fakes.FakeRectifier
+import com.onelastcut.core.model.fakes.FakeRunLog
+import com.onelastcut.core.model.fakes.FakeSpeaker
+import com.onelastcut.core.model.fakes.FakeStalePlanCheck
+
+/**
+ * The composition root: the only place that names an implementation. Each workstream replaces its own default here
+ * when its module is ready.
+ */
+class AppGraph(
+    val survey: TableSurvey = Canned.survey,
+    val capture: CaptureController = FakeCaptureController(),
+    val rectifier: Rectifier = FakeRectifier(),
+    val readers: Map<CaptureMode, ClothReader> = CaptureMode.entries.associateWith(::FakeClothReader),
+    val drafter: Drafter = FakeDrafter(),
+    val solver: LayoutSolver = FakeLayoutSolver(),
+    val planner: OptionPlanner = FakeOptionPlanner(),
+    val previews: PreviewRenderer = FakePreviewRenderer(),
+    val guidance: GuidanceBuilder = FakeGuidanceBuilder(),
+    val staleCheck: StalePlanCheck = FakeStalePlanCheck(),
+    val cutVerifier: CutVerifier = FakeCutVerifier(),
+    val models: ModelRuntime = FakeModelRuntime(),
+    val speaker: Speaker = FakeSpeaker(),
+    val orders: OrderStore = FakeOrderStore(),
+    val runLog: RunLog = FakeRunLog(),
+)

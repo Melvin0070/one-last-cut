@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">One Last Cut</string>
+
+    <!-- Skeleton walk-through. T-701 removes these with the screen. -->
+    <string name="walk_on_fakes">Skeleton build: every result on this screen is canned</string>
+    <string name="walk_no_order">No order yet</string>
+    <string name="walk_event">%1$d  %2$s</string>
+    <string name="walk_next">Next: %1$s</string>
+    <string name="walk_stop">Stop this order</string>
+    <string name="walk_restart">Start another order</string>
+    <string name="step_consent">customer notice</string>
+    <string name="step_capture">photograph the cloth</string>
+    <string name="step_read">confirm the cloth</string>
+    <string name="step_enter_order">enter the order</string>
+    <string name="step_decide">check the options</string>
+    <string name="step_approve">customer approves</string>
+    <string name="step_cut">mark and cut</string>
+    <string name="step_finish">finish</string>
+</resources>
