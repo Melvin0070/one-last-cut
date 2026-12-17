@@ -60,7 +60,7 @@ flowchart TB
 | `vision:capture` | CameraX session, pre-shutter gates, auto-shutter | Yes | A |
 | `vision:rectify` | Tag detection, homography, residual audit, metric raster | Yes (OpenCV) | A |
 | `vision:reading` | Outline, border, cut-outs, flaws, repeat; AI, classic and manual implementations; edge snap and uncertainty | Yes (OpenCV) | V |
-| `ml` | Model loading, backend chain, self-test, inference log | Yes (LiteRT) | A |
+| `ml` | Model loading, backend chain, self-test; reports the facts of each run (the caller writes the inference log entry) | Yes (LiteRT) | A |
 | `speech` | Templated sentences, text-to-speech, optional speech input | Yes | A |
 | `orders` | Order store, event chain, approval signing, card and PDF export | Yes (Room, Keystore) | A |
 | `app` | Compose screens, navigation, composition root, probe and log screens | Yes | A |
@@ -245,7 +245,10 @@ interface PreviewRenderer  { fun render(plan: RectifiedPlan, layout: Layout): Pr
 interface GuidanceBuilder  { fun marking(cloth: ClothRecord, layout: Layout, pieces: List<Piece>): MarkingPlan }
 interface StalePlanCheck   { fun compare(planned: ClothRecord, now: ClothRecord, guard: Mm): StaleResult }    // Same | Slid | Changed
 interface ModelRuntime     { suspend fun selfTest(): BackendReport; suspend fun warm(model: ModelId); suspend fun run(model: ModelId, inputs: Map<String, Tensor>): InferenceResult; fun release(model: ModelId) }
-                                                                                                             // InferenceResult: named output tensors, backend that ran, nodes delegated, timings
+                                                                                                             // InferenceResult: named output tensors + facts: InferenceFacts. The caller of run() writes the log entry
+data class InferenceFacts(val modelSha256: Sha256, val runtimeVersion: String, val delegateVersion: String?, val requested: List<Backend>, val actual: Backend,
+                          val delegateStatus: String, val fallback: FallbackReason?, val nodesDelegated: Int, val nodesTotal: Int, val cacheHit: Boolean,
+                          val timings: InferenceTimings, val device: DeviceFacts)   // DeviceFacts: pssMbPeak, thermalStatus, thermalHeadroom, batteryPct, socModel, deviceModel, pageSize
 interface Speaker          { fun say(step: SpokenText, locale: Locale) }
 interface OrderStore       { suspend fun open(consent: EventDraft): OrderId; fun orders(): Flow<List<OrderSummary>>; fun order(orderId: OrderId): Flow<OrderSummary>; suspend fun delete(orderId: OrderId)
                              suspend fun payload(orderId: OrderId, seq: Int): Payload; suspend fun read(orderId: OrderId, hash: Sha256): StoredDoc    // read back, for resume

@@ -201,6 +201,8 @@ Before each encode, read `PowerManager.currentThermalStatus` and `getThermalHead
 
 One `LogEntry` per inference through `RunLog`, JSONL in the order's log, and a chip on screen ("Outline · NPU · 34 ms").
 
+**Who writes it.** The caller of `ModelRuntime.run` writes the entry, because only the caller knows the order, capture, mode and stage, and the result figures exist only after its own post-processing. `ml` logs nothing for a run; it returns what it knows as `InferenceResult.facts` (the Runtime, Timing, Device and Fallback groups, plus `model_sha256`). `vision:reading` adds the Identity and Result groups and records the entry once the stage is finished. The one exception is the self-test: `ml` is its own caller there, so `ml` writes the `selftest` entries. On a `selftest` entry `order_id`, `capture_id` and `mode` are absent, and the Result group is absent. On `encode` and `tile_encode` entries the Result group is absent; `delegate_version` is absent on CPU.
+
 | Group | Fields |
 |---|---|
 | Identity | `ts`, `order_id`, `capture_id`, `mode`, `stage` (`selftest`, `encode`, `decode`, `tile_encode`), `model_id`, `model_sha256` |
