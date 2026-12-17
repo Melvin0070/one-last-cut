@@ -134,8 +134,8 @@ Every transition in the state machine appends one event. Seq 0 is always `CONSEN
 | `APPROVAL_SHOWN` | DECIDED | `chosenLayoutHash`, `locale`; refs `image` (its hash is the record of what was shown) | No |
 | `APPROVED` | DECIDED to CUTTING | `shownSeq`, `shownImageHash`, `chosenLayoutHash`, `approverMethod` (`TAP`), `joinAcknowledged`, `keyLevel`, optional `note` | **Yes** |
 | `REFUSED` | DECIDED (stays) | `shownSeq`, `reason` (`TOO_TIGHT`, `PREFERS_OTHER`, `OTHER`), optional `note` | **Yes** |
-| `APPROVED_REMOTELY` | DECIDED to CUTTING | `note` (required), `channel` (`WHATSAPP`, `CALL`, `OTHER`), `chosenLayoutHash`, `cardHash` of the card sent, `keyLevel`; optional ref `evidence` | **Yes** |
-| `CARD_ISSUED` | none | `forSeq`, `shopName` and `orderLabel` as printed; refs `card` (the `CARD_DOC`, added by the store). The image and PDF are renderings kept in cache; they are not stored and their hashes are not recorded | No |
+| `APPROVED_REMOTELY` | DECIDED to CUTTING | `note` (required), `channel` (`WHATSAPP`, `CALL`, `OTHER`), `chosenLayoutHash`, `cardHash` of the proposal card sent (the `card` ref of its `CARD_ISSUED`), `keyLevel`; optional ref `evidence` | **Yes** |
+| `CARD_ISSUED` | none | `forSeq` (the event the card is for: `APPROVAL_SHOWN`, `APPROVED`, `APPROVED_REMOTELY` or `REFUSED`), `shopName` and `orderLabel` as printed; refs `card` (the `CARD_DOC`, added by the store). The image and PDF are renderings kept in cache; they are not stored and their hashes are not recorded | No |
 | `CUT_RECORDED` | CUTTING to CUTTING | `pieceIds[]`, `staleResult` (`SAME`, `SLID`), `slideUm{dx,dy}`, `rotMicroDeg`, `deviationUm{pieceId:max}`, `outcome` (`UNCHANGED`); refs `raster`, `cloth`, `layout` (re-solved remainder) | No |
 | `REPLANNED` | CUTTING to DECIDED | `reason` (`OPTION_CHANGED`, `JOIN_ADDED`, `FLAW_FOUND`, `CLOTH_CHANGED`), `previousLayoutHash`, `previousApprovalSeq`; refs `cloth`, `board` | No |
 | `STALE_PLAN_REFUSED` | none (CUTTING stays, locked) | `residualUm`, `thresholdUm` (half guard), `plannedClothHash`; refs `cloth_now` | No |
@@ -147,7 +147,8 @@ Notes.
 - A new photo after a cut that finds the shape changed appends `STALE_PLAN_REFUSED`. When the tailor retakes, the photo is an `INTAKE_CAPTURED` with `phase` `RECHECK` (state stays CUTTING), followed by `CUT_RECORDED` if the cloth now matches the plan, or `REPLANNED` with reason `CLOTH_CHANGED` (back to DECIDED, new approval needed) if it does not.
 - `basis{}` is `{gridUm, turns[], guardUm, pieceGapUm, proof, joinsTried, foldScheme, residualRmsUm, captureMode, partial, accuracyMeasured}`: the data for the stated-basis line (FR-04). Solver `millis` and `nodes` are deliberately not in it (section 5).
 - **A caller never computes a hash.** Every hash in a payload is one of three things: a ref the store fills in from the event's `docs`; a value the caller copies from the `refs` an earlier `append` returned (`chosenLayoutHash`, `shownImageHash`, `plannedClothHash`, the `cardHash` in `APPROVED_REMOTELY`); or a field the store derives itself (`surveyHash`, `inputsHash`). The card's hash is needed before the card can be drawn, because it is inside the QR, so the store builds `CARD_DOC` and returns it with its hash (`OrderStore.cardDoc`); the caller appends `CARD_ISSUED` (the store adds the `card` ref) and renders the image and PDF from that document.
-- **Reading back.** `OrderEvent.refs` gives every event's role-to-hash map, `OrderStore.payload` returns an event's payload and `OrderStore.read` returns a stored document. An order resumed after a restart therefore has every earlier hash and document without keeping anything in memory.
+- **Which event a card belongs to.** A card is always for one event, `forSeq`, and its kind follows that event's type. For `APPROVED` or `APPROVED_REMOTELY` it is an approval card; for `REFUSED`, a refusal card; for `APPROVAL_SHOWN`, a proposal card, watermarked `NOT YET APPROVED`. `Share for approval` (customer not present) appends `APPROVAL_SHOWN` with the image to be sent, then `CARD_ISSUED` for that event; this is the card `APPROVED_REMOTELY.cardHash` names. Once the reply is recorded, an approval card can be issued for the `APPROVED_REMOTELY` event as usual. The QR and short hash on any card carry the `eventHash` of its own `forSeq` event.
+- **Reading back.** `OrderEvent.refs` gives every event's role-to-hash map, `OrderStore.payload` returns an event's payload (with the refs and hashes the store filled in) and `OrderStore.read` returns a stored document as `Present(file)` or, after compaction, `Pruned(at)`. Every document is a real file once stored, including one supplied in memory. An unknown hash is a programmer error and throws. An order resumed after a restart therefore has every earlier hash and document without keeping anything in memory.
 - **The order label** is set with `OrderStore.setLabel`. It lives in the `order` row, outside the chain, and can change at any time. A card records the label and shop name as printed in its own `CARD_ISSUED` event, so `CARD_DOC` is still derived from the record alone and a later rename does not alter a card already issued. `cardDoc` always builds from the record and the current label and shop name: if nothing has changed, the document and its hash equal the card already issued and it is shared again with no new event; after a rename it is a new card with its own `CARD_ISSUED`, and both cards verify.
 - `APPROVED` is signed over a chain that already contains the shown image's hash, so the signature covers what the customer saw. Unsigned events are covered by every later signature through the chain.
 - Approval moves the order straight to CUTTING (there is no separate approved state). READ to ORDERED needs both `CLOTH_CONFIRMED` and `ORDER_ENTERED`, in either order. A no-fit re-plan returns the order to DECIDED; it is stopped only by `ORDER_STOPPED`.
@@ -246,29 +247,29 @@ The card is a rendering of `CARD_DOC`, a canonical document derived only from th
 | Field | Source |
 |---|---|
 | Shop name, order label or number | `CARD_ISSUED` (`shopName`, `orderLabel` as printed); the order number from `order` |
-| Date and time with offset | `APPROVED` `t` and `tzMin`, printed as "17 Dec 2026, 3:45 pm (UTC+5:30)" |
-| Approval kind | "Approved on the shop's phone" or "Approved remotely, [channel], [note]" (never styled as the same) |
+| Date and time with offset | `t` and `tzMin` of the event at `forSeq`, printed as "17 Dec 2026, 3:45 pm (UTC+5:30)" |
+| Approval kind | From the type of the event at `forSeq`: "Approved on the shop's phone", "Approved remotely, [channel], [note]", "Refused", or the watermark "NOT YET APPROVED" on a proposal card (never styled as the same) |
 | Cloth photo with the chosen layout drawn on it | `APPROVAL_IMAGE`, the same bytes the customer saw |
 | Intake condition | Flaw count, each flaw's note, from `FLAW_ADDED` with phase `INTAKE` |
 | Chosen option | `variantId` name, relaxation, join and where it sits when worn |
 | Stated basis line | Template below |
 | Signing line | "Signed with a hardware key" / "software key" / "not signed" from `keyLevel` |
-| Short hash, app version | First 12 hex of `eventHash` of the approval event, grouped `XXXX-XXXX-XXXX`, uppercase; `av` as "v0.1.0 (1)" |
+| Short hash, app version | First 12 hex of `eventHash` of the event at `forSeq`, grouped `XXXX-XXXX-XXXX`, uppercase; `av` as "v0.1.0 (1)" |
 | QR | See below |
 | Footer | "The time is this phone's clock. The record shows what was shown and tapped on this phone." (08-privacy-security limits) |
 
 **Stated-basis line** (FR-04), one function, same output on every phone, lengths always in millimetres:
 `Checked on a 2.0 mm grid, turns 0° and 180°, guard band 6.5 mm, table error 0.8 mm rms, cloth read by AI, whole cloth.` The last clause is "partial cloth" when `partial` is true; when `accuracyMeasured` is false the clause "accuracy not yet measured" is added after the guard band figure; the reading clause is "by AI", "by classic edge finding" or "by hand".
 
-**QR content**, plain text, no URL: `OLC1:<eventHash>:<cardHash>` with `cardHash` the SHA-256 of `CARD_DOC`. Example: `OLC1:cd448e66c4570a4d06cd362c87bbdde32340287e8648cf5179c7aee0b2ed5e4d:33e0fea8a99342c0200c51bcd3ee2eec763258e94c32321251e47111dbf2d03b`. About 134 characters, fits a version 7 code at medium correction.
+**QR content**, plain text, no URL: `OLC1:<eventHash>:<cardHash>` with `eventHash` that of the event at `forSeq` and `cardHash` the SHA-256 of `CARD_DOC`. Example: `OLC1:cd448e66c4570a4d06cd362c87bbdde32340287e8648cf5179c7aee0b2ed5e4d:33e0fea8a99342c0200c51bcd3ee2eec763258e94c32321251e47111dbf2d03b`. About 134 characters, fits a version 7 code at medium correction.
 
-**PDF.** One A5 page: the approval JPEG embedded as is, text as vector, the same QR. Generated with `android.graphics.pdf.PdfDocument`; no library. Written to `cacheDir/exports`, shared through `FileProvider`. `CARD_ISSUED` records the render hashes for provenance only; PNG and PDF bytes may differ between phones, so they are never the verification anchor.
+**PDF.** One A5 page: the approval JPEG embedded as is, text as vector, the same QR. Generated with `android.graphics.pdf.PdfDocument`; no library. Written to `cacheDir/exports`, shared through `FileProvider`. PNG and PDF bytes may differ between phones, so they are never recorded and never the verification anchor; `CARD_DOC` is.
 
 **Re-verifying a card** (scan the QR, or type the short hash):
 1. Look up `eventHash` (or the short prefix; more than one match is shown as a list).
 2. Run deep `verify`. Any failure is shown with the codes in section 6.
-3. Find the `CARD_ISSUED` event for that approval whose `card` ref equals the QR's `cardHash`, rebuild `CARD_DOC` from the record and that event's printed label and shop name, and compare hashes. No such event, or a different hash, gives `CARD_FIELDS`: "The card's details differ from the record."
-4. Show the result: "Matches the record on this phone: order 42, approved 17 Dec 2026 3:45 pm", with warnings. No match: `CARD_NOT_FOUND`: "No record on this phone matches this card. It was made on another phone or the order was deleted."
+3. Find the `CARD_ISSUED` event with that event as `forSeq` whose `card` ref equals the QR's `cardHash`, rebuild `CARD_DOC` from the record and that event's printed label and shop name, and compare hashes. No such event, or a different hash, gives `CARD_FIELDS`: "The card's details differ from the record."
+4. Show the result: "Matches the record on this phone: order 42, approved 17 Dec 2026 3:45 pm", with warnings. For a proposal card the result states what followed: "This card is a proposal. Order 42 was approved remotely on 17 Dec 2026 3:45 pm", "was refused on ..." or "has no reply recorded". No match: `CARD_NOT_FOUND`: "No record on this phone matches this card. It was made on another phone or the order was deleted."
 
 Re-verification checks the QR, not the picture. A card whose printed text was edited in an image editor is caught only by comparing it to the screen. This is stated on the verify screen.
 
@@ -314,7 +315,7 @@ Crash during deletion: the database commits first; leftover directories are remo
 
 **Retention prompt.** On a cold start, if any order's `closedMs` (or `lastActivityMs` for unfinished orders) is older than `retentionMonths`, and `lastRetentionPromptMs` is more than 30 days ago, show one dialog: "N orders are older than 12 months (about X MB). Review, Delete, Keep." Review lists them with date, label and size. Nothing is deleted without a tap. Unfinished orders are listed separately with a warning. "Keep" sets `lastRetentionPromptMs` to now. Deleting through the prompt writes a `deletion_receipt` with scope `RETENTION`.
 
-**Compaction** is separate from deletion. `compactAfterDays` after `closedMs`, the app deletes the `STILL` and re-check `RASTER` files and marks the `blob` rows `PRUNED`, keeping hashes. The chain is untouched; `verify` reports `PRUNED`. The intake raster, approval image and all JSON documents are kept, so a card still verifies and can be re-rendered.
+**Compaction** is separate from deletion. `compactAfterDays` after `closedMs`, the app deletes the `STILL` and re-check `RASTER` files and marks the `blob` rows `PRUNED`, keeping hashes. The chain is untouched; `verify` reports `PRUNED` and `OrderStore.read` returns `Pruned` for such a file, which screens show as "photo removed to save space". The intake raster, approval image and all JSON documents are kept, so a card still verifies and can be re-rendered.
 
 ## 10. Schema versioning and migration
 

@@ -409,7 +409,7 @@ Purpose: know the phone in the first hour. Content: SoC, RAM, page size, Android
 3. Consent line: EN `I agree this cloth is cut this way.` HI `मैं सहमत हूँ कि यह कपड़ा इसी तरह काटा जाए।` With a join, a second line: EN `I agree to one join under the left arm.` HI `मैं बाईं बाँह के नीचे एक जोड़ के लिए सहमत हूँ।`
 4. After approve: a full-screen confirmation `Approved, 4:12 pm` with the approval haptic, then the card (S14) in tailor mode.
 5. After refuse: `Not approved. Choose another option.` and back to S11 with that option marked `Refused`.
-6. `Share for approval` (customer not present) creates the card watermarked `NOT YET APPROVED`; marking stays locked.
+6. `Share for approval` (customer not present) creates the card watermarked `NOT YET APPROVED`; marking stays locked. It is a proposal card with its own QR and short hash (06-data-model, section 4); the approval card is issued after her reply is recorded.
 
 ### 7.4 Approval card contents
 
