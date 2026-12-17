@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "chore(ci)" }
+    groups:
+      actions: { patterns: ["*"] }
+
+  # These pull requests fail until THIRD_PARTY.md is updated to match, which is intended.
+  - package-ecosystem: gradle
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "chore(build)" }
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
+    ignore:
+      # Kotlin, AGP and Gradle are raised together by hand.
+      - dependency-name: "org.jetbrains.kotlin*"
+      - dependency-name: "com.android.*"
+      - dependency-name: "gradle*"

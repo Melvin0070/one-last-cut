@@ -1,0 +1,7 @@
+# Shared contracts and repository rules. Everything else is reviewed against its ticket.
+/core/model/src/main/     @Melvin0070
+/docs/decisions/          @Melvin0070
+/docs/architecture/       @Melvin0070
+/.github/                 @Melvin0070
+/.claude/                 @Melvin0070
+/AGENTS.md                @Melvin0070

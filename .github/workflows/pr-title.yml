@@ -1,0 +1,23 @@
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # The title becomes the commit subject on main when a pull request is squashed.
+      - name: Conventional Commits title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|chore|refactor|docs|test|perf)(\([a-z0-9-]+\))?!?: [^ ].*'
+          if ! [[ "$TITLE" =~ $pattern ]]; then
+            echo "::error::Use 'type(scope): imperative subject', for example 'feat(solver): add the pushed-layout rule'"
+            exit 1
+          fi
