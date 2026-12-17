@@ -19,6 +19,7 @@ import com.onelastcut.core.model.PreviewSet
 import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.RectifiedPlan
 import com.onelastcut.core.model.Verdict
+import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
@@ -41,10 +42,16 @@ class FakeOptionPlanner(private val board: OptionBoard = Canned.board) : OptionP
     }
 }
 
-/** The files it names do not exist. */
-class FakePreviewRenderer : PreviewRenderer {
+/** The files it writes are not images. */
+class FakePreviewRenderer(private val filesDir: File) : PreviewRenderer {
     override fun render(plan: RectifiedPlan, layout: Layout): PreviewSet =
-        PreviewSet(FileRef("fakes/on-cloth.jpg"), listOf(FileRef("fakes/front.jpg"), FileRef("fakes/back.jpg")))
+        PreviewSet(write("on-cloth.jpg"), listOf(write("front.jpg"), write("back.jpg")))
+
+    private fun write(name: String): FileRef {
+        val file = filesDir.resolve("fakes").apply { mkdirs() }.resolve(name)
+        file.writeText("Fake preview: $name")
+        return FileRef(file.relativeTo(filesDir).path)
+    }
 }
 
 class FakeGuidanceBuilder : GuidanceBuilder {

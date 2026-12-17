@@ -1,7 +1,10 @@
 package com.onelastcut.core.model
 
+import com.onelastcut.core.model.EventType.APPROVAL_SHOWN
 import com.onelastcut.core.model.EventType.APPROVED
+import com.onelastcut.core.model.EventType.APPROVED_REMOTELY
 import com.onelastcut.core.model.EventType.BOARD_COMPUTED
+import com.onelastcut.core.model.EventType.CARD_ISSUED
 import com.onelastcut.core.model.EventType.CLOTH_CONFIRMED
 import com.onelastcut.core.model.EventType.CONSENT_TICKED
 import com.onelastcut.core.model.EventType.CUT_RECORDED
@@ -17,9 +20,12 @@ import com.onelastcut.core.model.fakes.FakeClothReader
 import com.onelastcut.core.model.fakes.FakeOptionPlanner
 import com.onelastcut.core.model.fakes.FakeOrderStore
 import com.onelastcut.core.model.fakes.replay
+import kotlin.io.path.createTempDirectory
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -31,6 +37,13 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 
 class FakesTest {
+    private val filesDir = createTempDirectory().toFile()
+
+    @AfterTest
+    fun deleteFiles() {
+        filesDir.deleteRecursively()
+    }
+
     private val decided = listOf(CONSENT_TICKED, INTAKE_CAPTURED, CLOTH_CONFIRMED, ORDER_ENTERED, BOARD_COMPUTED)
 
     private val consent =
@@ -71,7 +84,7 @@ class FakesTest {
 
     @Test
     fun `the store chains events and rejects an illegal one without storing it`() = runTest {
-        val store = FakeOrderStore()
+        val store = FakeOrderStore(filesDir)
         val id = store.open(consent)
         assertFailsWith<IllegalStateException> { store.append(id, consent) }
         val second = store.append(id, capture(CapturePhase.INTAKE))
@@ -82,7 +95,7 @@ class FakesTest {
 
     @Test
     fun `the store lists orders until they are deleted`() = runTest {
-        val store = FakeOrderStore()
+        val store = FakeOrderStore(filesDir)
         val ids = listOf(store.open(consent), store.open(consent))
         store.append(ids[1], capture(CapturePhase.INTAKE))
         val listed = store.orders().first()
@@ -95,7 +108,7 @@ class FakesTest {
 
     @Test
     fun `a recheck photo is accepted only while cutting`() = runTest {
-        val store = FakeOrderStore()
+        val store = FakeOrderStore(filesDir)
         val id = store.open(consent)
         assertFailsWith<IllegalStateException> { store.append(id, capture(CapturePhase.RECHECK)) }
         store.append(id, capture(CapturePhase.INTAKE))
@@ -109,7 +122,7 @@ class FakesTest {
 
     @Test
     fun `appending a document returns its hash beside the refs already given`() = runTest {
-        val store = FakeOrderStore()
+        val store = FakeOrderStore(filesDir)
         val id = store.open(consent)
         val earlier = Sha256("ab".repeat(32))
         val draft = capture(CapturePhase.INTAKE, refs = mapOf(BlobRole.RASTER to earlier))
@@ -126,7 +139,7 @@ class FakesTest {
 
     @Test
     fun `a label can be set and cleared without an event`() = runTest {
-        val store = FakeOrderStore()
+        val store = FakeOrderStore(filesDir)
         val id = store.open(consent)
         store.setLabel(id, "Blue silk")
         assertEquals("Blue silk", store.order(id).first().label)
@@ -135,45 +148,111 @@ class FakesTest {
         assertEquals(1, store.timeline(id).first().size)
     }
 
+    private suspend fun FakeOrderStore.add(id: OrderId, type: EventType, payload: Payload = consent.payload) =
+        append(id, consent.copy(type = type, payload = payload))
+
+    private suspend fun FakeOrderStore.openDecided(): OrderId {
+        val id = open(consent)
+        append(id, capture(CapturePhase.INTAKE))
+        for (type in listOf(CLOTH_CONFIRMED, ORDER_ENTERED, BOARD_COMPUTED)) add(id, type)
+        return id
+    }
+
+    private suspend fun FakeOrderStore.issue(id: OrderId, forSeq: Int, label: String = "Order 1") =
+        add(id, CARD_ISSUED, Payload.CardIssued(forSeq, FAKE_SHOP, label)).refs.getValue(BlobRole.CARD)
+
     @Test
     fun `a card changes only when the label does`() = runTest {
-        val store = FakeOrderStore()
-        val id = store.open(consent)
-        suspend fun issue(label: String) = store.append(
-            id,
-            consent.copy(type = EventType.CARD_ISSUED, payload = Payload.CardIssued(0, FAKE_SHOP, label)),
-        ).refs
+        val store = FakeOrderStore(filesDir)
+        val id = store.openDecided()
+        val seq = store.add(id, APPROVED).event.seq
         store.setLabel(id, "Blue silk")
-        val first = store.cardDoc(id, forSeq = 0)
-        assertEquals(mapOf(BlobRole.CARD to first.hash), issue("Blue silk"))
-        assertEquals(first, store.cardDoc(id, forSeq = 0))
+        val first = store.cardDoc(id, seq)
+        assertEquals(first.hash, store.issue(id, seq, "Blue silk"))
+        assertEquals(first, store.cardDoc(id, seq))
 
         store.setLabel(id, "Red silk")
-        val second = store.cardDoc(id, forSeq = 0)
+        val second = store.cardDoc(id, seq)
         assertNotEquals(first.hash, second.hash)
-        assertEquals(mapOf(BlobRole.CARD to second.hash), issue("Red silk"))
+        assertEquals(second.hash, store.issue(id, seq, "Red silk"))
         val issued = store.timeline(id).first().mapNotNull { it.refs[BlobRole.CARD] }
         assertEquals(listOf(first.hash, second.hash), issued)
-        assertFailsWith<IllegalStateException> { store.cardDoc(id, forSeq = 9) }
+    }
+
+    @Test
+    fun `only a proposal, an approval or a refusal has a card`() = runTest {
+        val store = FakeOrderStore(filesDir)
+        val id = store.openDecided()
+        for (seq in 0..5) {
+            assertFailsWith<IllegalStateException> { store.cardDoc(id, seq) }
+            assertFailsWith<IllegalStateException> { store.issue(id, seq) }
+        }
+        for (type in listOf(APPROVAL_SHOWN, REFUSED, APPROVED)) {
+            val seq = store.add(id, type).event.seq
+            assertEquals(store.cardDoc(id, seq).hash, store.issue(id, seq))
+        }
+    }
+
+    @Test
+    fun `a remote approval names the proposal card that was sent`() = runTest {
+        val store = FakeOrderStore(filesDir)
+        val id = store.openDecided()
+        val refused = store.issue(id, store.add(id, REFUSED).event.seq)
+        val proposal = store.issue(id, store.add(id, APPROVAL_SHOWN).event.seq)
+        suspend fun approve(card: Sha256) = store.add(
+            id, APPROVED_REMOTELY,
+            Payload.ApprovedRemotely("said yes", RemoteChannel.CALL, Sha256("00"), card, KeyLevel.NONE),
+        )
+        assertFailsWith<IllegalStateException> { approve(refused) }
+        val seq = approve(proposal).event.seq
+        assertNotEquals(proposal, store.issue(id, seq))
     }
 
     @Test
     fun `a resumed order reads back its hashes, payloads and documents`() = runTest {
-        val store = FakeOrderStore()
+        val store = FakeOrderStore(filesDir)
         val notice = mapOf(BlobRole.NOTICE to BlobSource.InMemory(Bytes("notice".toByteArray())))
         val id = store.open(consent.copy(docs = notice))
-        val still = FileRef("still.jpg")
-        val photo = capture(CapturePhase.INTAKE).copy(docs = mapOf(BlobRole.STILL to BlobSource.OnDisk(still)))
+        val source = filesDir.resolve("still.jpg").apply { writeText("still") }
+        val photo = capture(CapturePhase.INTAKE)
+            .copy(docs = mapOf(BlobRole.STILL to BlobSource.OnDisk(FileRef(source.name))))
         val appended = store.append(id, photo)
+        source.delete()
 
         val (opened, captured) = store.timeline(id).first()
-        assertEquals(setOf(BlobRole.NOTICE), opened.refs.keys)
         assertEquals(appended.refs, captured.refs)
         val payload = assertIs<Payload.IntakeCaptured>(store.payload(id, captured.seq))
         assertEquals(captured.refs, payload.refs)
         assertNotNull(payload.surveyHash)
-        assertEquals(still, store.read(id, captured.refs.getValue(BlobRole.STILL)))
+        suspend fun text(hash: Sha256) =
+            filesDir.resolve(assertIs<StoredDoc.Present>(store.read(id, hash)).file.path).readText()
+        assertEquals("notice", text(opened.refs.getValue(BlobRole.NOTICE)))
+        assertEquals("still", text(captured.refs.getValue(BlobRole.STILL)))
         assertFailsWith<IllegalStateException> { store.read(id, Sha256("00")) }
+    }
+
+    @Test
+    fun `a pruned document keeps its hash and loses its file`() = runTest {
+        val store = FakeOrderStore(filesDir)
+        val notice = mapOf(BlobRole.NOTICE to BlobSource.InMemory(Bytes("notice".toByteArray())))
+        val id = store.open(consent.copy(docs = notice))
+        val hash = store.timeline(id).first().single().refs.getValue(BlobRole.NOTICE)
+        val file = filesDir.resolve(assertIs<StoredDoc.Present>(store.read(id, hash)).file.path)
+        val at = Instant.fromEpochMilliseconds(5)
+        store.prune(id, hash, at)
+        assertEquals(StoredDoc.Pruned(at), store.read(id, hash))
+        assertFalse(file.exists())
+        assertEquals(hash, store.timeline(id).first().single().refs[BlobRole.NOTICE])
+    }
+
+    @Test
+    fun `recovery removes only files that no order owns`() = runTest {
+        val notice = mapOf(BlobRole.NOTICE to BlobSource.InMemory(Bytes("notice".toByteArray())))
+        FakeOrderStore(filesDir).open(consent.copy(docs = notice))
+        val store = FakeOrderStore(filesDir)
+        val id = store.open(consent.copy(docs = notice))
+        store.recover()
+        assertEquals(listOf(id.value), filesDir.resolve("fake-orders").list().orEmpty().toList())
     }
 
     @Test

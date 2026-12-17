@@ -31,12 +31,14 @@ import com.onelastcut.core.model.fakes.FakeRectifier
 import com.onelastcut.core.model.fakes.FakeRunLog
 import com.onelastcut.core.model.fakes.FakeSpeaker
 import com.onelastcut.core.model.fakes.FakeStalePlanCheck
+import java.io.File
 
 /**
  * The composition root: the only place that names an implementation. Each workstream replaces its own default here
  * when its module is ready.
  */
 class AppGraph(
+    filesDir: File,
     val survey: TableSurvey = Canned.survey,
     val capture: CaptureController = FakeCaptureController(),
     val rectifier: Rectifier = FakeRectifier(),
@@ -44,12 +46,12 @@ class AppGraph(
     val drafter: Drafter = FakeDrafter(),
     val solver: LayoutSolver = FakeLayoutSolver(),
     val planner: OptionPlanner = FakeOptionPlanner(),
-    val previews: PreviewRenderer = FakePreviewRenderer(),
+    val previews: PreviewRenderer = FakePreviewRenderer(filesDir),
     val guidance: GuidanceBuilder = FakeGuidanceBuilder(),
     val staleCheck: StalePlanCheck = FakeStalePlanCheck(),
     val cutVerifier: CutVerifier = FakeCutVerifier(),
     val models: ModelRuntime = FakeModelRuntime(),
     val speaker: Speaker = FakeSpeaker(),
-    val orders: OrderStore = FakeOrderStore(),
+    val orders: OrderStore = FakeOrderStore(filesDir),
     val runLog: RunLog = FakeRunLog(),
 )

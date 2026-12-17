@@ -52,6 +52,16 @@ sealed interface BlobSource {
     data class OnDisk(val file: FileRef) : BlobSource
 }
 
+@Serializable
+sealed interface StoredDoc {
+    @Serializable
+    data class Present(val file: FileRef) : StoredDoc
+
+    /** Compaction deleted the file and kept its hash. */
+    @Serializable
+    data class Pruned(val at: Instant) : StoredDoc
+}
+
 /** `refs` gives the hash of every document the event refers to, by [BlobRole]. */
 @Serializable
 data class Appended(val event: OrderEvent, val refs: Map<String, Sha256>)

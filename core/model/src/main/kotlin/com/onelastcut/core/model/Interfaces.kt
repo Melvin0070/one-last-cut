@@ -85,6 +85,9 @@ interface OrderStore {
     /**
      * Builds the card for the event at `forSeq` from the record and the current label and shop name. If its hash is
      * that of a card already issued, share that one again; otherwise append [EventType.CARD_ISSUED].
+     *
+     * The type of that event decides the kind of card: [EventType.APPROVED] and [EventType.APPROVED_REMOTELY] give an
+     * approval card, [EventType.REFUSED] a refusal card, [EventType.APPROVAL_SHOWN] a proposal card. Any other throws.
      */
     suspend fun cardDoc(orderId: OrderId, forSeq: Int): CardDoc
     suspend fun append(orderId: OrderId, draft: EventDraft): Appended
@@ -92,7 +95,9 @@ interface OrderStore {
 
     /** The payload as stored, with every hash the store filled in. */
     suspend fun payload(orderId: OrderId, seq: Int): Payload
-    suspend fun read(orderId: OrderId, hash: Sha256): FileRef
+
+    /** Throws for a hash the order does not refer to. */
+    suspend fun read(orderId: OrderId, hash: Sha256): StoredDoc
     suspend fun verify(orderId: OrderId, deep: Boolean = false): ChainStatus
 
     /** Runs before any screen at start, to clear what a crash left behind. */

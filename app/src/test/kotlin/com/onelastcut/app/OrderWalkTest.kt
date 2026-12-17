@@ -2,6 +2,8 @@ package com.onelastcut.app
 
 import com.onelastcut.core.model.ModelId
 import com.onelastcut.core.model.OrderState
+import kotlin.io.path.createTempDirectory
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -11,8 +13,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class OrderWalkTest {
-    private val graph = AppGraph()
+    private val filesDir = createTempDirectory().toFile()
+    private val graph = AppGraph(filesDir)
     private val walk = OrderWalk(graph)
+
+    @AfterTest
+    fun deleteFiles() {
+        filesDir.deleteRecursively()
+    }
 
     private suspend fun state() = walk.orderId.value?.let { graph.orders.order(it).first().state }
 

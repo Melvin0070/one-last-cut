@@ -216,6 +216,7 @@ class SerialisationTest {
         assertEquals(EventType.entries.size, payloads.size)
         val sources = listOf(BlobSource.InMemory(Bytes(byteArrayOf(1, 2))), BlobSource.OnDisk(FileRef("still.jpg")))
         everyCase(BlobSource::class, sources)
+        everyCase(StoredDoc::class, listOf(StoredDoc.Present(FileRef("still.jpg")), StoredDoc.Pruned(now)))
         roundTrip(EventDraft(EventType.CONSENT_TICKED, now, payloads.first(), mapOf(BlobRole.STILL to sources.last())))
         val event = OrderEvent(order, 0, EventType.APPROVED, now, hash, hash, hash, KeyId("ab"), Bytes(byteArrayOf(1, 2)), refs)
         roundTrip(Appended(event, refs))
