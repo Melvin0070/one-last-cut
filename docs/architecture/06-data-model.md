@@ -124,27 +124,29 @@ Every transition in the state machine appends one event. Seq 0 is always `CONSEN
 | Type | State change | Payload (beyond `v`) | Signed |
 |---|---|---|---|
 | `CONSENT_TICKED` | `[*]` to INTAKE | `noticeVersion`, `noticeTextHash` (of the exact text shown), `locale`, `retentionMonths` shown | No |
-| `INTAKE_CAPTURED` | INTAKE to READ | `captureId`, `captureMode`, `surveyId`, `surveyHash`, `mmPerPxUm` (500), `baseGuardUm`, `accuracyMeasured` (boolean), `partial`, residual summary (`rmsPxMilli`, per-tag `sizeErrPpm[]`, `posErrUm[]`); refs `still`, `raster` | No |
+| `INTAKE_CAPTURED` | INTAKE to READ; also allowed in CUTTING with `phase` `RECHECK`, changing no state | `captureId`, `phase` (`INTAKE` or `RECHECK`), `captureMode`, `surveyId`, `surveyHash` (filled by the store), `mmPerPxUm` (500), `baseGuardUm`, `accuracyMeasured` (boolean), `partial`, residual summary (`rmsPxMilli`, per-tag `sizeErrPpm[]`, `posErrUm[]`); refs `still`, `raster` | No |
 | `FLAW_ADDED` | none (READ, ORDERED, DECIDED, CUTTING) | `flawId`, `phase` (`INTAKE` or `CUTTING`), `source` (`TAILOR`, `MODEL` or `STICKER`), `polygon` (µm, at most 32 vertices), `note` | No |
 | `CLOTH_CONFIRMED` | READ to READ/ORDERED | `captureMode`, `corrections`, `partial`, `repeat` kind; refs `cloth` (the `ClothRecord`) | No |
 | `ORDER_ENTERED` | READ to ORDERED; DECIDED to ORDERED | `revision` (from 1), `reason` (`INITIAL`, `CHANGED`), `templateId`, `measurementsUm{}`, `options`, `allowancesUm{}`, `done[]` | No |
-| `BOARD_COMPUTED` | ORDERED to DECIDED | `inputsHash` (over cloth, pieces, order, guard), `asOrdered` verdict kind (`FITS`, `FITS_WITH_JOIN`, `TIGHT`, `NO_FIT`, `UNRESOLVED`) and `proof` (`SAFE_LAYOUT`, `NONE_ON_GRID`, `NONE_ANYWHERE`, `INCOMPLETE`), `variantCount`, `engineVersion`; refs `cloth` (effective, flaws applied), `pieces`, `board` | No |
+| `BOARD_COMPUTED` | ORDERED to DECIDED | `inputsHash` (filled by the store: over the `cloth` and `pieces` refs, the latest `ORDER_ENTERED` payload hash and the guard), `asOrdered` verdict kind (`FITS`, `FITS_WITH_JOIN`, `TIGHT`, `NO_FIT`, `UNRESOLVED`) and `proof` (`SAFE_LAYOUT`, `NONE_ON_GRID`, `NONE_ANYWHERE`, `INCOMPLETE`), `variantCount`, `engineVersion`; refs `cloth` (effective, flaws applied), `pieces`, `board` | No |
 | `OPTION_CHOSEN` | DECIDED (selects) | `variantId`, `verdictKind`, `join` (`kind`, `where-worn` key) or absent, `minClearanceUm`, `basis{}`, `relaxation` or absent; refs `layout` | No |
-| `APPROVAL_SHOWN` | DECIDED | `chosenLayoutHash`, `locale`, `shownHash` (the image); refs `image` | No |
+| `APPROVAL_SHOWN` | DECIDED | `chosenLayoutHash`, `locale`; refs `image` (its hash is the record of what was shown) | No |
 | `APPROVED` | DECIDED to CUTTING | `shownSeq`, `shownImageHash`, `chosenLayoutHash`, `approverMethod` (`TAP`), `joinAcknowledged`, `keyLevel`, optional `note` | **Yes** |
 | `REFUSED` | DECIDED (stays) | `shownSeq`, `reason` (`TOO_TIGHT`, `PREFERS_OTHER`, `OTHER`), optional `note` | **Yes** |
 | `APPROVED_REMOTELY` | DECIDED to CUTTING | `note` (required), `channel` (`WHATSAPP`, `CALL`, `OTHER`), `chosenLayoutHash`, `cardHash` of the card sent, `keyLevel`; optional ref `evidence` | **Yes** |
-| `CARD_ISSUED` | none | `cardHash`, `pngHash`, `pdfHash` (as rendered on this phone), `forSeq` | No |
+| `CARD_ISSUED` | none | `forSeq`, `shopName` and `orderLabel` as printed; refs `card` (the `CARD_DOC`, added by the store), `png`, `pdf` (as rendered on this phone) | No |
 | `CUT_RECORDED` | CUTTING to CUTTING | `pieceIds[]`, `staleResult` (`SAME`, `SLID`), `slideUm{dx,dy}`, `rotMicroDeg`, `deviationUm{pieceId:max}`, `outcome` (`UNCHANGED`); refs `raster`, `cloth`, `layout` (re-solved remainder) | No |
-| `REPLANNED` | CUTTING to DECIDED | `reason` (`OPTION_CHANGED`, `JOIN_ADDED`, `FLAW_FOUND`), `previousLayoutHash`, `previousApprovalSeq`; refs `cloth`, `board` | No |
-| `STALE_PLAN_REFUSED` | none (CUTTING stays, locked) | `residualUm`, `thresholdUm` (half guard), `plannedClothHash`, `nowClothHash` | No |
+| `REPLANNED` | CUTTING to DECIDED | `reason` (`OPTION_CHANGED`, `JOIN_ADDED`, `FLAW_FOUND`, `CLOTH_CHANGED`), `previousLayoutHash`, `previousApprovalSeq`; refs `cloth`, `board` | No |
+| `STALE_PLAN_REFUSED` | none (CUTTING stays, locked) | `residualUm`, `thresholdUm` (half guard), `plannedClothHash`; refs `cloth_now` | No |
 | `ORDER_COMPLETED` | CUTTING to DONE | `piecesDone`, `remnantAreaMm2` or absent | **Yes** |
 | `ORDER_STOPPED` | READ, ORDERED, DECIDED or CUTTING to STOPPED | `reason` (`NO_FIT`, `ALL_REFUSED`, `ABANDONED`, `TAILOR_STOPPED`), `basis{}` and `shortfallMm` summary when the reason is `NO_FIT` | **Yes** |
 
 Notes.
 - `CUT_RECORDED` for a re-check includes a new `raster` and `cloth`; the new still is discarded after rectification (section 9).
-- A new photo after a cut that finds the shape changed appends `STALE_PLAN_REFUSED` (and a new `INTAKE_CAPTURED` once the tailor retakes), not `CUT_RECORDED`.
+- A new photo after a cut that finds the shape changed appends `STALE_PLAN_REFUSED`. When the tailor retakes, the photo is an `INTAKE_CAPTURED` with `phase` `RECHECK` (state stays CUTTING), followed by `CUT_RECORDED` if the cloth now matches the plan, or `REPLANNED` with reason `CLOTH_CHANGED` (back to DECIDED, new approval needed) if it does not.
 - `basis{}` is `{gridUm, turns[], guardUm, pieceGapUm, proof, joinsTried, foldScheme, residualRmsUm, captureMode, partial, accuracyMeasured}`: the data for the stated-basis line (FR-04). Solver `millis` and `nodes` are deliberately not in it (section 5).
+- **A caller never computes a hash.** Every hash in a payload is one of three things: a ref the store fills in from the event's `docs`; a value the caller copies from the `refs` an earlier `append` returned (`chosenLayoutHash`, `shownImageHash`, `plannedClothHash`, the `cardHash` in `APPROVED_REMOTELY`); or a field the store derives itself (`surveyHash`, `inputsHash`). The card's hash is needed before the card can be drawn, because it is inside the QR, so the store builds `CARD_DOC` and returns it with its hash (`OrderStore.cardDoc`); the caller renders the image and PDF and appends `CARD_ISSUED` with them.
+- **The order label** is set with `OrderStore.setLabel`. It lives in the `order` row, outside the chain, and can change at any time. A card records the label and shop name as printed in its own `CARD_ISSUED` event, so `CARD_DOC` is still derived from the record alone and a later rename does not alter a card already issued.
 - `APPROVED` is signed over a chain that already contains the shown image's hash, so the signature covers what the customer saw. Unsigned events are covered by every later signature through the chain.
 - Approval moves the order straight to CUTTING (there is no separate approved state). READ to ORDERED needs both `CLOTH_CONFIRMED` and `ORDER_ENTERED`, in either order. A no-fit re-plan returns the order to DECIDED; it is stopped only by `ORDER_STOPPED`.
 
@@ -241,7 +243,7 @@ The card is a rendering of `CARD_DOC`, a canonical document derived only from th
 
 | Field | Source |
 |---|---|
-| Shop name, order label or number | `shop_settings`, `order` |
+| Shop name, order label or number | `CARD_ISSUED` (`shopName`, `orderLabel` as printed); the order number from `order` |
 | Date and time with offset | `APPROVED` `t` and `tzMin`, printed as "17 Dec 2026, 3:45 pm (UTC+5:30)" |
 | Approval kind | "Approved on the shop's phone" or "Approved remotely, [channel], [note]" (never styled as the same) |
 | Cloth photo with the chosen layout drawn on it | `APPROVAL_IMAGE`, the same bytes the customer saw |

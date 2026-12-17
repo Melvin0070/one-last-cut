@@ -38,7 +38,7 @@ data class Budget(val millis: Long, val nodes: Long)        // default 3,000 ms�
 
 `Problem` holds no pixels and nothing about folding. A fold is expressed by planning as a changed cloth polygon and changed pieces (section 7).
 
-The cloth frame is aligned to the grain before rasterising, so that a turn of 0° is on grain and turns of 90° and 180° are exact on the grid.
+Drafting hands over pieces with the grain along their own y axis; planning rotates each one so that its grain lies along the cloth's x before it enters a `Problem`, and a turn of 0° means the piece's downward direction points along cloth +x. The cloth frame is aligned to the grain before rasterising, so that a turn of 0° is on grain and turns of 90° and 180° are exact on the grid.
 
 ## 3. Two grids, one search
 

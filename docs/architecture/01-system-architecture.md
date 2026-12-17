@@ -68,7 +68,7 @@ flowchart TB
 
 Dependency rule: arrows point inward only. `core:*` never imports `vision`, `ml` or `app`.
 
-Where the smaller interfaces live: `GuidanceBuilder` in `core:drafting`; `OptionPlanner` in `core:planning`; `StalePlanCheck` in `vision:rectify`; `CutVerifier` in `vision:reading`; `PreviewRenderer` in `app`.
+All interfaces are declared in `core:model`. Where the smaller ones are implemented: `GuidanceBuilder` in `core:drafting`; `OptionPlanner` in `core:planning`; `StalePlanCheck` in `vision:rectify`; `CutVerifier` in `vision:reading`; `PreviewRenderer` in `app`.
 
 ## The pipeline
 
@@ -142,6 +142,7 @@ data class RectifiedPlan(
     val mmPerPx: Double,
     val imageToTable: Homography, val surveyId: SurveyId,
     val tagHull: Polygon,             // inner hull of the tag sheets: box prompt and mat ring
+    val accuracyMeasured: Boolean,    // false when no measured profile exists: 10 mm base guard and the label "accuracy not yet measured"
     val audit: MeasurementAudit,
     val baseGuard: Mm,                // from the measured profile: 2 × worst error, min 5 mm
     val partial: Boolean,
@@ -192,7 +193,8 @@ data class Piece(
     val seamLine: Polygon, val cutLine: Polygon,   // cutLine = seamLine offset by per-edge allowance
     val foldEdge: EdgeRef?, val mirrorOf: PieceId?,  // every copy has its own id (patti ×4 is four pieces). A piece with a fold edge is a half; planning
                                                     // unfolds it for FLAT. A mirrored pair is one placement through two layers under a fold, two placements when flat
-    val grain: Axis, val turns: Set<Turn>,          // subset of {0, 90, 180, 270}
+    val grain: Axis, val turns: Set<Turn>,          // subset of {0, 90, 180, 270}. Pieces are drafted with the grain along their own y (length of the garment);
+                                                    // planning rotates each into the cloth frame (grain along x). Turn 0 = piece y-down pointing along cloth +x
     val borderEdges: Set<EdgeRef>, val matchGroup: String?,
     val draftPoints: List<DraftPoint>,              // for marking instructions
 )
@@ -211,7 +213,12 @@ data class Layout(val placements: List<Placement>, val foldLines: List<LineUm>, 
 data class Placement(val pieceId: PieceId, val turn: Turn, val mirrored: Boolean, val at: PointUm, val layers: Int)
 data class OptionBoard(val asOrdered: Verdict, val variants: List<VariantResult>, val relaxations: List<Relaxation>)
 data class MarkingPlan(val fold: FoldInstruction?, val steps: List<MarkingStep>)   // each step: reference edges, distances, spoken text key and arguments
-data class EventDraft(val type: EventType, val time: Instant, val payload: Payload)       // what a caller supplies
+data class EventDraft(val type: EventType, val time: Instant, val payload: Payload,
+                      val docs: Map<String, BlobSource> = emptyMap())                        // what a caller supplies. docs: files by role (still, raster, cloth, layout...);
+                                                                                             // the store writes them, hashes them and puts the hashes in the payload's refs
+data class Appended(val event: OrderEvent, val refs: Map<String, Sha256>)                    // role to hash, for the caller. Callers never compute a hash (06-data-model, section 4)
+data class CardDoc(val canonical: Bytes, val hash: Sha256)
+data class OrderSummary(val id: OrderId, val orderNo: Int, val state: OrderState, val label: String?, val headSeq: Int, val updated: Instant)
 data class OrderEvent(val orderId: OrderId, val seq: Int, val type: EventType, val time: Instant,
                       val payloadHash: Sha256, val prevHash: Sha256 /* eventHash of seq-1; zeros at seq 0 */, val eventHash: Sha256,
                       val kid: KeyId?, val signature: Bytes?)                                  // every field after `time` is filled by the store
@@ -239,7 +246,9 @@ interface StalePlanCheck   { fun compare(planned: ClothRecord, now: ClothRecord,
 interface ModelRuntime     { suspend fun selfTest(): BackendReport; suspend fun warm(model: ModelId); suspend fun run(model: ModelId, inputs: Map<String, Tensor>): InferenceResult; fun release(model: ModelId) }
                                                                                                              // InferenceResult: named output tensors, backend that ran, nodes delegated, timings
 interface Speaker          { fun say(step: SpokenText, locale: Locale) }
-interface OrderStore       { suspend fun append(orderId: OrderId, draft: EventDraft): OrderEvent; fun timeline(orderId: OrderId): Flow<List<OrderEvent>>; suspend fun verify(orderId: OrderId, deep: Boolean = false): ChainStatus; suspend fun recover() }
+interface OrderStore       { suspend fun open(consent: EventDraft): OrderId; fun orders(): Flow<List<OrderSummary>>; fun order(orderId: OrderId): Flow<OrderSummary>; suspend fun delete(orderId: OrderId)
+                             suspend fun setLabel(orderId: OrderId, label: String?); suspend fun cardDoc(orderId: OrderId, forSeq: Int): CardDoc   // label: outside the chain. CardDoc: canonical bytes + hash, built by the store
+                             suspend fun append(orderId: OrderId, draft: EventDraft): Appended; fun timeline(orderId: OrderId): Flow<List<OrderEvent>>; suspend fun verify(orderId: OrderId, deep: Boolean = false): ChainStatus; suspend fun recover() }
                                                                                                              // the store owns the head, the hashes and the signing key, and rejects an illegal transition
 interface RunLog           { fun record(entry: LogEntry); fun forOrder(orderId: OrderId): Flow<List<LogEntry>> }
 ```
