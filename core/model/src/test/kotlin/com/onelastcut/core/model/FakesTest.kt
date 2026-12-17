@@ -12,6 +12,7 @@ import com.onelastcut.core.model.EventType.ORDER_STOPPED
 import com.onelastcut.core.model.EventType.REFUSED
 import com.onelastcut.core.model.EventType.REPLANNED
 import com.onelastcut.core.model.fakes.Canned
+import com.onelastcut.core.model.fakes.FAKE_SHOP
 import com.onelastcut.core.model.fakes.FakeClothReader
 import com.onelastcut.core.model.fakes.FakeOptionPlanner
 import com.onelastcut.core.model.fakes.FakeOrderStore
@@ -36,7 +37,7 @@ class FakesTest {
     private fun capture(phase: CapturePhase, refs: Map<String, Sha256> = emptyMap()) = consent.copy(
         type = INTAKE_CAPTURED,
         payload = Payload.IntakeCaptured(
-            phase, CaptureId("c1"), CaptureMode.AI, SurveyId("s1"), Sha256("00"), Um(500), Um(5000),
+            phase, CaptureId("c1"), CaptureMode.AI, SurveyId("s1"), Um(500), Um(5000),
             accuracyMeasured = true, partial = false, rmsPxMilli = 400, sizeErrPpm = emptyList(), posErr = emptyList(),
             refs = refs,
         ),
@@ -119,6 +120,33 @@ class FakesTest {
             Sha256("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
             refs[BlobRole.STILL],
         )
+    }
+
+    @Test
+    fun `a label can be set and cleared without an event`() = runTest {
+        val store = FakeOrderStore()
+        val id = store.open(consent)
+        store.setLabel(id, "Blue silk")
+        assertEquals("Blue silk", store.order(id).first().label)
+        store.setLabel(id, null)
+        assertNull(store.order(id).first().label)
+        assertEquals(1, store.timeline(id).first().size)
+    }
+
+    @Test
+    fun `the issued card keeps the hash it was drawn with after a rename`() = runTest {
+        val store = FakeOrderStore()
+        val id = store.open(consent)
+        store.setLabel(id, "Blue silk")
+        val card = store.cardDoc(id, forSeq = 0)
+        val issued = Payload.CardIssued(0, FAKE_SHOP, "Blue silk")
+        val docs = mapOf(BlobRole.PNG to BlobSource.OnDisk(FileRef("card.png")))
+        val refs = store.append(id, consent.copy(type = EventType.CARD_ISSUED, payload = issued, docs = docs)).refs
+        assertEquals(setOf(BlobRole.CARD, BlobRole.PNG), refs.keys)
+        assertEquals(card.hash, refs[BlobRole.CARD])
+        store.setLabel(id, "Red silk")
+        assertEquals(card, store.cardDoc(id, forSeq = 0))
+        assertFailsWith<IllegalStateException> { store.cardDoc(id, forSeq = 9) }
     }
 
     @Test

@@ -7,11 +7,17 @@ object BlobRole {
     const val STILL = "still"
     const val RASTER = "raster"
     const val CLOTH = "cloth"
+    const val CLOTH_NOW = "cloth_now"
     const val PIECES = "pieces"
     const val BOARD = "board"
     const val LAYOUT = "layout"
     const val IMAGE = "image"
     const val EVIDENCE = "evidence"
+
+    /** Added by the store, which builds the card document itself. */
+    const val CARD = "card"
+    const val PNG = "png"
+    const val PDF = "pdf"
 }
 
 @Serializable
@@ -36,7 +42,12 @@ data class StatedBasis(
     val accuracyMeasured: Boolean,
 )
 
-/** One type per [EventType]. Hashed, so it holds no floating-point number: lengths are [Um], ratios are ppm. */
+/**
+ * One type per [EventType]. Hashed, so it holds no floating-point number: lengths are [Um], ratios are ppm.
+ *
+ * A caller never computes a hash. It copies one from the [Appended.refs] of an earlier event, or leaves null a field
+ * documented as filled by the store.
+ */
 @Serializable
 sealed interface Payload {
     /**
@@ -53,13 +64,13 @@ sealed interface Payload {
         val retentionMonths: Int,
     ) : Payload
 
+    /** The store fills `surveyHash`. */
     @Serializable
     data class IntakeCaptured(
         val phase: CapturePhase,
         val captureId: CaptureId,
         val captureMode: CaptureMode,
         val surveyId: SurveyId,
-        val surveyHash: Sha256,
         val mmPerPx: Um,
         val baseGuard: Um,
         val accuracyMeasured: Boolean,
@@ -67,6 +78,7 @@ sealed interface Payload {
         val rmsPxMilli: Int,
         val sizeErrPpm: List<Int>,
         val posErr: List<Um>,
+        val surveyHash: Sha256? = null,
         override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
@@ -99,13 +111,14 @@ sealed interface Payload {
         val done: Set<PieceId>,
     ) : Payload
 
+    /** The store fills `inputsHash`. */
     @Serializable
     data class BoardComputed(
-        val inputsHash: Sha256,
         val asOrdered: VerdictKind,
         val proof: Proof,
         val variantCount: Int,
         val engineVersion: String,
+        val inputsHash: Sha256? = null,
         override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
@@ -124,7 +137,6 @@ sealed interface Payload {
     data class ApprovalShown(
         val chosenLayoutHash: Sha256,
         val locale: String,
-        val shownHash: Sha256,
         override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
@@ -152,12 +164,13 @@ sealed interface Payload {
         override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
+    /** `shopName` and `orderLabel` are as printed, so a later rename does not alter the card. */
     @Serializable
     data class CardIssued(
-        val cardHash: Sha256,
-        val pngHash: Sha256,
-        val pdfHash: Sha256,
         val forSeq: Int,
+        val shopName: String,
+        val orderLabel: String,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     /** `slide` and `rotMicroDeg` are zero when the cloth did not move. */
@@ -184,7 +197,7 @@ sealed interface Payload {
         val residual: Um,
         val threshold: Um,
         val plannedClothHash: Sha256,
-        val nowClothHash: Sha256,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable

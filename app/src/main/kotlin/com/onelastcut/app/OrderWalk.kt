@@ -13,10 +13,12 @@ import com.onelastcut.core.model.EnteredOptions
 import com.onelastcut.core.model.EntryReason
 import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
+import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.KeyLevel
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.Order
+import com.onelastcut.core.model.OrderEvent
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderOptions
 import com.onelastcut.core.model.Payload
@@ -36,11 +38,13 @@ import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.model.VerdictKind
 import com.onelastcut.core.model.fakes.Canned
+import com.onelastcut.core.model.fakes.FAKE_SHOP
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
 
 enum class WalkStep { CONSENT, CAPTURE, READ, ENTER_ORDER, DECIDE, APPROVE, CUT, FINISH }
@@ -61,7 +65,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         graph.runLog.record(LogEntry.BackendSelfTest(clock.now(), null, null, graph.models.selfTest()))
 
         awaitGo(WalkStep.CONSENT)
-        val consent = Payload.ConsentTicked(1, unhashed, "en-IN", retentionMonths = 12)
+        val consent = Payload.ConsentTicked(1, noticeTextHash, "en-IN", retentionMonths = 12)
         opened.value = graph.orders.open(EventDraft(EventType.CONSENT_TICKED, clock.now(), consent))
 
         awaitGo(WalkStep.CAPTURE)
@@ -85,7 +89,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         append(
             EventType.BOARD_COMPUTED,
             Payload.BoardComputed(
-                unhashed, board.asOrdered.kind(), board.asOrdered.basis.proof, board.variants.size, "fake",
+                board.asOrdered.kind(), board.asOrdered.basis.proof, board.variants.size, "fake",
             ),
         )
 
@@ -103,16 +107,17 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         val preview = graph.previews.render(plan, fit.layout)
         val shown = append(
             EventType.APPROVAL_SHOWN,
-            Payload.ApprovalShown(layoutHash, "en-IN", unhashed),
+            Payload.ApprovalShown(layoutHash, "en-IN"),
             docs = mapOf(BlobRole.IMAGE to BlobSource.OnDisk(preview.onCloth)),
         )
-        append(
+        val approved = append(
             EventType.APPROVED,
             Payload.Approved(
                 shown.event.seq, shown.refs.getValue(BlobRole.IMAGE), layoutHash, ApproverMethod.TAP, false,
                 KeyLevel.NONE, null,
             ),
         )
+        issueCard(approved.event)
 
         awaitGo(WalkStep.CUT)
         val marking = graph.guidance.marking(cloth, fit.layout, pieces)
@@ -134,6 +139,20 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
 
         awaitGo(WalkStep.FINISH)
         append(EventType.ORDER_COMPLETED, Payload.OrderCompleted(pieces.map { it.id }.toSet(), null))
+    }
+
+    /** Nothing is drawn: T-606 renders the card and its PDF with the document's hash in the QR. */
+    private suspend fun issueCard(approval: OrderEvent) {
+        graph.orders.cardDoc(approval.orderId, approval.seq)
+        val order = graph.orders.order(approval.orderId).first()
+        append(
+            EventType.CARD_ISSUED,
+            Payload.CardIssued(approval.seq, FAKE_SHOP, order.label ?: "Order ${order.orderNo}"),
+            docs = mapOf(
+                BlobRole.PNG to BlobSource.OnDisk(FileRef("fakes/card.png")),
+                BlobRole.PDF to BlobSource.OnDisk(FileRef("fakes/card.pdf")),
+            ),
+        )
     }
 
     suspend fun stop() {
@@ -169,7 +188,6 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         captureId = still.meta.captureId,
         captureMode = CaptureMode.AI,
         surveyId = plan.surveyId,
-        surveyHash = unhashed,
         mmPerPx = plan.mmPerPx.um(),
         baseGuard = plan.baseGuard.um(),
         accuracyMeasured = plan.accuracyMeasured,
@@ -232,6 +250,6 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
     private fun Mm.um() = value.um()
     private fun Double.um() = Um((this * 1000).roundToLong())
 
-    // Stands in for hashes that the caller must supply and nothing computes yet (T-602).
-    private val unhashed = Sha256("0".repeat(64))
+    // The contract does not yet say who hashes the notice text.
+    private val noticeTextHash = Sha256("0".repeat(64))
 }

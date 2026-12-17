@@ -56,6 +56,10 @@ sealed interface BlobSource {
 @Serializable
 data class Appended(val event: OrderEvent, val refs: Map<String, Sha256>)
 
+/** The approval card's fields as canonical JSON. `hash` goes in the QR, so it must exist before the card is drawn. */
+@Serializable
+data class CardDoc(val canonical: Bytes, val hash: Sha256)
+
 @Serializable
 data class OrderSummary(
     val id: OrderId,

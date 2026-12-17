@@ -78,6 +78,12 @@ interface OrderStore {
     fun orders(): Flow<List<OrderSummary>>
     fun order(orderId: OrderId): Flow<OrderSummary>
     suspend fun delete(orderId: OrderId)
+
+    /** The label is outside the chain and can change at any time. */
+    suspend fun setLabel(orderId: OrderId, label: String?)
+
+    /** Builds the card for the event at `forSeq`. Render it, then append [EventType.CARD_ISSUED] with the images. */
+    suspend fun cardDoc(orderId: OrderId, forSeq: Int): CardDoc
     suspend fun append(orderId: OrderId, draft: EventDraft): Appended
     fun timeline(orderId: OrderId): Flow<List<OrderEvent>>
     suspend fun verify(orderId: OrderId, deep: Boolean = false): ChainStatus
