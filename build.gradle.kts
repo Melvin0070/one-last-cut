@@ -10,10 +10,41 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
+    alias(libs.plugins.spotless)
     base
 }
 
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
+
+// Set here because Spotless did not apply them from .editorconfig, which the IDE still reads.
+val ktlintOptions = mapOf(
+    "ktlint_code_style" to "intellij_idea",
+    "max_line_length" to "120",
+    "ij_kotlin_allow_trailing_comma" to "true",
+    "ij_kotlin_allow_trailing_comma_on_call_site" to "true",
+    "ij_kotlin_imports_layout" to "*",
+    "ktlint_standard_argument-list-wrapping" to "disabled",
+    "ktlint_standard_blank-line-between-when-conditions" to "disabled",
+    "ktlint_standard_class-signature" to "disabled",
+    "ktlint_standard_function-signature" to "disabled",
+    "ktlint_function_naming_ignore_when_annotated_with" to "Composable",
+)
+
+spotless {
+    kotlin {
+        target("**/src/**/*.kt")
+        targetExclude("**/build/**")
+        ktlint(libs.versions.ktlint.get())
+            .editorConfigOverride(ktlintOptions)
+            .customRuleSets(listOf(libs.compose.rules.ktlint.get().toString()))
+    }
+    kotlinGradle {
+        target("*.gradle.kts", "**/*.gradle.kts")
+        targetExclude("**/build/**")
+        ktlint(libs.versions.ktlint.get()).editorConfigOverride(ktlintOptions)
+    }
+}
+
 fun sdk(alias: String) = catalog.findVersion(alias).get().requiredVersion.toInt()
 
 fun CommonExtension.sharedAndroidConfig() {

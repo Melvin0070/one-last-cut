@@ -19,15 +19,15 @@ Pin exact versions in `gradle/libs.versions.toml`. "Verify" means confirm the ve
 
 | Component | Version | Licence | Note |
 |---|---|---|---|
-| Android Gradle Plugin / Gradle / JDK | 9.5.3 / 9.6 / 17 | Apache-2.0 | Android Studio's bundled JDK |
+| Android Gradle Plugin / Gradle / JDK | 9.5.3 / 9.7.1 / 25 | Apache-2.0 | Builds run on Android Studio's bundled JDK, in CI too; the code targets 17. Gradle 9.7 is the newest line the Kotlin 2.4.21 plugin supports, and AGP 9.5 needs 9.6 or later |
 | NDK | 28.2 | Apache-2.0 | 16 KB aligned by default. The Mac has 27.1 and 30.0; install 28.2 or verify 30.0 with AGP 9.5.3 |
-| Kotlin | 2.4.21 | Apache-2.0 | Do not chase 2.5.0 |
+| Kotlin | 2.4.21 | Apache-2.0 | 2.5.0 came out on 2 Dec 2026; its plugin is listed for AGP up to 9.4.1 and ours is 9.5.3. Revisit after the Final |
 | Compose BOM | 2026.12.00 (needs Android platform 37.1; it will not build against 37.0) | Apache-2.0 | |
 | CameraX | 1.7.0, confirmed stable on Google Maven when the repository was created, 17 Dec 2026 | Apache-2.0 | Not 1.8.0-alpha |
-| LiteRT (+ GPU) | 2.4.x (verify stable) | Apache-2.0 | One `.tflite` per model |
+| LiteRT (+ GPU) | 2.5.0, newest stable on Google Maven on 18 Dec 2026 | Apache-2.0 | One `.tflite` per model |
 | Qualcomm QNN LiteRT delegate + runtime | Newest on Maven that supports SM8975 (2.50.0 seen; AI Hub builds with QAIRT 2.51–2.53) | Qualcomm licence; **read the redistribution clause** | Open item: confirm with an AI Hub profile job on the "8 Elite Extreme Gen 6 QRD" |
 | OpenCV (`org.opencv:opencv`, Maven Central) | 4.14.0 | Apache-2.0 | 5.x reorganised its modules; not worth the migration now. 5.0.0's bundled C++ library was not 16 KB aligned, so check `libopencv_java*.so` and `libc++_shared.so` in whatever version ships |
-| Room | Current stable | Apache-2.0 | Order store and event chain |
+| Room | 3.0.3 (`androidx.room3`) | Apache-2.0 | Order store and event chain. Room 3 is stable since July 2026 and Room 2.x is in maintenance |
 | Clipper2, Java port (`micycle1/Clipper2-java`) | 2.0.1b, pinned; source kept in the repository | BSL-1.0 | Polygon offsets and booleans in `core:geometry`: allowances, guard band, join splits, exact verification. Pure JVM. The original project is archived, so the port is third-party; confirm at repository creation that it pulls in nothing else (decision 0008) |
 | kotlinx.serialization, coroutines | Current stable | Apache-2.0 | Canonical plan JSON; structured concurrency |
 | Dependency injection | None (constructor injection, one composition root) | — | A DI framework is not worth its tree for an app this size |

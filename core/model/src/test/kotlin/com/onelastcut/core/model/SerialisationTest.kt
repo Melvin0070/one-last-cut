@@ -14,8 +14,10 @@ class SerialisationTest {
     private val hash = Sha256("ab".repeat(32))
     private val refs = mapOf(BlobRole.CLOTH to hash)
     private val piece = PieceId("back")
-    private val square = Polygon(listOf(PointMm(Mm(0.0), Mm(0.0)), PointMm(Mm(1.5), Mm(0.0)), PointMm(Mm(1.5), Mm(1.5))))
-    private val squareUm = PolygonUm(listOf(PointUm(Um(0), Um(0)), PointUm(Um(1500), Um(0)), PointUm(Um(1500), Um(1500))))
+    private val square =
+        Polygon(listOf(PointMm(Mm(0.0), Mm(0.0)), PointMm(Mm(1.5), Mm(0.0)), PointMm(Mm(1.5), Mm(1.5))))
+    private val squareUm =
+        PolygonUm(listOf(PointUm(Um(0), Um(0)), PointUm(Um(1500), Um(0)), PointUm(Um(1500), Um(1500))))
     private val text = SpokenText("key", mapOf("n" to SpokenArg.Count(1)))
     private val refused = Refused(text, text)
     private val now = Instant.fromEpochMilliseconds(1_797_502_530_000)
@@ -189,8 +191,9 @@ class SerialisationTest {
         val payloads = listOf(
             Payload.ConsentTicked(1, "en-IN", 12, refs),
             Payload.IntakeCaptured(
-                CapturePhase.RECHECK, capture, CaptureMode.AI, SurveyId("s1"), Um(500), Um(5000), accuracyMeasured = true,
-                partial = false, rmsPxMilli = 400, sizeErrPpm = listOf(1000), posErr = listOf(Um(400)), surveyHash = hash, refs = refs,
+                CapturePhase.RECHECK, capture, CaptureMode.AI, SurveyId("s1"), Um(500), Um(5000),
+                accuracyMeasured = true, partial = false, rmsPxMilli = 400, sizeErrPpm = listOf(1000),
+                posErr = listOf(Um(400)), surveyHash = hash, refs = refs,
             ),
             Payload.FlawAdded(FlawId("f1"), FlawPhase.INTAKE, FlawSource.TAILOR, squareUm, "stain"),
             Payload.ClothConfirmed(CaptureMode.AI, 1, false, RepeatKind.REGULAR, refs),
@@ -225,7 +228,8 @@ class SerialisationTest {
         everyCase(BlobSource::class, sources)
         everyCase(StoredDoc::class, listOf(StoredDoc.Present(FileRef("still.jpg")), StoredDoc.Pruned(now)))
         roundTrip(EventDraft(EventType.CONSENT_TICKED, now, payloads.first(), mapOf(BlobRole.STILL to sources.last())))
-        val event = OrderEvent(order, 0, EventType.APPROVED, now, hash, hash, hash, KeyId("ab"), Bytes(byteArrayOf(1, 2)), refs)
+        val event =
+            OrderEvent(order, 0, EventType.APPROVED, now, hash, hash, hash, KeyId("ab"), Bytes(byteArrayOf(1, 2)), refs)
         roundTrip(Appended(event, refs))
         roundTrip(CardDoc(Bytes(byteArrayOf(1, 2)), hash))
         roundTrip(OrderSummary(order, 42, OrderState.CUTTING, null, 0, now))

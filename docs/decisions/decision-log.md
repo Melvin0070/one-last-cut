@@ -26,6 +26,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0018 | A matte dark mat is part of the kit | Proposed until interviews |
 | 0019 | Option board instead of a single verdict | Accepted |
 | 0020 | One build for demo and real use; nothing staged | Accepted |
+| 0021 | Developer tooling: Spotless with ktlint, Kotest property testing, one verify script | Accepted |
 
 ---
 
@@ -193,3 +194,15 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 
 - **Decision.** The submitted and demonstrated APK is the product. The probe screen, run log and capture-mode switch are reachable from settings. The flaw sticker in the demo is a tailor-marked flaw found by a colour threshold, and is described as that.
 - **Why.** Repositories are checked against HackTracker at the freeze; honesty is also the pitch.
+
+## 0021 Developer tooling
+
+- **Context.** Several people and agents write code at once. Style and module boundaries held only by review will drift, and the test plan needs a property-testing library that nobody had chosen.
+- **Decision.**
+  1. Spotless runs ktlint 1.8 with the Compose rules. Android lint stays. Neither ships in the app.
+  2. Property tests use `io.kotest:kotest-property` as a library inside `kotlin.test` and JUnit 5. The Kotest runner is not used.
+  3. `scripts/verify.sh` is the one check before a change is called done. CI runs the same checks and the release build.
+  4. `tools/check_module_graph.py` compares module dependencies with the graph in the system architecture.
+- **Why.** detekt has no stable release that supports Kotlin 2.4 (2.0 is still alpha). ktlint 2.0 came out on 7 Dec 2026 under new coordinates, and Spotless 8.9 does not mention it. jqwik is in maintenance mode, and from version 1.10 carries an anti-AI usage clause, which rules it out for code written with agents.
+- **Consequences.** Spotless brings a dependency tree onto the build machine. An `.editorconfig` change to ktlint rules has no effect; the rules are in `build.gradle.kts`.
+- **Revisit when.** detekt 2.0 is stable, or Spotless supports ktlint 2.

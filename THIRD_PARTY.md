@@ -28,8 +28,11 @@ The Kotlin standard library (Apache-2.0) comes with the compiler at the Kotlin v
 | Serialization compiler plugin | `org.jetbrains.kotlin.plugin.serialization` | 2.4.21 | Apache-2.0 | https://github.com/JetBrains/kotlin | Generates serialisers |
 | kotlin-test for JUnit 5 | `org.jetbrains.kotlin:kotlin-test-junit5` | 2.4.21 | Apache-2.0 | https://github.com/JetBrains/kotlin | Unit tests; brings JUnit 5 (EPL-2.0) |
 | Coroutines test | `org.jetbrains.kotlinx:kotlinx-coroutines-test` | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines | Unit tests |
+| Spotless | `com.diffplug.spotless` | 8.9.0 | Apache-2.0 | https://github.com/diffplug/spotless | Runs the formatter; build machine only |
+| ktlint | `com.pinterest.ktlint:ktlint-cli` | 1.8.0 | MIT | https://github.com/pinterest/ktlint | Kotlin format and lint rules |
+| Compose rules for ktlint | `io.nlopez.compose.rules:ktlint` | 0.6.10 | Apache-2.0 | https://github.com/mrmans0n/compose-rules | Compose lint rules |
 
-Gradle 9.6.0 (Apache-2.0, https://gradle.org) runs the build; its wrapper is checked in.
+Gradle 9.7.1 (Apache-2.0, https://gradle.org) runs the build; its wrapper is checked in.
 
 ## Models
 
