@@ -260,7 +260,7 @@ The card is a rendering of `CARD_DOC`, a canonical document derived only from th
 | Footer | "The time is this phone's clock. The record shows what was shown and tapped on this phone." (08-privacy-security limits) |
 
 **Stated-basis line** (FR-04), one function, same output on every phone, lengths always in millimetres:
-`Checked on a 2.0 mm grid, turns 0° and 180°, guard band 6.5 mm, table error 0.8 mm rms, cloth read by AI, whole cloth.` The last clause is "partial cloth" when `partial` is true; when `accuracyMeasured` is false the clause "accuracy not yet measured" is added after the guard band figure; the reading clause is "by AI", "by classic edge finding" or "by hand".
+`Checked on a 5 mm grid, turns 0° and 180°, guard band 6.5 mm, piece gap 3 mm, laid flat, table error 0.8 mm rms, cloth read by AI, whole cloth.` The grid is the one the answer came from (10, 5 or 2.5 mm; decision 0008). The fold clause is "laid flat", "one lengthwise fold", "gate fold" or "strip, then fold". A proof clause follows the grid when no layout was found: "no layout on this grid" (`NONE_ON_GRID`, TOO TIGHT), "no layout at any position" (`NONE_ANYWHERE`, NO FIT) or "search not finished" (`INCOMPLETE`, NOT DECIDED); with joins tried, "N joins tried" is added. The last clause is "partial cloth" when `partial` is true; when `accuracyMeasured` is false the clause "accuracy not yet measured" is added after the guard band figure; the reading clause is "by AI", "by classic edge finding" or "by hand".
 
 **QR content**, plain text, no URL: `OLC1:<eventHash>:<cardHash>` with `eventHash` that of the event at `forSeq` and `cardHash` the SHA-256 of `CARD_DOC`. Example: `OLC1:cd448e66c4570a4d06cd362c87bbdde32340287e8648cf5179c7aee0b2ed5e4d:33e0fea8a99342c0200c51bcd3ee2eec763258e94c32321251e47111dbf2d03b`. About 134 characters, fits a version 7 code at medium correction.
 
@@ -332,9 +332,9 @@ Three versions. **Database:** Room `version`, schema JSON exported to the reposi
 
 One row per record in `run_log_entry`, one JSON object per line when exported as JSONL. Not hashed. Field names are snake_case to match R1 section 4, and numbers may carry decimals. `kind` selects the schema.
 
-**`INFERENCE`** (one per model call; the R1 field list, unchanged):
-`ts, capture_id, mode, model_id, model_sha256, runtime, accel_requested[], accel_actual, delegate_status, nodes_delegated, nodes_total, init_ms, preprocess_ms, encode_ms, decode_ms[], postprocess_ms, prompts_n, mask_iou_pred, edge_uncertainty_mm_p95, pss_mb_peak, thermal_status, thermal_headroom, battery_pct, soc_model, device_model, page_size`.
-`soc_model` and `device_model` carry `Build.SOC_MODEL` and `Build.MODEL`. `fallback_reason` is added when the backend differs from the first requested: `soc_unsupported`, `delegate_load_failed`, `partial_delegation<90%`, `thermal_severe`, `user_forced`. In `CLASSIC` and `MANUAL` modes no `INFERENCE` entry is written, which is the evidence that the model was not opened.
+**`INFERENCE`** (one per model call). The field list is owned by 03-cloth-reading-ai, section 8.7, and is repeated here only so the table is in one place; if the two differ, 03 wins:
+`ts, order_id, capture_id, mode, stage, model_id, model_sha256, runtime_version, delegate_version, accel_requested[], accel_actual, delegate_status, nodes_delegated, nodes_total, cache_hit, init_ms, preprocess_ms, run_ms, postprocess_ms, prompts_n, mask_iou_pred, stability, edge_uncertainty_mm_p95, snap_accept_pct, snap_at_limit_pct, pss_mb_peak, thermal_status, thermal_headroom, battery_pct, soc_model, device_model, page_size`.
+`stage` is `selftest`, `encode`, `decode` or `tile_encode`, so an encode and each decode are separate entries with their own `run_ms`; there is no `encode_ms` or `decode_ms[]`. `soc_model` and `device_model` carry `Build.SOC_MODEL` and `Build.MODEL`. `fallback_reason` is added when the backend differs from the first requested: `soc_unsupported`, `delegate_load_failed`, `partial_delegation<90%`, `selftest_mismatch`, `checksum_mismatch`, `thermal_moderate`, `thermal_severe`, `user_forced`. In `CLASSIC` and `MANUAL` modes no `INFERENCE` entry is written, which is the evidence that the model was not opened.
 
 **Other kinds**, sharing `ts`, `order_id` (nullable), `capture_id`, `app_version_code`:
 
@@ -343,7 +343,7 @@ One row per record in `run_log_entry`, one JSON object per line when exported as
 | `CAPTURE_GATE` | `gates{blur_lapvar, glare_pct, tags_found, tags_expected, tilt_deg, shake_score, cloth_in_frame}`, `result` (`PASS`, `REFUSED`), `cause`, `action`, `attempt_n`, `auto_shutter_ms` |
 | `RECTIFY` | `tag_size_err_ppm[6]`, `tag_pos_err_um[6]`, `rms_px`, `check_bar_err_um`, `base_guard_um`, `partial`, `result`, `cause` |
 | `READING` | `mode`, `prompts_n`, `taps_n`, `corrections_n`, `edge_uncertainty_mm_p95`, `repeat_kind`, `repeat_confidence_ppm`, `seconds_total` |
-| `SOLVE` | `variant_id`, `solver_version`, `basis{grid_um, turns[], guard_um, complete}`, `nodes`, `millis`, `threads`, `verdict_kind`, `min_clearance_um`, `join_kind`, `cancelled` |
+| `SOLVE` | `variant_id`, `solver_version`, `basis{grid_um, turns[], guard_um, piece_gap_um, proof, joins_tried, fold_scheme}`, `nodes`, `millis`, `threads`, `verdict_kind` (`FITS`, `FITS_WITH_JOIN`, `TIGHT`, `NO_FIT`, `UNRESOLVED`), `min_clearance_um`, `join_kind`, `cancelled` |
 | `STALE_CHECK` | `result`, `slide_um{dx, dy}`, `rot_microdeg`, `residual_um`, `threshold_um` |
 | `BACKEND_SELFTEST` | `report_id`, `backends[]`, `chosen`, `reason` |
 | `SESSION` | `event` (`START`, `STOP`), `build`, `report_id`, `thermal_status` |
@@ -351,7 +351,7 @@ One row per record in `run_log_entry`, one JSON object per line when exported as
 Example `SOLVE`:
 
 ```json
-{"kind":"SOLVE","ts":1797502401234,"order_id":"5f3c2a9e-8b1d-4c7a-9e02-6d41b7a0c3f8","capture_id":"c1","variant_id":"as_ordered","solver_version":"0.3.1","basis":{"grid_um":2000,"turns":[0,180],"guard_um":6500,"complete":true},"nodes":184211,"millis":1450,"threads":6,"verdict_kind":"FITS","min_clearance_um":9500,"join_kind":null}
+{"kind":"SOLVE","ts":1797502401234,"order_id":"5f3c2a9e-8b1d-4c7a-9e02-6d41b7a0c3f8","capture_id":"c1","variant_id":"as_ordered","solver_version":"0.3.1","basis":{"grid_um":5000,"turns":[0,180],"guard_um":6500,"piece_gap_um":3000,"proof":"SAFE_LAYOUT","joins_tried":0,"fold_scheme":"FLAT"},"nodes":184211,"millis":1450,"threads":6,"verdict_kind":"FITS","min_clearance_um":9500,"join_kind":null}
 ```
 
 Pruning: entries die with their order. Session entries (`orderId` NULL) keep the newest 500 or 30 days. A user export is JSONL through the share sheet.
