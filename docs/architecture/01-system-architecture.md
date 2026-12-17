@@ -221,7 +221,7 @@ data class CardDoc(val canonical: Bytes, val hash: Sha256)
 data class OrderSummary(val id: OrderId, val orderNo: Int, val state: OrderState, val label: String?, val headSeq: Int, val updated: Instant)
 data class OrderEvent(val orderId: OrderId, val seq: Int, val type: EventType, val time: Instant,
                       val payloadHash: Sha256, val prevHash: Sha256 /* eventHash of seq-1; zeros at seq 0 */, val eventHash: Sha256,
-                      val kid: KeyId?, val signature: Bytes?)                                  // every field after `time` is filled by the store
+                      val kid: KeyId?, val signature: Bytes?, val refs: Map<String, Sha256>)   // every field after `time` is filled by the store. refs: role to hash of each document
 sealed interface ChainStatus { data class Ok(val head: Sha256, val signed: Int, val warnings: List<ChainWarning>) : ChainStatus
                                data class Broken(val seq: Int, val code: ChainFault, val message: String) : ChainStatus }
 ```
@@ -247,6 +247,7 @@ interface ModelRuntime     { suspend fun selfTest(): BackendReport; suspend fun 
                                                                                                              // InferenceResult: named output tensors, backend that ran, nodes delegated, timings
 interface Speaker          { fun say(step: SpokenText, locale: Locale) }
 interface OrderStore       { suspend fun open(consent: EventDraft): OrderId; fun orders(): Flow<List<OrderSummary>>; fun order(orderId: OrderId): Flow<OrderSummary>; suspend fun delete(orderId: OrderId)
+                             suspend fun payload(orderId: OrderId, seq: Int): Payload; suspend fun read(orderId: OrderId, hash: Sha256): FileRef      // read back, for resume
                              suspend fun setLabel(orderId: OrderId, label: String?); suspend fun cardDoc(orderId: OrderId, forSeq: Int): CardDoc   // label: outside the chain. CardDoc: canonical bytes + hash, built by the store
                              suspend fun append(orderId: OrderId, draft: EventDraft): Appended; fun timeline(orderId: OrderId): Flow<List<OrderEvent>>; suspend fun verify(orderId: OrderId, deep: Boolean = false): ChainStatus; suspend fun recover() }
                                                                                                              // the store owns the head, the hashes and the signing key, and rejects an illegal transition
