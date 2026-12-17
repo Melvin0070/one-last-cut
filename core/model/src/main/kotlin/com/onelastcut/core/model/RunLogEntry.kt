@@ -50,30 +50,38 @@ sealed interface LogEntry {
         val secondsTotal: Double,
     ) : LogEntry
 
-    /** One per model call. None in CLASSIC or MANUAL mode, which is the evidence that no model was opened. */
+    /**
+     * One per model call, so an encode and each decode are separate entries. None in CLASSIC or MANUAL mode, which is
+     * the evidence that no model was opened. The field list is owned by the cloth-reading spec, section 8.7.
+     */
     @Serializable
     data class Inference(
         override val time: Instant,
         override val orderId: OrderId?,
         override val captureId: CaptureId?,
         val mode: CaptureMode,
+        val stage: InferenceStage,
         val model: ModelId,
         val modelSha256: Sha256,
-        val runtime: String,
+        val runtimeVersion: String,
+        val delegateVersion: String?,
         val requested: List<Backend>,
         val actual: Backend,
         val delegateStatus: String,
         val fallback: FallbackReason?,
         val nodesDelegated: Int,
         val nodesTotal: Int,
+        val cacheHit: Boolean,
         val initMs: Double,
         val preprocessMs: Double,
-        val encodeMs: Double?,
-        val decodeMs: List<Double>,
+        val runMs: Double,
         val postprocessMs: Double,
         val prompts: Int,
         val maskIouPred: Double?,
+        val stability: Double?,
         val edgeUncertaintyMmP95: Double?,
+        val snapAcceptPct: Double?,
+        val snapAtLimitPct: Double?,
         val pssMbPeak: Double?,
         val thermalStatus: Int?,
         val thermalHeadroom: Double?,
@@ -83,6 +91,7 @@ sealed interface LogEntry {
         val pageSize: Int,
     ) : LogEntry
 
+    /** `scheme` is the fold this solve was for. The exporter writes it inside `basis`, as `fold_scheme`. */
     @Serializable
     data class Solve(
         override val time: Instant,
@@ -91,6 +100,7 @@ sealed interface LogEntry {
         val variantId: VariantId,
         val solverVersion: String,
         val basis: SearchBasis,
+        val scheme: FoldScheme,
         val threads: Int,
         val verdict: VerdictKind,
         val minClearance: Um?,
@@ -125,6 +135,9 @@ sealed interface LogEntry {
         val thermalStatus: Int?,
     ) : LogEntry
 }
+
+@Serializable
+enum class InferenceStage { SELFTEST, ENCODE, DECODE, TILE_ENCODE }
 
 @Serializable
 enum class SessionEvent { START, STOP }

@@ -233,12 +233,12 @@ class SerialisationTest {
                 LogEntry.Rectify(now, order, capture, Canned.plan.audit, Mm(5.0), false, null),
                 LogEntry.Reading(now, order, capture, CaptureMode.AI, 1, 0, 0, 1.0, RepeatKind.NONE, null, 2.5),
                 LogEntry.Inference(
-                    now, order, capture, CaptureMode.AI, ModelId.MOBILESAM_ENC, hash, "litert",
+                    now, order, capture, CaptureMode.AI, InferenceStage.DECODE, ModelId.MOBILESAM_DEC, hash, "2.5.0", null,
                     listOf(Backend.NPU_QNN, Backend.GPU), Backend.GPU, "ok", FallbackReason.SOC_UNSUPPORTED, 90, 100,
-                    1.0, 2.0, 3.0, listOf(1.5), 0.5, 1, 0.9, 1.0, 300.0, 0, 0.5, 80, "soc", "phone", 16_384,
+                    true, 1.0, 2.0, 3.0, 0.5, 1, 0.9, 0.95, 1.0, 88.0, 2.0, 300.0, 0, 0.5, 80, "soc", "phone", 16_384,
                 ),
                 LogEntry.Solve(
-                    now, order, capture, VariantId("v1"), "0.1.0", Canned.board.asOrdered.basis, 4,
+                    now, order, capture, VariantId("v1"), "0.1.0", Canned.board.asOrdered.basis, FoldScheme.FLAT, 4,
                     VerdictKind.NO_FIT, null, null, false,
                 ),
                 LogEntry.StaleCheck(now, order, capture, StaleResult.Same(0.4), Mm(2.5)),
