@@ -1,0 +1,38 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+androidMinSdk = "31"
+androidTargetSdk = "36"
+androidCompileSdk = "37"
+androidBuildTools = "36.0.0"
+
+coroutines = "1.11.0"
+serialization = "1.13.0"
+# The pinned 2026.12.00 compiles only against platform 37.1 or later; 2026.09.00 is the newest that accepts 37.0.
+# Once 37.1 is installed, move this and set the minor API level beside compileSdk in build.gradle.kts.
+composeBom = "2026.09.00"
+activity = "1.13.0"
+
+# Placeholders: no library entry uses these yet. The ticket that first needs the library adds its
+# [libraries] entry, its THIRD_PARTY.md row and the dependency in one commit.
+camerax = "1.7.0"   # T-403. 1.7.0 is the newest stable on Google Maven, checked 17 Dec 2026; not 1.8.0-alpha
+opencv = "4.14.0"   # T-406. org.opencv:opencv on Maven Central; stay on 4.x
+
+[libraries]
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

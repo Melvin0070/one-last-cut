@@ -1,0 +1,36 @@
+# Third-party components
+
+Every library, build plugin and model this repository uses. Add the row in the commit that adds the dependency: `./gradlew checkThirdParty` fails if a catalogue entry is missing here or its version differs.
+
+## In the app
+
+| Name | Id | Version | Licence | URL | Used for |
+|---|---|---|---|---|---|
+| Kotlin coroutines (core) | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines | Structured concurrency; `Flow` in the module contracts |
+| Kotlin coroutines (Android) | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines | Main dispatcher |
+| kotlinx.serialization (core) | `org.jetbrains.kotlinx:kotlinx-serialization-core` | 1.13.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.serialization | Serialisable contract types |
+| kotlinx.serialization (JSON) | `org.jetbrains.kotlinx:kotlinx-serialization-json` | 1.13.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.serialization | Reading the canned documents |
+| Compose BOM | `androidx.compose:compose-bom` | 2026.09.00 | Apache-2.0 | https://developer.android.com/develop/ui/compose/bom | Versions of the Compose libraries below |
+| Compose UI | `androidx.compose.ui:ui` | from the BOM | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/compose-ui | User interface |
+| Compose Material 3 | `androidx.compose.material3:material3` | from the BOM | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/compose-material3 | User interface |
+| AndroidX Activity Compose | `androidx.activity:activity-compose` | 1.13.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/activity | Single activity hosting Compose; brings AndroidX Lifecycle |
+
+The Kotlin standard library (Apache-2.0) comes with the compiler at the Kotlin version below.
+
+## Build and test only
+
+| Name | Id | Version | Licence | URL | Used for |
+|---|---|---|---|---|---|
+| Android Gradle Plugin (application) | `com.android.application` | 9.5.3 | Apache-2.0 | https://developer.android.com/build | Builds the app |
+| Android Gradle Plugin (library) | `com.android.library` | 9.5.3 | Apache-2.0 | https://developer.android.com/build | Builds the Android modules |
+| Kotlin Gradle plugin | `org.jetbrains.kotlin.jvm` | 2.4.21 | Apache-2.0 | https://github.com/JetBrains/kotlin | Compiles Kotlin |
+| Compose compiler plugin | `org.jetbrains.kotlin.plugin.compose` | 2.4.21 | Apache-2.0 | https://github.com/JetBrains/kotlin | Compiles composables |
+| Serialization compiler plugin | `org.jetbrains.kotlin.plugin.serialization` | 2.4.21 | Apache-2.0 | https://github.com/JetBrains/kotlin | Generates serialisers |
+| kotlin-test for JUnit 5 | `org.jetbrains.kotlin:kotlin-test-junit5` | 2.4.21 | Apache-2.0 | https://github.com/JetBrains/kotlin | Unit tests; brings JUnit 5 (EPL-2.0) |
+| Coroutines test | `org.jetbrains.kotlinx:kotlinx-coroutines-test` | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines | Unit tests |
+
+Gradle 9.6.0 (Apache-2.0, https://gradle.org) runs the build; its wrapper is checked in.
+
+## Models
+
+None yet.
