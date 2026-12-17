@@ -1,0 +1,87 @@
+package com.onelastcut.core.model
+
+import java.util.Locale
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+// Every interface is declared here so that one test fixture can fake them all. The module that implements each one
+// is named in the system architecture, "Modules".
+
+interface CaptureController {
+    val gates: Flow<GateState>
+    fun start(config: CaptureConfig)
+    suspend fun capture(): CaptureResult
+    fun stop()
+}
+
+interface Rectifier {
+    /** Picks the measured profile for this device from the survey. */
+    fun rectify(still: Still, survey: TableSurvey): RectifyResult
+}
+
+interface ClothReader {
+    suspend fun open(plan: RectifiedPlan, hints: ReadHints): ReadSession
+}
+
+/** Keeps the image embedding between edits, so it must be closed. */
+interface ReadSession {
+    val result: StateFlow<ReadResult>
+    suspend fun apply(edit: ReadEdit): ReadResult
+    fun close()
+}
+
+interface CutVerifier {
+    fun check(planned: Layout, before: ClothRecord, after: ClothRecord): List<CutCheck>
+}
+
+interface Drafter {
+    fun draft(order: Order): DraftResult
+}
+
+/** Cancellable. Running out of budget is [Verdict.Unresolved], not an exception. */
+interface LayoutSolver {
+    suspend fun decide(problem: Problem, budget: Budget): Verdict
+}
+
+/** Emits a fuller board each time a variant resolves. */
+interface OptionPlanner {
+    fun board(cloth: ClothRecord, order: Order, guard: Mm): Flow<OptionBoard>
+}
+
+interface PreviewRenderer {
+    fun render(plan: RectifiedPlan, layout: Layout): PreviewSet
+}
+
+interface GuidanceBuilder {
+    fun marking(cloth: ClothRecord, layout: Layout, pieces: List<Piece>): MarkingPlan
+}
+
+interface StalePlanCheck {
+    fun compare(planned: ClothRecord, now: ClothRecord, guard: Mm): StaleResult
+}
+
+interface ModelRuntime {
+    suspend fun selfTest(): BackendReport
+    suspend fun warm(model: ModelId)
+    suspend fun run(model: ModelId, inputs: Map<String, Tensor>): InferenceResult
+    fun release(model: ModelId)
+}
+
+interface Speaker {
+    fun say(step: SpokenText, locale: Locale)
+}
+
+/** Owns the chain head, the hashes and the signing key, and rejects an illegal state transition. */
+interface OrderStore {
+    suspend fun append(orderId: OrderId, draft: EventDraft): OrderEvent
+    fun timeline(orderId: OrderId): Flow<List<OrderEvent>>
+    suspend fun verify(orderId: OrderId, deep: Boolean = false): ChainStatus
+
+    /** Runs before any screen at start, to clear what a crash left behind. */
+    suspend fun recover()
+}
+
+interface RunLog {
+    fun record(entry: LogEntry)
+    fun forOrder(orderId: OrderId): Flow<List<LogEntry>>
+}
