@@ -201,11 +201,34 @@ class FakesTest {
         val proposal = store.issue(id, store.add(id, APPROVAL_SHOWN).event.seq)
         suspend fun approve(card: Sha256) = store.add(
             id, APPROVED_REMOTELY,
-            Payload.ApprovedRemotely("said yes", RemoteChannel.CALL, Sha256("00"), card, KeyLevel.NONE),
+            Payload.ApprovedRemotely("said yes", RemoteChannel.CALL, Sha256("00"), card),
         )
         assertFailsWith<IllegalStateException> { approve(refused) }
         val seq = approve(proposal).event.seq
         assertNotEquals(proposal, store.issue(id, seq))
+    }
+
+    @Test
+    fun `the store fills the key level on signed payloads only`() = runTest {
+        val store = FakeOrderStore(filesDir)
+        val hash = Sha256("00")
+        val id = store.openDecided()
+        val shown = store.add(id, APPROVAL_SHOWN, Payload.ApprovalShown(hash, "en-IN")).event.seq
+        assertNull(store.payload(id, shown).keyLevel)
+        val remote = store.openDecided()
+        val sent = store.issue(remote, store.add(remote, APPROVAL_SHOWN).event.seq)
+        val signed = listOf(
+            id to store.add(id, REFUSED, Payload.RefusedByCustomer(shown, RefusalReason.OTHER, null)),
+            id to store.add(id, APPROVED, Payload.Approved(shown, hash, hash, ApproverMethod.TAP, false, null)),
+            id to store.add(id, ORDER_COMPLETED, Payload.OrderCompleted(emptySet(), null)),
+            remote to store.add(
+                remote, APPROVED_REMOTELY, Payload.ApprovedRemotely("said yes", RemoteChannel.CALL, hash, sent),
+            ),
+            remote to store.add(remote, ORDER_STOPPED, Payload.OrderStopped(StopReason.ABANDONED, null, null)),
+        )
+        for ((order, appended) in signed) {
+            assertEquals(KeyLevel.NONE, store.payload(order, appended.event.seq).keyLevel, "${appended.event.type}")
+        }
     }
 
     @Test

@@ -202,15 +202,15 @@ class SerialisationTest {
                 Um(7000), statedBasis, Change.ShortenSleeve(Um(152_400)), refs,
             ),
             Payload.ApprovalShown(hash, "hi-IN", refs),
-            Payload.Approved(5, hash, hash, ApproverMethod.TAP, true, KeyLevel.NONE, null),
-            Payload.RefusedByCustomer(5, RefusalReason.OTHER, "later"),
+            Payload.Approved(5, hash, hash, ApproverMethod.TAP, true, null, KeyLevel.NONE),
+            Payload.RefusedByCustomer(5, RefusalReason.OTHER, "later", KeyLevel.STRONGBOX),
             Payload.ApprovedRemotely("on a call", RemoteChannel.CALL, hash, hash, KeyLevel.SOFTWARE, refs),
             Payload.CardIssued(6, "Demo shop", "Order 42", refs),
             Payload.CutRecorded(setOf(piece), true, VecUm(Um(9), Um(-9)), 1200, mapOf(piece to Um(1500)), refs),
             Payload.Replanned(ReplanReason.CLOTH_CHANGED, hash, 6, refs),
             Payload.StalePlanRefused(Um(9000), Um(2500), hash, refs),
-            Payload.OrderCompleted(setOf(piece), 125_000),
-            Payload.OrderStopped(StopReason.NO_FIT, statedBasis, Um(41_275)),
+            Payload.OrderCompleted(setOf(piece), 125_000, KeyLevel.TRUSTED_ENVIRONMENT),
+            Payload.OrderStopped(StopReason.NO_FIT, statedBasis, Um(41_275), KeyLevel.SOFTWARE),
         )
         everyCase(Payload::class, payloads)
         assertEquals(EventType.entries.size, payloads.size)

@@ -13,7 +13,6 @@ import com.onelastcut.core.model.EnteredOptions
 import com.onelastcut.core.model.EntryReason
 import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
-import com.onelastcut.core.model.KeyLevel
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.Order
@@ -113,7 +112,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
             EventType.APPROVED,
             Payload.Approved(
                 shown.event.seq, shown.refs.getValue(BlobRole.IMAGE), layoutHash, ApproverMethod.TAP, false,
-                KeyLevel.NONE, null,
+                note = null,
             ),
         )
         issueCard(approved.event)

@@ -56,6 +56,9 @@ sealed interface Payload {
      */
     val refs: Map<String, Sha256> get() = emptyMap()
 
+    /** On every signed payload. The store owns the key and fills it; a caller leaves it null. */
+    val keyLevel: KeyLevel? get() = null
+
     @Serializable
     data class ConsentTicked(
         val noticeVersion: Int,
@@ -147,12 +150,17 @@ sealed interface Payload {
         val chosenLayoutHash: Sha256,
         val approverMethod: ApproverMethod,
         val joinAcknowledged: Boolean,
-        val keyLevel: KeyLevel,
         val note: String?,
+        override val keyLevel: KeyLevel? = null,
     ) : Payload
 
     @Serializable
-    data class RefusedByCustomer(val shownSeq: Int, val reason: RefusalReason, val note: String?) : Payload
+    data class RefusedByCustomer(
+        val shownSeq: Int,
+        val reason: RefusalReason,
+        val note: String?,
+        override val keyLevel: KeyLevel? = null,
+    ) : Payload
 
     @Serializable
     data class ApprovedRemotely(
@@ -160,7 +168,7 @@ sealed interface Payload {
         val channel: RemoteChannel,
         val chosenLayoutHash: Sha256,
         val cardHash: Sha256,
-        val keyLevel: KeyLevel,
+        override val keyLevel: KeyLevel? = null,
         override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
@@ -201,11 +209,20 @@ sealed interface Payload {
     ) : Payload
 
     @Serializable
-    data class OrderCompleted(val piecesDone: Set<PieceId>, val remnantAreaMm2: Long?) : Payload
+    data class OrderCompleted(
+        val piecesDone: Set<PieceId>,
+        val remnantAreaMm2: Long?,
+        override val keyLevel: KeyLevel? = null,
+    ) : Payload
 
     /** `basis` and `shortfall` are set only when the reason is [StopReason.NO_FIT]. */
     @Serializable
-    data class OrderStopped(val reason: StopReason, val basis: StatedBasis?, val shortfall: Um?) : Payload
+    data class OrderStopped(
+        val reason: StopReason,
+        val basis: StatedBasis?,
+        val shortfall: Um?,
+        override val keyLevel: KeyLevel? = null,
+    ) : Payload
 }
 
 /** A `RECHECK` is a retake while cutting, after a stale-plan refusal. It changes no state. */

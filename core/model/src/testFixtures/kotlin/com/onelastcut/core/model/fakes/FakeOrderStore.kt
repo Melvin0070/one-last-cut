@@ -11,6 +11,7 @@ import com.onelastcut.core.model.ChainWarning
 import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.FileRef
+import com.onelastcut.core.model.KeyLevel
 import com.onelastcut.core.model.OrderEvent
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderState
@@ -189,7 +190,7 @@ const val FAKE_SHOP = "Demo shop"
 private val cardEvents =
     setOf(EventType.APPROVAL_SHOWN, EventType.APPROVED, EventType.APPROVED_REMOTELY, EventType.REFUSED)
 
-/** The payload with the hashes a store fills in. */
+/** The payload with the fields a store fills in. Nothing is signed, so the key level is always `NONE`. */
 private fun Payload.filled(refs: Map<String, Sha256>): Payload = when (this) {
     is Payload.ConsentTicked -> copy(refs = refs)
     is Payload.IntakeCaptured -> copy(surveyHash = fakeHash(0), refs = refs)
@@ -197,19 +198,17 @@ private fun Payload.filled(refs: Map<String, Sha256>): Payload = when (this) {
     is Payload.BoardComputed -> copy(inputsHash = fakeHash(0), refs = refs)
     is Payload.OptionChosen -> copy(refs = refs)
     is Payload.ApprovalShown -> copy(refs = refs)
-    is Payload.ApprovedRemotely -> copy(refs = refs)
+    is Payload.ApprovedRemotely -> copy(keyLevel = KeyLevel.NONE, refs = refs)
     is Payload.CardIssued -> copy(refs = refs)
     is Payload.CutRecorded -> copy(refs = refs)
     is Payload.Replanned -> copy(refs = refs)
     is Payload.StalePlanRefused -> copy(refs = refs)
-    is Payload.FlawAdded,
-    is Payload.OrderEntered,
-    is Payload.Approved,
-    is Payload.RefusedByCustomer,
-    is Payload.OrderCompleted,
-    is Payload.OrderStopped,
-    -> this.also { check(refs.isEmpty()) { "${javaClass.simpleName} refers to no documents" } }
-}
+    is Payload.Approved -> copy(keyLevel = KeyLevel.NONE)
+    is Payload.RefusedByCustomer -> copy(keyLevel = KeyLevel.NONE)
+    is Payload.OrderCompleted -> copy(keyLevel = KeyLevel.NONE)
+    is Payload.OrderStopped -> copy(keyLevel = KeyLevel.NONE)
+    is Payload.FlawAdded, is Payload.OrderEntered -> this
+}.also { check(it.refs == refs) { "${javaClass.simpleName} refers to no documents" } }
 
 private fun fakeHash(n: Int) = Sha256(n.toString(16).padStart(64, '0'))
 
