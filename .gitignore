@@ -1,0 +1,26 @@
+# Gradle and Kotlin
+.gradle/
+.kotlin/
+build/
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# Native build
+.cxx/
+.externalNativeBuild/
+
+# Signing material
+*.jks
+*.keystore
+keystore.properties
+
+# Python tools
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store

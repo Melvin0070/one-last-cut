@@ -1,0 +1,195 @@
+# Decision log
+
+Status: draft v1, 17 Dec 2026. One entry per decision, newest at the bottom. Status is **Accepted**, **Proposed** (needs a measurement or an answer before it is final) or **Superseded**. To change a decision, add a new entry that supersedes it; do not edit history.
+
+Template: Context (what forced a choice), Decision, Why, Consequences, Revisit when.
+
+| # | Decision | Status |
+|---|---|---|
+| 0001 | Native Kotlin and Compose, modular, plain-Kotlin core, no DI framework | Accepted |
+| 0002 | Offline only in version 1: no internet permission, no account, no server | Accepted |
+| 0003 | Six surveyed AprilTag 36h11 markers; a homography per photo | Accepted |
+| 0004 | CameraX, main camera, about 12 MP, gated auto-shutter, angled hold | Accepted; thresholds Proposed |
+| 0005 | LiteRT with one model file and an NPU → GPU → CPU chain, self-tested and logged | Accepted |
+| 0006 | MobileSAM for cloth reading, prompted by the marker frame, with classic edge refinement | Proposed until the outline gate passes |
+| 0007 | Guard band from measurement, not assumption | Accepted |
+| 0008 | Complete raster search on two grids with exact verification, in plain Kotlin | Accepted (amended 17 Dec after R3) |
+| 0009 | Plan for folded cloth and direct drafting | Accepted |
+| 0010 | Garments, joins and allowances are template data; plain darted blouse first | Accepted |
+| 0011 | Joins are an allow-list; one join per order; customer approval gates cutting | Accepted; list Proposed |
+| 0012 | No LLM in the decision or instruction path | Accepted |
+| 0013 | Hash-chained order events with a device-key signature; sharing by share sheet | Accepted |
+| 0014 | Tape distances are the primary guidance; camera point guidance is Final-only | Accepted |
+| 0015 | Detect a changed cloth, not a moved one | Accepted |
+| 0016 | English and Hindi first; trade words stay in English | Proposed until interviews |
+| 0017 | Print repeat by autocorrelation, labelled as signal processing | Accepted |
+| 0018 | A matte dark mat is part of the kit | Proposed until interviews |
+| 0019 | Option board instead of a single verdict | Accepted |
+| 0020 | One build for demo and real use; nothing staged | Accepted |
+
+---
+
+## 0001 Native Kotlin and Compose, modular, plain-Kotlin core
+
+- **Context.** The work is camera, native vision, NPU inference and performance under HackTracker. The team chose native on 17 Dec.
+- **Decision.** Kotlin, Jetpack Compose, single activity. Modules as in the system architecture. `core:*` has no Android imports. Constructor injection with one composition root; no DI framework.
+- **Why.** Direct access to CameraX, OpenCV, LiteRT and profiling tools. A plain-Kotlin core is tested on the laptop in seconds and lets several people and agents build in parallel against fixed contracts. A DI framework adds a dependency tree and build time for an app with about a dozen services.
+- **Consequences.** No iOS. Contracts must be kept stable.
+- **Revisit when.** The service graph outgrows hand wiring.
+
+## 0002 Offline only in version 1
+
+- **Context.** Shops have patchy signal; the cloth is private; the Final loaner allows no accounts; HackTracker watches what the app does.
+- **Decision.** No `INTERNET` permission in the manifest. Models and voices are bundled. Export only through the share sheet.
+- **Why.** "Offline" becomes checkable on the APK. No server cost, no account flow, nothing to fail at the venue.
+- **Consequences.** No crash reporting, remote config or cloud backup. APK of 100 to 150 MB. The USD 50 AI credits are not used in the product.
+- **Revisit when.** The pilot needs backup or multi-phone shops.
+
+## 0003 Six surveyed AprilTag 36h11 markers; a homography per photo
+
+- **Context.** One ruler cannot fix perspective. Printer scale error (0.5% is 5.5 mm over 1.1 m) is larger than any camera error. Sari prints are full of small squares that a weak dictionary misreads as markers.
+- **Decision.** Six 120 mm AprilTag 36h11 tags on A4, four at the corners and two mid-side, outside the cloth. Detected with OpenCV 4.14 `ArucoDetector`, sub-pixel refined. Tag positions are surveyed once with a steel tape (four sides, two diagonals) and stored per table. Each photo gets its own homography; per-tag size and position residuals are the photo's audit.
+- **Why.** A homography from surveyed points needs no lens intrinsics and absorbs focus and stabiliser shifts. Six tags tolerate one hidden tag and give a self-check. The 36h11 family with an id whitelist and a layout check makes false detections negligible.
+- **Consequences.** A five-minute table survey at setup. Tags must be taped flat, not mounted on board. Residual lens distortion is checked once with a straight edge; calibration only if that fails.
+- **Revisit when.** Marker rails for long cloth, or a dot-lattice mat, replace loose sheets.
+
+## 0004 CameraX, main camera, about 12 MP, gated auto-shutter, angled hold
+
+- **Context.** Covering the cloth and the tags from directly overhead needs about 1.27 m above the table, which nobody can hold, and the screen would face the ceiling. Vendors often cap third-party stills near 12 MP.
+- **Decision.** CameraX with preview, a 1280×960 analysis stream and still capture; main camera only; flash off. Captured from the table's long edge at an angle. The shutter fires by itself when, for 0.5 s: at least 5 of 6 tags are found, the cloth is inside the tag frame, the steepest viewing angle over the cloth is at most 40°, the phone is steady, the image is sharp and under 1% of cloth pixels are clipped.
+- **Why.** 12 MP gives about 0.45 mm per pixel, enough for a 5 mm grid. The 40° gate bounds parallax from cloth that is not perfectly flat. The tailor can see the screen while capturing.
+- **Consequences.** A lifted cloth edge is projected outward and reads as extra cloth, the unsafe direction; this drives the guard band (0007). Ultrawide is not used.
+- **Revisit when.** The day-one steel-rule test with the angled hold. If worst error exceeds 2.5 mm, tighten the angle gate or shrink the field. CameraX version (1.6.1 or 1.7.0; sources differ) is fixed when the repository is created.
+
+## 0005 LiteRT with one model file and an NPU → GPU → CPU chain
+
+- **Context.** Round 2 runs on any Android phone; the Final runs on a chip whose NPU version is not in LiteRT's public list. Published figures show the same model 12 times slower on one chip than another, most likely from operations falling back to the CPU.
+- **Decision.** LiteRT. One `.tflite` per model. Order: Qualcomm QNN delegate, LiteRT GPU, CPU. A self-test at first launch checks each backend's output against a reference tensor and records latency and the share of nodes delegated. A backend is used only if it matches and delegates at least 90%. Graphs are compiled on the device; no ahead-of-time binaries. Every inference is logged.
+- **Why.** Least integration effort with a real fallback; Qualcomm publishes NPU numbers for this exact chip through this path. A logged fallback is itself in the rubric.
+- **Consequences.** The QNN delegate's redistribution licence must be read. First NPU run is slow while the graph compiles; it is cached.
+- **Revisit when.** An AI Hub profile job on the Final chip shows which delegate version loads, or LiteRT's own NPU path lists the chip.
+
+## 0006 MobileSAM for cloth reading, with classic edge refinement
+
+- **Context.** The reviewer called the AI decorative. Licences rule out EdgeSAM (non-commercial) and FastSAM (AGPL). Segmenter masks are about 4 to 5 mm per cell, as coarse as the layout grid.
+- **Decision.** MobileSAM (Apache-2.0), float, encoder run once per photo and decoder once per prompt. The tag frame supplies a box prompt, so the usual case needs no taps. The mask's contour is snapped to the strongest image gradient within ±3 mm on the full-resolution raster, and the spread between the 0.3 and 0.7 contours becomes a per-segment uncertainty. Classic segmentation against the mat and manual tracing are the other two capture modes and are timed against it.
+- **Why.** Ready, permissively licensed assets with published NPU numbers on the Final chip; a standard prompt interface; a measurable contribution.
+- **Consequences.** About 50 MB of model. The AI supplies region and topology; classic vision supplies the edge. EdgeTAM is the upgrade candidate for the Final; MediaPipe's interactive segmenter is the fallback model if MobileSAM cannot be made to work. That fallback ships its own runtime, so it would be a fourth `ClothReader` implementation outside `ModelRuntime`, still writing each inference to the run log.
+- **Revisit when.** The outline gate: automatic outline within the guard band of a manual outline on 8 of 10 photos. If it fails, manual tracing becomes the default and the AI assists.
+
+## 0007 Guard band from measurement, not assumption
+
+- **Context.** A wrong "fits" ruins cloth. Errors come from the survey, the lens, cloth that is not flat, and the outline.
+- **Decision.** Base guard = twice the worst error measured for this phone and table on the steel-rule test, never below 5 mm in version 1. Each outline segment adds its own uncertainty from the segmenter. A photo whose tag residuals exceed their limits is refused. Marking error (tape, chalk width) lives in the seam allowance, not the guard band.
+- **Why.** The margin is evidence, and it is spent only where there is doubt.
+- **Consequences.** Every verdict states its guard band. A phone or table that measures worse gets fewer fits, not wrong ones.
+- **Revisit when.** Measured errors allow a 3 mm base on the Final phone with tiled refinement.
+- **Amended 17 Dec 2026.** When the worst measured error is above 2.5 mm, first tighten the angle gate or shrink the field and measure again. If it stays between 2.5 and 5 mm, the phone and table are accepted with base guard = twice the worst error, up to 10 mm. Above 5 mm the phone and table are not accepted. A phone and table that have not been measured use a 10 mm base guard and every plan is labelled "accuracy not yet measured". The table survey takes eleven tape distances (two braced quadrilaterals sharing the middle pair of markers) and asks for four more when the check fails, so that a mistyped reading is caught and named.
+
+## 0008 Complete raster search with exact verification, in plain Kotlin
+
+- **Context.** The problem is small (four to six pieces, a cloth of about 220 × 200 cells at 5 mm) but the answer must be exact at a stated resolution. Heuristic nesters give no completeness guarantee.
+- **Decision.** Conservative rasterisation (pieces grown by the guard, cloth shrunk, partly covered cells blocked), feasible-anchor maps per piece and turn, depth-first search with bitset collision tests and symmetry breaking, then exact polygon verification of any layout found. A time budget returns UNRESOLVED. Pure Kotlin.
+- **Why.** FITS is safe in the real world; NO FIT is a statement about a finished search; the code is testable on the laptop against a brute-force oracle.
+- **Consequences.** "No fit" means no fit at 5 mm with the allowed turns, and the screen says so. A layout that exists only between grid points is missed; missed fits are measured and reported.
+- **Revisit when.** Typical orders exceed the time budget on a mid-range phone.
+- **Confirmed and amended 17 Dec 2026 (after R3).** The research confirmed the design and changed three things.
+  1. **Two grids, five answers.** A miss on the cautious grid proves nothing about positions between grid points: on a test order it first fits at 700 mm of cloth length while a layout can exist from 615 mm. So the same search also runs on a generous grid (pieces shrunk by the snap distance), where a miss is a proof for every position. Answers are FITS, FITS WITH ONE JOIN, TOO TIGHT (no safe layout on this grid, not proven impossible), NO FIT (proven) and NOT DECIDED. NO FIT is never said from the cautious grid alone.
+  2. **Pushed layouts only.** Any layout can be pushed left and down until every piece is stopped, so only such layouts are searched. In the prototype this cut the search by 99 percent or more and agreed with the plain search on 236 of 236 cases. Without it the hard cases do not finish in time.
+  3. **One library.** Clipper2's Java port (Boost licence) for polygon offsets and booleans in `core:geometry`; pinned, source kept in the repository because the original project is archived. No nesting library: none can prove a miss. OR-Tools and Shapely are used on the laptop only, as test references.
+  A gap between pieces (3 mm, one chalk line) is separate from the guard band. Detail in [04-solver-spec.md](../architecture/04-solver-spec.md).
+
+## 0009 Plan for folded cloth and direct drafting
+
+- **Context.** Indian tailors draft straight onto folded cloth, cutting back and front on the fold and sleeves as a mirrored pair. The Round 1 design assumed paper patterns on a single layer.
+- **Decision.** Two layer modes, `folded` (default) and `single`. Templates carry half-pieces with a fold edge. In folded mode the engine places half-pieces and mirrored pairs under a symmetry constraint, and a flaw on either layer blocks both. The cloth is photographed open, then the plan says where to fold. Marking steps are distances from the fold, selvedge and border. Box mode plans with each piece's draft rectangle.
+- **Why.** It is how the work is done; instructions in any other form would not be followed.
+- **Consequences.** Cloth photographed already folded is out of scope. Fold direction (selvedge to selvedge or along the length) must come from interviews; both are supported.
+- **Revisit when.** Interviews contradict the fold assumptions.
+- **Amended 17 Dec 2026 (after the drafting spec).** One global fold is too strict. At size M on a 0.8 m by 44 in piece, back and front stacked on one lengthwise fold need about 33.5 in of fold and the piece has 31.5; yet the order fits when the sleeves come from a strip across the width and back and front sit side by side, each folded on its own centre line. So:
+  1. **The flat layout is the truth.** Any way of folding and cutting corresponds to a single-layer layout of whole pieces (a half-piece unfolded about its fold edge, a pair as two mirrored pieces). NO FIT is stated only when the complete search on the flat layout fails. A failure under one fold scheme reads "does not fit with this fold", never NO FIT.
+  2. **Fold schemes are variants**, tried simplest first: `LENGTHWISE` (one fold, selvedge to selvedge), `GATE` (both selvedges folded to the centre, two folds), `STRIP_THEN_FOLD` (cut a strip across for the sleeves, fold each part), `FLAT` (no fold; the tailor marks whole pieces from a chalked centre line). The board shows the simplest scheme that fits and says which it is.
+  3. A flaw under any layer of a fold blocks that place for every layer.
+  4. The scheme list is a hypothesis for the interviews (field kit, question on folding).
+
+## 0010 Garments, joins and allowances are template data
+
+- **Context.** The first buyers convert saris into many garments; published blouse formulas conflict and contain misprints.
+- **Decision.** A template is data: pieces as functions of measurements, fold edges, grain, allowed turns, border edges, per-edge allowances, allowed joins. First template: the plain darted blouse. Defaults for allowances are side 1.5 in, shoulder 1.0, armhole 0.5, neck 0.5, hem 1.5, set per shop. Every generated piece is checked against reference dimensions for sizes S, M and L and can be adjusted by the tailor.
+- **Why.** New garments without engine changes; a shop's own practice overrides ours.
+- **Consequences.** A template format to design and validate. Formulas must be checked against a real blouse before the video.
+- **Revisit when.** A tailor's finished blouse disagrees with the generated pieces by more than the tolerance.
+
+## 0011 Joins are an allow-list; one per order; approval gates cutting
+
+- **Context.** No source documents which joins tailors use or what they call them.
+- **Decision.** Version 1 searches three joins: centre-back seam (back as two halves), under-arm piecing inside the side allowance, inner-sleeve piecing. One join per order. Design joins that are visible (cuff band, yoke, contrast panel) are offered as design changes, not hidden joins. Marking instructions stay locked until the customer approves the chosen option, with or without a join.
+- **Why.** These sit where they are hidden when worn and cost little in grain or print. The gate is the product's promise.
+- **Consequences.** The list is a hypothesis until interviews confirm it. Cutting an unseen piece from lining or other cloth, which the domain research ranks as the most likely fix, is not a join: it removes a piece from this cloth. It is not offered in Round 2 and is the first addition if tailors name it.
+- **Revisit when.** Three tailors have been asked.
+
+## 0012 No LLM in the decision or instruction path
+
+- **Context.** HackTracker records "AI agent steps" and earlier events scored creative on-device AI. Gemini Nano is not available on the iQOO 16. A cutting instruction with a wrong number costs the customer's cloth.
+- **Decision.** Verdicts, shortfalls and instructions are produced by the engine and spoken from templates with exact numbers. Speech output uses the system engine with a bundled voice as fallback. Speech input for measurements, if built, uses on-device recognition with a number grammar and a confirmation step.
+- **Why.** An LLM here could only add heat, memory and the chance of a wrong number. The honest AI story is reading the cloth, the uncertainty band and cut verification.
+- **Consequences.** We may score lower on anything that counts LLM agent steps. We ask the organisers what counts.
+- **Revisit when.** The organisers say agent steps are scored and a vision pipeline does not count. The fallback design is a small on-device function-calling model that turns a spoken what-if into a structured request to the same engine, with numbers always coming from the engine.
+
+## 0013 Hash-chained order events with a device-key signature
+
+- **Context.** The approval record is what a boutique pays for.
+- **Decision.** Append-only events per order, each with the SHA-256 of its payload and of the previous event; approvals signed with a non-exportable Keystore key. Cards carry the short hash and a QR code. Sharing through the Android share sheet.
+- **Why.** Tamper-evident without a server.
+- **Consequences.** The phone's clock is not a trusted time source and the record does not prove who tapped; both limits are stated. Losing the phone loses the records until a backup exists.
+- **Revisit when.** Counsel reviews the wording, or a shop needs backup.
+
+## 0014 Tape distances first; camera point guidance at the Final
+
+- **Context.** The tailor cannot see a phone held over the cloth, and holds a tape and chalk.
+- **Decision.** Primary guidance is spoken and displayed distances in the cloth frame. For the Final, an optional mode: small sticker tags on the cloth, phone held close, the next point shown on the live view; plus a chalk-check photo on plain cloth.
+- **Why.** Tape distances need no extra hardware and match the drafting method. Point guidance is feasible at about 1 to 1.5 mm (estimate) and is a strong demonstration, but not needed to cut.
+- **Consequences.** Point guidance must be measured on a rig before it is shown.
+- **Revisit when.** After Round 2.
+
+## 0015 Detect a changed cloth, not a moved one
+
+- **Context.** The Round 1 brief promised to notice a dragged cloth. Distances measured from the cloth's own edges stay valid when the cloth slides.
+- **Decision.** Before giving instructions after a pause or a new photo, align the current outline rigidly to the planned one. A rigid slide is accepted. A residual above half the guard band means the shape changed (a cut, a fold, a stretch) and a new plan is required.
+- **Why.** It tests the thing that actually invalidates the plan.
+- **Consequences.** The demo line changes from "we drag the cloth and the phone notices" to "we fold a corner and the phone refuses; we slide the cloth and it rightly does not".
+- **Revisit when.** Point guidance ships; that mode does depend on position.
+
+## 0016 English and Hindi first; trade words stay in English
+
+- **Context.** Tailors use English trade words (dart, inlay, patti, piping) inside their own language. Regional terms could not be verified from sources.
+- **Decision.** Round 2 ships English and Hindi, with spoken sentences that wrap English trade words and numbers ("border se 12 inch"). Kannada is added for the Final in Bengaluru. Further languages follow pilot cities.
+- **Why.** Covers boutique owners and the largest tailoring states; avoids inventing vocabulary.
+- **Consequences.** Icons, diagrams and numbers must carry each screen.
+- **Revisit when.** Interviews supply the words tailors actually use.
+
+## 0017 Print repeat by autocorrelation
+
+- **Decision.** The repeat is found by autocorrelation of the rectified image inside the cloth, outside the border, with a confidence. Low confidence asks the tailor for the value or for "irregular". It is described as signal processing.
+- **Why.** It works on regular prints, needs no model, and is honest.
+- **Revisit when.** Irregular prints enter scope.
+
+## 0018 A matte dark mat is part of the kit
+
+- **Context.** Cloth the colour of the table defeats any segmenter. A known background is also the ground truth for timing the AI.
+- **Decision.** The kit includes a plain matte dark mat of about 1.5 × 1.3 m. Classic capture mode segments against it.
+- **Why.** Cheap, robust, removes the worst reading failures.
+- **Consequences.** One more thing on the table; dark cloth on a dark mat still needs the AI or manual mode.
+- **Revisit when.** Interviews show shops will not use it; then a dot-lattice mat or AI-only reading.
+
+## 0019 Option board instead of a single verdict
+
+- **Context.** The Round 1 model refused 108 of 122 cases. A 0.8 m blouse piece is tight for long sleeves and larger sizes.
+- **Decision.** The engine is run over the order's variants and allowed joins, and reports each with its verdict, shortfall and the smallest relaxation that fits.
+- **Why.** A refusal becomes a choice; the product is used on every order.
+- **Consequences.** Several solves per order, run in parallel and shown as they finish.
+
+## 0020 One build for demo and real use
+
+- **Decision.** The submitted and demonstrated APK is the product. The probe screen, run log and capture-mode switch are reachable from settings. The flaw sticker in the demo is a tailor-marked flaw found by a colour threshold, and is described as that.
+- **Why.** Repositories are checked against HackTracker at the freeze; honesty is also the pitch.
