@@ -15,7 +15,9 @@ Status: draft v1, 17 Dec 2026. How the team and its coding agents work in this r
 ```
 one-last-cut/
   README.md
+  AGENTS.md                rules for coding agents; CLAUDE.md imports it
   THIRD_PARTY.md
+  scripts/                 verify.sh, the one check to run before calling a change done
   docs/                    product, architecture, decisions, plans, research
   app/                     Android application module (Compose UI, navigation, DI wiring)
   core/
@@ -41,6 +43,8 @@ The split is deliberate: `core/*` has no Android dependency, so the solver, geom
 ## Conventions
 
 - Commits: Conventional Commits, `type(scope): imperative subject`. Types: feat, fix, chore, refactor, docs, test, perf. Scope is the module (`solver`, `rectify`, `app`). No attribution trailers and no AI co-author lines.
+- Format: ktlint and the Compose rules, run by Spotless. `./gradlew spotlessApply` fixes it; the rules are in the root `build.gradle.kts`.
+- Property tests: `io.kotest:kotest-property` inside ordinary `kotlin.test` tests (decision 0021).
 - Comments explain a non-obvious why: intent, trade-off, workaround. They never restate the code.
 - Dependencies: small, well-known packages with no transitive tree are fine. Anything large, anything with a native build step, or anything overlapping an existing dependency needs a decision record first.
 - Units: every length in the domain layer is a value class (`Um` whole micrometres for stored and verified geometry, `Mm` for measurements in progress). Pixels exist only inside `vision/`. Inches and centimetres exist only at the UI edge.
@@ -56,20 +60,23 @@ The split is deliberate: `core/*` has no Android dependency, so the solver, geom
 4. The app builds a release variant and starts on a phone.
 5. New libraries or models are in `THIRD_PARTY.md`.
 6. A decision that changes a contract or an ADR updates the ADR in the same commit.
+7. `scripts/verify.sh` passes.
 
 ## Branching and review
 
-- `main` always builds and passes tests. Work on short branches, one module per branch, merged by pull request.
+- `main` always builds and passes tests. A ruleset on GitHub enforces it: pull requests only, the `build` and `title` checks must pass, no force push, no deletion. The repository admin can bypass the checks on a pull request in an emergency.
+- Work on short branches, one module per branch, merged by pull request. Squash by default. Rebase when the commits stand on their own and the dated history is worth keeping. No merge commits.
 - Each pull request is reviewed against its ticket in [the work breakdown](02-work-breakdown.md) by a person or a fresh-context review agent before merge.
 - Tag `r2-submission` at the Round 2 upload and `final-freeze` at the venue freeze.
 
 ## Continuous integration
 
-GitHub Actions on every pull request: `./gradlew lint test` for all modules, the solver oracle comparison, the golden-scene suite, and `assembleRelease`. The APK from `main` is kept as a build artefact so any teammate can install the latest build.
+GitHub Actions on every pull request: the module graph check, then `./gradlew build` (format, lint, tests, release build, offline manifest, `THIRD_PARTY.md`), then 16 KB alignment. The solver oracle comparison and the golden-scene suite join when they exist. Actions are pinned to commit hashes, and Dependabot raises them monthly. The APK from `main` is kept as a build artefact so any teammate can install the latest build.
 
 ## Working with coding agents
 
-- One agent session per module branch. Two sessions never write the same module.
+- `AGENTS.md` holds the rules every agent loads. Detail that only matters in some folders is in `.claude/rules/`; `/ticket T-xxx` and `/add-dependency` carry the two routine procedures.
+- One agent session per module branch, each in its own git worktree. Two sessions never write the same module, and none works in a checkout another is using.
 - Each session is given: the module's contract from the architecture doc, its tickets, its tests' acceptance criteria and the definition of done above. It is not given freedom to change contracts; contract changes come back to the humans as an ADR proposal.
 - Agents write the tests first for `core/*` modules, from the acceptance criteria.
 - Physical checks cannot be delegated: the steel-rule error test, real-cloth cases and tailor trials are done by people, and their numbers are entered in `testdata/field/`.
@@ -78,8 +85,8 @@ GitHub Actions on every pull request: `./gradlew lint test` for all modules, the
 
 | Item | State |
 |---|---|
-| Android Studio | Installed. Use its bundled JDK; no separate Java runtime is on the PATH |
-| Android SDK | Platforms 36 and 37.0, build-tools 35.0.0 and 36.0.0, NDK 27.1 and 30.0, platform-tools (adb) |
+| Android Studio | Installed. Use its bundled JDK (25); no separate Java runtime is on the PATH. `scripts/java-home.sh` finds it |
+| Android SDK | Platforms 36, 37.0 and 37.1, build-tools 35.0.0 and 36.0.0, NDK 27.1 and 30.0, platform-tools (adb) |
 | Rust | 1.97, available if a native solver is ever needed |
 | Python | 3.14 without NumPy or OpenCV. Create `tools/.venv` and install `numpy`, `opencv-python`, `shapely`, `hypothesis` for the oracle and scene generator |
 | CMake, Ninja | Not on the PATH; the SDK's own CMake is used by Gradle if native code is added |

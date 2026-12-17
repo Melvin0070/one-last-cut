@@ -4,7 +4,20 @@ Before the first cut, and after every cut, the phone shows a tailor which versio
 
 iQOO Builders Cup 2026, Productivity track. Android, Kotlin and Compose, fully offline.
 
-**Status, 17 Dec 2026:** pre-development. This folder holds the documentation set only. No app code exists yet; the repository is initialised when the build starts, inside the Cup window. Nothing has been measured on a phone or on real cloth.
+**Status, 18 Dec 2026:** the skeleton is built. Every module has its interface and a fake, and the app walks one order from start to finish on the fakes. The real modules are in progress. Nothing has been measured on a phone or on real cloth.
+
+## Build it
+
+You need Android Studio, with SDK platform 37.1 and build-tools 36.0.0 from its SDK Manager.
+
+```bash
+./gradlew :app:installDebug   # install on a connected phone (Android 12 or later, arm64)
+scripts/verify.sh             # every check a change must pass
+```
+
+No Java on the PATH? Run `. scripts/java-home.sh` first to use Android Studio's JDK.
+
+Coding agents read [AGENTS.md](AGENTS.md); it is also the shortest summary of the rules for people.
 
 ## Start here
 
