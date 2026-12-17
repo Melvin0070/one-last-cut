@@ -52,7 +52,10 @@ data class MeasurementAudit(
 @Serializable
 sealed interface RectifyResult
 
-/** `tagHull` is in the table frame. */
+/**
+ * `tagHull` is in the table frame. When `accuracyMeasured` is false no measured profile exists: `baseGuard` is 10 mm
+ * and everything derived from the plan says "accuracy not yet measured".
+ */
 @Serializable
 data class RectifiedPlan(
     val imageRef: FileRef,
@@ -62,6 +65,7 @@ data class RectifiedPlan(
     val tagHull: Polygon,
     val audit: MeasurementAudit,
     val baseGuard: Mm,
+    val accuracyMeasured: Boolean,
     val partial: Boolean,
 ) : RectifyResult
 

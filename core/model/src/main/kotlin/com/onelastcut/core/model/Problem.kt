@@ -27,7 +27,8 @@ data class Problem(
 data class Band(val edge: ClothEdgeId, val polygon: PolygonUm)
 
 /**
- * Geometry is in the piece's own frame, already rotated so that [Turn.DEG_0] is on grain in the cloth frame.
+ * Geometry is in the piece's own frame, already rotated by planning from its drafted frame: at
+ * [Turn.DEG_0] the drafted y-down direction (the grain) points along cloth +x.
  * `pairOf` marks the twin when both halves of a pair are placed separately.
  */
 @Serializable

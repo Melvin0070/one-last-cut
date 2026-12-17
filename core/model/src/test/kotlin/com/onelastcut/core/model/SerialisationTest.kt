@@ -182,7 +182,7 @@ class SerialisationTest {
         val payloads = listOf(
             Payload.ConsentTicked(1, hash, "en-IN", 12),
             Payload.IntakeCaptured(
-                capture, CaptureMode.AI, SurveyId("s1"), hash, Um(500), Um(5000), accuracyMeasured = true,
+                CapturePhase.RECHECK, capture, CaptureMode.AI, SurveyId("s1"), hash, Um(500), Um(5000), accuracyMeasured = true,
                 partial = false, rmsPxMilli = 400, sizeErrPpm = listOf(1000), posErr = listOf(Um(400)), refs = refs,
             ),
             Payload.FlawAdded(FlawId("f1"), FlawPhase.INTAKE, FlawSource.TAILOR, squareUm, "stain"),
@@ -207,15 +207,19 @@ class SerialisationTest {
             Payload.ApprovedRemotely("on a call", RemoteChannel.CALL, hash, hash, KeyLevel.SOFTWARE, refs),
             Payload.CardIssued(hash, hash, hash, 6),
             Payload.CutRecorded(setOf(piece), true, VecUm(Um(9), Um(-9)), 1200, mapOf(piece to Um(1500)), refs),
-            Payload.Replanned(ReplanReason.FLAW_FOUND, hash, 6, refs),
+            Payload.Replanned(ReplanReason.CLOTH_CHANGED, hash, 6, refs),
             Payload.StalePlanRefused(Um(9000), Um(2500), hash, hash),
             Payload.OrderCompleted(setOf(piece), 125_000),
             Payload.OrderStopped(StopReason.NO_FIT, statedBasis, Um(41_275)),
         )
         everyCase(Payload::class, payloads)
         assertEquals(EventType.entries.size, payloads.size)
-        roundTrip(EventDraft(EventType.CONSENT_TICKED, now, payloads.first()))
-        roundTrip(OrderEvent(order, 0, EventType.APPROVED, now, hash, hash, hash, KeyId("ab"), Bytes(byteArrayOf(1, 2))))
+        val sources = listOf(BlobSource.InMemory(Bytes(byteArrayOf(1, 2))), BlobSource.OnDisk(FileRef("still.jpg")))
+        everyCase(BlobSource::class, sources)
+        roundTrip(EventDraft(EventType.CONSENT_TICKED, now, payloads.first(), mapOf(BlobRole.STILL to sources.last())))
+        val event = OrderEvent(order, 0, EventType.APPROVED, now, hash, hash, hash, KeyId("ab"), Bytes(byteArrayOf(1, 2)))
+        roundTrip(Appended(event, refs))
+        roundTrip(OrderSummary(order, 42, OrderState.CUTTING, null, 0, now))
     }
 
     @Test

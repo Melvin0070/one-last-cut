@@ -1,9 +1,7 @@
 package com.onelastcut.app
 
 import com.onelastcut.core.model.ModelId
-import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderState
-import com.onelastcut.core.model.fakes.replay
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -14,14 +12,14 @@ import kotlinx.coroutines.test.runTest
 
 class OrderWalkTest {
     private val graph = AppGraph()
-    private val id = OrderId("o1")
+    private val walk = OrderWalk(graph)
 
-    private suspend fun state() = replay(graph.orders.timeline(id).first().map { it.type })
+    private suspend fun state() = walk.orderId.value?.let { graph.orders.order(it).first().state }
 
     @Test
     fun `the walk passes through every working state to done`() = runTest {
         val seen = mutableListOf<OrderState?>()
-        OrderWalk(graph, id).run { seen += state() }
+        walk.run { seen += state() }
         assertEquals(
             listOf(
                 null, OrderState.INTAKE, OrderState.READ, OrderState.READ, OrderState.ORDERED, OrderState.DECIDED,
@@ -34,7 +32,6 @@ class OrderWalkTest {
 
     @Test
     fun `the tailor can stop a decided order`() = runTest {
-        val walk = OrderWalk(graph, id)
         launch { walk.run { if (it == WalkStep.APPROVE) throw CancellationException("stopped") } }.join()
         walk.stop()
         assertEquals(OrderState.STOPPED, state())

@@ -73,7 +73,12 @@ interface Speaker {
 
 /** Owns the chain head, the hashes and the signing key, and rejects an illegal state transition. */
 interface OrderStore {
-    suspend fun append(orderId: OrderId, draft: EventDraft): OrderEvent
+    /** Creates the order. `consent` is its first event, so it must be [EventType.CONSENT_TICKED]. */
+    suspend fun open(consent: EventDraft): OrderId
+    fun orders(): Flow<List<OrderSummary>>
+    fun order(orderId: OrderId): Flow<OrderSummary>
+    suspend fun delete(orderId: OrderId)
+    suspend fun append(orderId: OrderId, draft: EventDraft): Appended
     fun timeline(orderId: OrderId): Flow<List<OrderEvent>>
     suspend fun verify(orderId: OrderId, deep: Boolean = false): ChainStatus
 

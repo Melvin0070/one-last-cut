@@ -2,9 +2,17 @@ package com.onelastcut.core.model
 
 import kotlinx.serialization.Serializable
 
-/** The role a content-addressed document plays in an event (`refs` in the data model, section 4). */
-@Serializable
-enum class BlobRole { STILL, RASTER, CLOTH, PIECES, BOARD, LAYOUT, IMAGE, EVIDENCE }
+/** The roles a document can play in an event: the keys of [EventDraft.docs], [Payload.refs] and [Appended.refs]. */
+object BlobRole {
+    const val STILL = "still"
+    const val RASTER = "raster"
+    const val CLOTH = "cloth"
+    const val PIECES = "pieces"
+    const val BOARD = "board"
+    const val LAYOUT = "layout"
+    const val IMAGE = "image"
+    const val EVIDENCE = "evidence"
+}
 
 @Serializable
 enum class VerdictKind { FITS, FITS_WITH_JOIN, TIGHT, NO_FIT, UNRESOLVED }
@@ -31,7 +39,11 @@ data class StatedBasis(
 /** One type per [EventType]. Hashed, so it holds no floating-point number: lengths are [Um], ratios are ppm. */
 @Serializable
 sealed interface Payload {
-    val refs: Map<BlobRole, Sha256> get() = emptyMap()
+    /**
+     * Set by the caller only to point at a document stored by an earlier event. The store adds the hashes of
+     * [EventDraft.docs].
+     */
+    val refs: Map<String, Sha256> get() = emptyMap()
 
     @Serializable
     data class ConsentTicked(
@@ -43,6 +55,7 @@ sealed interface Payload {
 
     @Serializable
     data class IntakeCaptured(
+        val phase: CapturePhase,
         val captureId: CaptureId,
         val captureMode: CaptureMode,
         val surveyId: SurveyId,
@@ -54,7 +67,7 @@ sealed interface Payload {
         val rmsPxMilli: Int,
         val sizeErrPpm: List<Int>,
         val posErr: List<Um>,
-        override val refs: Map<BlobRole, Sha256>,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable
@@ -72,7 +85,7 @@ sealed interface Payload {
         val corrections: Int,
         val partial: Boolean,
         val repeat: RepeatKind,
-        override val refs: Map<BlobRole, Sha256>,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable
@@ -93,7 +106,7 @@ sealed interface Payload {
         val proof: Proof,
         val variantCount: Int,
         val engineVersion: String,
-        override val refs: Map<BlobRole, Sha256>,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable
@@ -104,7 +117,7 @@ sealed interface Payload {
         val minClearance: Um,
         val basis: StatedBasis,
         val relaxation: Change?,
-        override val refs: Map<BlobRole, Sha256>,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable
@@ -112,7 +125,7 @@ sealed interface Payload {
         val chosenLayoutHash: Sha256,
         val locale: String,
         val shownHash: Sha256,
-        override val refs: Map<BlobRole, Sha256>,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable
@@ -136,7 +149,7 @@ sealed interface Payload {
         val chosenLayoutHash: Sha256,
         val cardHash: Sha256,
         val keyLevel: KeyLevel,
-        override val refs: Map<BlobRole, Sha256>,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable
@@ -155,7 +168,7 @@ sealed interface Payload {
         val slide: VecUm,
         val rotMicroDeg: Long,
         val maxDeviation: Map<PieceId, Um>,
-        override val refs: Map<BlobRole, Sha256>,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable
@@ -163,7 +176,7 @@ sealed interface Payload {
         val reason: ReplanReason,
         val previousLayoutHash: Sha256,
         val previousApprovalSeq: Int,
-        override val refs: Map<BlobRole, Sha256>,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     @Serializable
@@ -181,6 +194,10 @@ sealed interface Payload {
     @Serializable
     data class OrderStopped(val reason: StopReason, val basis: StatedBasis?, val shortfall: Um?) : Payload
 }
+
+/** A `RECHECK` is a retake while cutting, after a stale-plan refusal. It changes no state. */
+@Serializable
+enum class CapturePhase { INTAKE, RECHECK }
 
 @Serializable
 enum class FlawPhase { INTAKE, CUTTING }
@@ -201,7 +218,7 @@ enum class RefusalReason { TOO_TIGHT, PREFERS_OTHER, OTHER }
 enum class RemoteChannel { WHATSAPP, CALL, OTHER }
 
 @Serializable
-enum class ReplanReason { OPTION_CHANGED, JOIN_ADDED, FLAW_FOUND }
+enum class ReplanReason { OPTION_CHANGED, JOIN_ADDED, FLAW_FOUND, CLOTH_CHANGED }
 
 @Serializable
 data class ChosenJoin(val join: JoinId, val wornKey: String)

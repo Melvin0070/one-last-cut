@@ -30,9 +30,41 @@ enum class EventType {
     ORDER_STOPPED,
 }
 
-/** What a caller supplies. The store fills every hash, the sequence number and the signature. */
+/**
+ * What a caller supplies. The store writes and hashes `docs` (keyed by [BlobRole]) and adds their hashes to the
+ * payload's refs; it also fills the sequence number, the chain hashes and the signature.
+ */
 @Serializable
-data class EventDraft(val type: EventType, val time: Instant, val payload: Payload)
+data class EventDraft(
+    val type: EventType,
+    val time: Instant,
+    val payload: Payload,
+    val docs: Map<String, BlobSource> = emptyMap(),
+)
+
+@Serializable
+sealed interface BlobSource {
+    @Serializable
+    data class InMemory(val bytes: Bytes) : BlobSource
+
+    /** The store copies the file; the original stays the caller's to delete. */
+    @Serializable
+    data class OnDisk(val file: FileRef) : BlobSource
+}
+
+/** `refs` gives the hash of every document the event refers to, by [BlobRole]. */
+@Serializable
+data class Appended(val event: OrderEvent, val refs: Map<String, Sha256>)
+
+@Serializable
+data class OrderSummary(
+    val id: OrderId,
+    val orderNo: Int,
+    val state: OrderState,
+    val label: String?,
+    val headSeq: Int,
+    val updated: Instant,
+)
 
 /** `prevHash` is the `eventHash` of `seq - 1`, and zeros at `seq` 0. */
 @Serializable

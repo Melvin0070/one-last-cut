@@ -30,6 +30,18 @@ import kotlinx.coroutines.test.runTest
 class FakesTest {
     private val decided = listOf(CONSENT_TICKED, INTAKE_CAPTURED, CLOTH_CONFIRMED, ORDER_ENTERED, BOARD_COMPUTED)
 
+    private val consent =
+        EventDraft(CONSENT_TICKED, Instant.fromEpochMilliseconds(0), Payload.ConsentTicked(1, Sha256("00"), "en-IN", 12))
+
+    private fun capture(phase: CapturePhase, refs: Map<String, Sha256> = emptyMap()) = consent.copy(
+        type = INTAKE_CAPTURED,
+        payload = Payload.IntakeCaptured(
+            phase, CaptureId("c1"), CaptureMode.AI, SurveyId("s1"), Sha256("00"), Um(500), Um(5000),
+            accuracyMeasured = true, partial = false, rmsPxMilli = 400, sizeErrPpm = emptyList(), posErr = emptyList(),
+            refs = refs,
+        ),
+    )
+
     @Test
     fun `cloth and order may arrive in either order`() {
         val intake = listOf(CONSENT_TICKED, INTAKE_CAPTURED)
@@ -57,14 +69,56 @@ class FakesTest {
     @Test
     fun `the store chains events and rejects an illegal one without storing it`() = runTest {
         val store = FakeOrderStore()
-        val id = OrderId("o1")
-        val payload = Payload.ConsentTicked(1, Sha256("00"), "en-IN", 12)
-        val draft = EventDraft(CONSENT_TICKED, Instant.fromEpochMilliseconds(0), payload)
-        val first = store.append(id, draft)
-        assertFailsWith<IllegalStateException> { store.append(id, draft) }
-        val second = store.append(id, draft.copy(type = INTAKE_CAPTURED))
-        assertEquals(first.eventHash, second.prevHash)
-        assertEquals(listOf(first, second), store.timeline(id).first())
+        val id = store.open(consent)
+        assertFailsWith<IllegalStateException> { store.append(id, consent) }
+        val second = store.append(id, capture(CapturePhase.INTAKE))
+        val events = store.timeline(id).first()
+        assertEquals(listOf(CONSENT_TICKED, INTAKE_CAPTURED), events.map { it.type })
+        assertEquals(events.first().eventHash, second.event.prevHash)
+    }
+
+    @Test
+    fun `the store lists orders until they are deleted`() = runTest {
+        val store = FakeOrderStore()
+        val ids = listOf(store.open(consent), store.open(consent))
+        store.append(ids[1], capture(CapturePhase.INTAKE))
+        val listed = store.orders().first()
+        assertEquals(setOf(ids[0] to OrderState.INTAKE, ids[1] to OrderState.READ), listed.map { it.id to it.state }.toSet())
+        assertEquals(2, listed.map { it.orderNo }.toSet().size)
+        assertEquals(1, store.order(ids[1]).first().headSeq)
+        store.delete(ids[0])
+        assertEquals(listOf(ids[1]), store.orders().first().map { it.id })
+    }
+
+    @Test
+    fun `a recheck photo is accepted only while cutting`() = runTest {
+        val store = FakeOrderStore()
+        val id = store.open(consent)
+        assertFailsWith<IllegalStateException> { store.append(id, capture(CapturePhase.RECHECK)) }
+        store.append(id, capture(CapturePhase.INTAKE))
+        for (type in listOf(CLOTH_CONFIRMED, ORDER_ENTERED, BOARD_COMPUTED, APPROVED)) {
+            store.append(id, consent.copy(type = type))
+        }
+        assertFailsWith<IllegalStateException> { store.append(id, capture(CapturePhase.INTAKE)) }
+        store.append(id, capture(CapturePhase.RECHECK))
+        assertEquals(OrderState.CUTTING, store.order(id).first().state)
+    }
+
+    @Test
+    fun `appending a document returns its hash beside the refs already given`() = runTest {
+        val store = FakeOrderStore()
+        val id = store.open(consent)
+        val earlier = Sha256("ab".repeat(32))
+        val draft = capture(CapturePhase.INTAKE, refs = mapOf(BlobRole.RASTER to earlier))
+        val refs = store.append(
+            id,
+            draft.copy(docs = mapOf(BlobRole.STILL to BlobSource.InMemory(Bytes("abc".toByteArray())))),
+        ).refs
+        assertEquals(earlier, refs[BlobRole.RASTER])
+        assertEquals(
+            Sha256("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+            refs[BlobRole.STILL],
+        )
     }
 
     @Test

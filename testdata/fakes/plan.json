@@ -109,5 +109,6 @@
     "maxIncidenceDeg": 33.0
   },
   "baseGuard": 5.0,
+  "accuracyMeasured": true,
   "partial": false
 }

@@ -1,8 +1,12 @@
 package com.onelastcut.app
 
 import com.onelastcut.core.model.ApproverMethod
+import com.onelastcut.core.model.BlobRole
+import com.onelastcut.core.model.BlobSource
+import com.onelastcut.core.model.Bytes
 import com.onelastcut.core.model.CaptureConfig
 import com.onelastcut.core.model.CaptureMode
+import com.onelastcut.core.model.CapturePhase
 import com.onelastcut.core.model.ClothRecord
 import com.onelastcut.core.model.DraftResult
 import com.onelastcut.core.model.EnteredOptions
@@ -35,6 +39,8 @@ import com.onelastcut.core.model.fakes.Canned
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlin.time.Clock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.last
 
 enum class WalkStep { CONSENT, CAPTURE, READ, ENTER_ORDER, DECIDE, APPROVE, CUT, FINISH }
@@ -43,18 +49,20 @@ enum class WalkStep { CONSENT, CAPTURE, READ, ENTER_ORDER, DECIDE, APPROVE, CUT,
  * Takes one canned order through every state using only the interfaces in [AppGraph], to prove the modules meet.
  * T-701 replaces this and its screen with the real navigation.
  */
-class OrderWalk(
-    private val graph: AppGraph,
-    private val orderId: OrderId,
-    private val clock: Clock = Clock.System,
-) {
+class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.System) {
+    private val opened = MutableStateFlow<OrderId?>(null)
+
+    /** Null until the customer's consent opens the order. */
+    val orderId: StateFlow<OrderId?> = opened
+
     /** Suspends in [awaitGo] before each step. */
     suspend fun run(awaitGo: suspend (WalkStep) -> Unit) {
         graph.orders.recover()
         graph.runLog.record(LogEntry.BackendSelfTest(clock.now(), null, null, graph.models.selfTest()))
 
         awaitGo(WalkStep.CONSENT)
-        append(EventType.CONSENT_TICKED, Payload.ConsentTicked(1, unhashed, "en-IN", retentionMonths = 12))
+        val consent = Payload.ConsentTicked(1, unhashed, "en-IN", retentionMonths = 12)
+        opened.value = graph.orders.open(EventDraft(EventType.CONSENT_TICKED, clock.now(), consent))
 
         awaitGo(WalkStep.CAPTURE)
         val (still, plan) = photograph()
@@ -64,7 +72,7 @@ class OrderWalk(
         val cloth = read(plan, previous = null)
         append(
             EventType.CLOTH_CONFIRMED,
-            Payload.ClothConfirmed(cloth.captureMode, cloth.corrections, cloth.partial, cloth.repeat.kind(), emptyMap()),
+            Payload.ClothConfirmed(cloth.captureMode, cloth.corrections, cloth.partial, cloth.repeat.kind()),
         )
 
         awaitGo(WalkStep.ENTER_ORDER)
@@ -77,27 +85,33 @@ class OrderWalk(
         append(
             EventType.BOARD_COMPUTED,
             Payload.BoardComputed(
-                unhashed, board.asOrdered.kind(), board.asOrdered.basis.proof, board.variants.size, "fake", emptyMap(),
+                unhashed, board.asOrdered.kind(), board.asOrdered.basis.proof, board.variants.size, "fake",
             ),
         )
 
         awaitGo(WalkStep.APPROVE)
         val (variant, verdict) = board.variants.first { it.verdict is Verdict.Fits }
         val fit = verdict as Verdict.Fits
-        append(
+        val chosen = append(
             EventType.OPTION_CHOSEN,
             Payload.OptionChosen(
-                variant.id, VerdictKind.FITS, null, fit.minClearance, statedBasis(fit, plan, cloth), null, emptyMap(),
+                variant.id, VerdictKind.FITS, null, fit.minClearance, statedBasis(fit, plan, cloth), null,
             ),
+            docs = mapOf(BlobRole.LAYOUT to BlobSource.InMemory(Bytes(fit.layout.toString().toByteArray()))),
         )
-        graph.previews.render(plan, fit.layout)
+        val layoutHash = chosen.refs.getValue(BlobRole.LAYOUT)
+        val preview = graph.previews.render(plan, fit.layout)
         val shown = append(
             EventType.APPROVAL_SHOWN,
-            Payload.ApprovalShown(unhashed, "en-IN", unhashed, emptyMap()),
+            Payload.ApprovalShown(layoutHash, "en-IN", unhashed),
+            docs = mapOf(BlobRole.IMAGE to BlobSource.OnDisk(preview.onCloth)),
         )
         append(
             EventType.APPROVED,
-            Payload.Approved(shown.seq, unhashed, unhashed, ApproverMethod.TAP, false, KeyLevel.NONE, null),
+            Payload.Approved(
+                shown.event.seq, shown.refs.getValue(BlobRole.IMAGE), layoutHash, ApproverMethod.TAP, false,
+                KeyLevel.NONE, null,
+            ),
         )
 
         awaitGo(WalkStep.CUT)
@@ -115,7 +129,6 @@ class OrderWalk(
                 slide = VecUm(Um(0), Um(0)),
                 rotMicroDeg = 0,
                 maxDeviation = cuts.associate { it.pieceId to maxOf(it.maxInward.value, it.maxOutward.value).um() },
-                refs = emptyMap(),
             ),
         )
 
@@ -127,8 +140,8 @@ class OrderWalk(
         append(EventType.ORDER_STOPPED, Payload.OrderStopped(StopReason.TAILOR_STOPPED, null, null))
     }
 
-    private suspend fun append(type: EventType, payload: Payload) =
-        graph.orders.append(orderId, EventDraft(type, clock.now(), payload))
+    private suspend fun append(type: EventType, payload: Payload, docs: Map<String, BlobSource> = emptyMap()) =
+        graph.orders.append(checkNotNull(opened.value), EventDraft(type, clock.now(), payload, docs))
 
     private suspend fun photograph(): Pair<Still, RectifiedPlan> {
         graph.capture.start(CaptureConfig.Full)
@@ -152,18 +165,18 @@ class OrderWalk(
     }
 
     private fun intake(still: Still, plan: RectifiedPlan) = Payload.IntakeCaptured(
+        phase = CapturePhase.INTAKE,
         captureId = still.meta.captureId,
         captureMode = CaptureMode.AI,
         surveyId = plan.surveyId,
         surveyHash = unhashed,
         mmPerPx = plan.mmPerPx.um(),
         baseGuard = plan.baseGuard.um(),
-        accuracyMeasured = graph.survey.profiles.isNotEmpty(),
+        accuracyMeasured = plan.accuracyMeasured,
         partial = plan.partial,
         rmsPxMilli = (plan.audit.rmsPx * 1000).toInt(),
         sizeErrPpm = plan.audit.perTag.map { tag -> (tag.edgeErrorPercent.max() * 10_000).toInt() },
         posErr = plan.audit.perTag.mapNotNull { it.centreErrorMm?.um() },
-        refs = emptyMap(),
     )
 
     private fun entered(order: Order) = Payload.OrderEntered(
@@ -199,7 +212,7 @@ class OrderWalk(
         residualRms = (plan.audit.rmsPx * plan.mmPerPx).um(),
         captureMode = cloth.captureMode,
         partial = plan.partial,
-        accuracyMeasured = graph.survey.profiles.isNotEmpty(),
+        accuracyMeasured = plan.accuracyMeasured,
     )
 
     private fun Verdict.kind() = when (this) {
@@ -219,6 +232,6 @@ class OrderWalk(
     private fun Mm.um() = value.um()
     private fun Double.um() = Um((this * 1000).roundToLong())
 
-    // No document is written yet, so there is nothing to hash (T-602).
+    // Stands in for hashes that the caller must supply and nothing computes yet (T-602).
     private val unhashed = Sha256("0".repeat(64))
 }
