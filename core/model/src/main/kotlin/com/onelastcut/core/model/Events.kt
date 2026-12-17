@@ -70,7 +70,10 @@ data class OrderSummary(
     val updated: Instant,
 )
 
-/** `prevHash` is the `eventHash` of `seq - 1`, and zeros at `seq` 0. */
+/**
+ * `prevHash` is the `eventHash` of `seq - 1`, and zeros at `seq` 0. `refs` gives the hash of every document the event
+ * refers to, by [BlobRole].
+ */
 @Serializable
 data class OrderEvent(
     val orderId: OrderId,
@@ -82,6 +85,7 @@ data class OrderEvent(
     val eventHash: Sha256,
     val kid: KeyId?,
     val signature: Bytes?,
+    val refs: Map<String, Sha256>,
 )
 
 /** Immutable by convention: nobody writes to `value` after construction. */

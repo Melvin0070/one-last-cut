@@ -82,10 +82,17 @@ interface OrderStore {
     /** The label is outside the chain and can change at any time. */
     suspend fun setLabel(orderId: OrderId, label: String?)
 
-    /** Builds the card for the event at `forSeq`. Render it, then append [EventType.CARD_ISSUED] with the images. */
+    /**
+     * Builds the card for the event at `forSeq` from the record and the current label and shop name. If its hash is
+     * that of a card already issued, share that one again; otherwise append [EventType.CARD_ISSUED].
+     */
     suspend fun cardDoc(orderId: OrderId, forSeq: Int): CardDoc
     suspend fun append(orderId: OrderId, draft: EventDraft): Appended
     fun timeline(orderId: OrderId): Flow<List<OrderEvent>>
+
+    /** The payload as stored, with every hash the store filled in. */
+    suspend fun payload(orderId: OrderId, seq: Int): Payload
+    suspend fun read(orderId: OrderId, hash: Sha256): FileRef
     suspend fun verify(orderId: OrderId, deep: Boolean = false): ChainStatus
 
     /** Runs before any screen at start, to clear what a crash left behind. */

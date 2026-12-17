@@ -13,7 +13,6 @@ import com.onelastcut.core.model.EnteredOptions
 import com.onelastcut.core.model.EntryReason
 import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
-import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.KeyLevel
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.Mm
@@ -28,7 +27,6 @@ import com.onelastcut.core.model.ReadEdit
 import com.onelastcut.core.model.ReadHints
 import com.onelastcut.core.model.RectifiedPlan
 import com.onelastcut.core.model.RepeatKind
-import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.StaleResult
 import com.onelastcut.core.model.StatedBasis
 import com.onelastcut.core.model.Still
@@ -65,8 +63,9 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         graph.runLog.record(LogEntry.BackendSelfTest(clock.now(), null, null, graph.models.selfTest()))
 
         awaitGo(WalkStep.CONSENT)
-        val consent = Payload.ConsentTicked(1, noticeTextHash, "en-IN", retentionMonths = 12)
-        opened.value = graph.orders.open(EventDraft(EventType.CONSENT_TICKED, clock.now(), consent))
+        val consent = Payload.ConsentTicked(1, "en-IN", retentionMonths = 12)
+        val notice = mapOf(BlobRole.NOTICE to BlobSource.InMemory(Bytes("Canned notice".toByteArray())))
+        opened.value = graph.orders.open(EventDraft(EventType.CONSENT_TICKED, clock.now(), consent, notice))
 
         awaitGo(WalkStep.CAPTURE)
         val (still, plan) = photograph()
@@ -143,16 +142,13 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
 
     /** Nothing is drawn: T-606 renders the card and its PDF with the document's hash in the QR. */
     private suspend fun issueCard(approval: OrderEvent) {
-        graph.orders.cardDoc(approval.orderId, approval.seq)
+        val card = graph.orders.cardDoc(approval.orderId, approval.seq)
         val order = graph.orders.order(approval.orderId).first()
-        append(
+        val issued = append(
             EventType.CARD_ISSUED,
             Payload.CardIssued(approval.seq, FAKE_SHOP, order.label ?: "Order ${order.orderNo}"),
-            docs = mapOf(
-                BlobRole.PNG to BlobSource.OnDisk(FileRef("fakes/card.png")),
-                BlobRole.PDF to BlobSource.OnDisk(FileRef("fakes/card.pdf")),
-            ),
         )
+        check(issued.refs[BlobRole.CARD] == card.hash) { "The store issued a different card" }
     }
 
     suspend fun stop() {
@@ -249,7 +245,4 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
 
     private fun Mm.um() = value.um()
     private fun Double.um() = Um((this * 1000).roundToLong())
-
-    // The contract does not yet say who hashes the notice text.
-    private val noticeTextHash = Sha256("0".repeat(64))
 }

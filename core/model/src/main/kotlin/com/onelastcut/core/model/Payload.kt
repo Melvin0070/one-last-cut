@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 
 /** The roles a document can play in an event: the keys of [EventDraft.docs], [Payload.refs] and [Appended.refs]. */
 object BlobRole {
+    /** The consent notice exactly as shown, as UTF-8 text. */
+    const val NOTICE = "notice"
     const val STILL = "still"
     const val RASTER = "raster"
     const val CLOTH = "cloth"
@@ -16,8 +18,6 @@ object BlobRole {
 
     /** Added by the store, which builds the card document itself. */
     const val CARD = "card"
-    const val PNG = "png"
-    const val PDF = "pdf"
 }
 
 @Serializable
@@ -59,9 +59,9 @@ sealed interface Payload {
     @Serializable
     data class ConsentTicked(
         val noticeVersion: Int,
-        val noticeTextHash: Sha256,
         val locale: String,
         val retentionMonths: Int,
+        override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
     /** The store fills `surveyHash`. */

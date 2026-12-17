@@ -21,6 +21,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -32,7 +34,7 @@ class FakesTest {
     private val decided = listOf(CONSENT_TICKED, INTAKE_CAPTURED, CLOTH_CONFIRMED, ORDER_ENTERED, BOARD_COMPUTED)
 
     private val consent =
-        EventDraft(CONSENT_TICKED, Instant.fromEpochMilliseconds(0), Payload.ConsentTicked(1, Sha256("00"), "en-IN", 12))
+        EventDraft(CONSENT_TICKED, Instant.fromEpochMilliseconds(0), Payload.ConsentTicked(1, "en-IN", 12))
 
     private fun capture(phase: CapturePhase, refs: Map<String, Sha256> = emptyMap()) = consent.copy(
         type = INTAKE_CAPTURED,
@@ -134,19 +136,44 @@ class FakesTest {
     }
 
     @Test
-    fun `the issued card keeps the hash it was drawn with after a rename`() = runTest {
+    fun `a card changes only when the label does`() = runTest {
         val store = FakeOrderStore()
         val id = store.open(consent)
+        suspend fun issue(label: String) = store.append(
+            id,
+            consent.copy(type = EventType.CARD_ISSUED, payload = Payload.CardIssued(0, FAKE_SHOP, label)),
+        ).refs
         store.setLabel(id, "Blue silk")
-        val card = store.cardDoc(id, forSeq = 0)
-        val issued = Payload.CardIssued(0, FAKE_SHOP, "Blue silk")
-        val docs = mapOf(BlobRole.PNG to BlobSource.OnDisk(FileRef("card.png")))
-        val refs = store.append(id, consent.copy(type = EventType.CARD_ISSUED, payload = issued, docs = docs)).refs
-        assertEquals(setOf(BlobRole.CARD, BlobRole.PNG), refs.keys)
-        assertEquals(card.hash, refs[BlobRole.CARD])
+        val first = store.cardDoc(id, forSeq = 0)
+        assertEquals(mapOf(BlobRole.CARD to first.hash), issue("Blue silk"))
+        assertEquals(first, store.cardDoc(id, forSeq = 0))
+
         store.setLabel(id, "Red silk")
-        assertEquals(card, store.cardDoc(id, forSeq = 0))
+        val second = store.cardDoc(id, forSeq = 0)
+        assertNotEquals(first.hash, second.hash)
+        assertEquals(mapOf(BlobRole.CARD to second.hash), issue("Red silk"))
+        val issued = store.timeline(id).first().mapNotNull { it.refs[BlobRole.CARD] }
+        assertEquals(listOf(first.hash, second.hash), issued)
         assertFailsWith<IllegalStateException> { store.cardDoc(id, forSeq = 9) }
+    }
+
+    @Test
+    fun `a resumed order reads back its hashes, payloads and documents`() = runTest {
+        val store = FakeOrderStore()
+        val notice = mapOf(BlobRole.NOTICE to BlobSource.InMemory(Bytes("notice".toByteArray())))
+        val id = store.open(consent.copy(docs = notice))
+        val still = FileRef("still.jpg")
+        val photo = capture(CapturePhase.INTAKE).copy(docs = mapOf(BlobRole.STILL to BlobSource.OnDisk(still)))
+        val appended = store.append(id, photo)
+
+        val (opened, captured) = store.timeline(id).first()
+        assertEquals(setOf(BlobRole.NOTICE), opened.refs.keys)
+        assertEquals(appended.refs, captured.refs)
+        val payload = assertIs<Payload.IntakeCaptured>(store.payload(id, captured.seq))
+        assertEquals(captured.refs, payload.refs)
+        assertNotNull(payload.surveyHash)
+        assertEquals(still, store.read(id, captured.refs.getValue(BlobRole.STILL)))
+        assertFailsWith<IllegalStateException> { store.read(id, Sha256("00")) }
     }
 
     @Test

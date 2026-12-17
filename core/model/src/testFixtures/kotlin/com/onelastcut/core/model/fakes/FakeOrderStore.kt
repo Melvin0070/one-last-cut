@@ -10,6 +10,7 @@ import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.ChainWarning
 import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
+import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.OrderEvent
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderState
@@ -37,7 +38,8 @@ class FakeOrderStore : OrderStore {
         val orderNo: Int,
         val events: List<OrderEvent> = emptyList(),
         val label: String? = null,
-        val cards: Map<Int, CardDoc> = emptyMap(),
+        val payloads: List<Payload> = emptyList(),
+        val files: Map<Sha256, FileRef> = emptyMap(),
     )
 
     private val lock = Mutex()
@@ -61,11 +63,11 @@ class FakeOrderStore : OrderStore {
         entries.update { it + (orderId to entry.copy(label = label)) }
     }
 
-    /** An issued card is returned as issued. The bytes are not the real canonical form. */
+    /** The bytes are not the real canonical form. */
     override suspend fun cardDoc(orderId: OrderId, forSeq: Int): CardDoc {
         val entry = entry(orderId)
         check(forSeq in entry.events.indices) { "No event $forSeq" }
-        return entry.cards[forSeq] ?: fakeCard(entry.orderNo, forSeq, FAKE_SHOP, entry.printedLabel())
+        return fakeCard(entry.orderNo, forSeq, FAKE_SHOP, entry.printedLabel())
     }
 
     override fun orders(): Flow<List<OrderSummary>> =
@@ -76,6 +78,13 @@ class FakeOrderStore : OrderStore {
 
     override fun timeline(orderId: OrderId): Flow<List<OrderEvent>> =
         entries.map { it[orderId]?.events.orEmpty() }.distinctUntilChanged()
+
+    override suspend fun payload(orderId: OrderId, seq: Int): Payload =
+        checkNotNull(entry(orderId).payloads.getOrNull(seq)) { "No event $seq" }
+
+    /** A document given in memory gets a path, but no file is written there. */
+    override suspend fun read(orderId: OrderId, hash: Sha256): FileRef =
+        checkNotNull(entry(orderId).files[hash]) { "No document $hash" }
 
     override suspend fun verify(orderId: OrderId, deep: Boolean): ChainStatus {
         val events = entry(orderId).events
@@ -91,6 +100,9 @@ class FakeOrderStore : OrderStore {
         val legal = replay(types + draft.type) != null && draft.phaseFits(replay(types))
         check(legal) { "${draft.type} cannot follow $types" }
         val seq = entry.events.size
+        val docs = draft.docs + draft.card(entry.orderNo)
+        val hashes = docs.mapValues { it.value.hash() }
+        val refs = draft.payload.refs + hashes
         val event = OrderEvent(
             orderId = id,
             seq = seq,
@@ -101,14 +113,25 @@ class FakeOrderStore : OrderStore {
             eventHash = fakeHash(seq + 1),
             kid = null,
             signature = null,
+            refs = refs,
         )
-        val card = (draft.payload as? Payload.CardIssued)?.let {
-            it.forSeq to fakeCard(entry.orderNo, it.forSeq, it.shopName, it.orderLabel)
+        val files = docs.entries.associate { (role, source) ->
+            val hash = hashes.getValue(role)
+            hash to ((source as? BlobSource.OnDisk)?.file ?: FileRef("orders/${id.value}/blobs/${hash.hex}"))
         }
-        val cards = if (card == null) entry.cards else entry.cards + card
-        entries.update { it + (id to entry.copy(events = entry.events + event, cards = cards)) }
-        val refs = draft.payload.refs + draft.docs.mapValues { it.value.hash() }
-        return Appended(event, if (card == null) refs else refs + (BlobRole.CARD to card.second.hash))
+        val updated = entry.copy(
+            events = entry.events + event,
+            payloads = entry.payloads + draft.payload.filled(refs),
+            files = entry.files + files,
+        )
+        entries.update { it + (id to updated) }
+        return Appended(event, refs)
+    }
+
+    private fun EventDraft.card(orderNo: Int): Map<String, BlobSource> {
+        val issued = payload as? Payload.CardIssued ?: return emptyMap()
+        val doc = fakeCard(orderNo, issued.forSeq, issued.shopName, issued.orderLabel)
+        return mapOf(BlobRole.CARD to BlobSource.InMemory(doc.canonical))
     }
 
     private fun EventDraft.phaseFits(state: OrderState?): Boolean {
@@ -128,6 +151,28 @@ const val FAKE_SHOP = "Demo shop"
 private fun fakeCard(orderNo: Int, forSeq: Int, shopName: String, orderLabel: String): CardDoc {
     val bytes = "fake card|$orderNo|$forSeq|$shopName|$orderLabel".toByteArray()
     return CardDoc(Bytes(bytes), sha256(bytes))
+}
+
+/** The payload with the hashes a store fills in. */
+private fun Payload.filled(refs: Map<String, Sha256>): Payload = when (this) {
+    is Payload.ConsentTicked -> copy(refs = refs)
+    is Payload.IntakeCaptured -> copy(surveyHash = fakeHash(0), refs = refs)
+    is Payload.ClothConfirmed -> copy(refs = refs)
+    is Payload.BoardComputed -> copy(inputsHash = fakeHash(0), refs = refs)
+    is Payload.OptionChosen -> copy(refs = refs)
+    is Payload.ApprovalShown -> copy(refs = refs)
+    is Payload.ApprovedRemotely -> copy(refs = refs)
+    is Payload.CardIssued -> copy(refs = refs)
+    is Payload.CutRecorded -> copy(refs = refs)
+    is Payload.Replanned -> copy(refs = refs)
+    is Payload.StalePlanRefused -> copy(refs = refs)
+    is Payload.FlawAdded,
+    is Payload.OrderEntered,
+    is Payload.Approved,
+    is Payload.RefusedByCustomer,
+    is Payload.OrderCompleted,
+    is Payload.OrderStopped,
+    -> this.also { check(refs.isEmpty()) { "${javaClass.simpleName} refers to no documents" } }
 }
 
 private fun fakeHash(n: Int) = Sha256(n.toString(16).padStart(64, '0'))
