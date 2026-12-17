@@ -1,0 +1,43 @@
+{
+  "id": "demo-table",
+  "tagPositions": {
+    "0": {
+      "x": 0.0,
+      "y": 0.0
+    },
+    "1": {
+      "x": 800.0,
+      "y": 0.0
+    },
+    "2": {
+      "x": 1600.0,
+      "y": 0.0
+    },
+    "3": {
+      "x": 1600.0,
+      "y": 1500.0
+    },
+    "4": {
+      "x": 800.0,
+      "y": 1500.0
+    },
+    "5": {
+      "x": 0.0,
+      "y": 1500.0
+    }
+  },
+  "residualMm": 0.6,
+  "profiles": [
+    {
+      "deviceModel": "demo-phone",
+      "cameraId": "0",
+      "posture": "TILTED"
+    },
+    {
+      "worstErrorMm": 2.4,
+      "medianErrorMm": 1.1,
+      "baseGuard": 5.0,
+      "measuredOn": "2026-12-17"
+    }
+  ]
+}

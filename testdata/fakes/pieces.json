@@ -1,0 +1,318 @@
+[
+  {
+    "id": "back",
+    "name": "back",
+    "seamLine": {
+      "vertices": [
+        {
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "x": 241.3,
+          "y": 0.0
+        },
+        {
+          "x": 241.3,
+          "y": 355.6
+        },
+        {
+          "x": 0.0,
+          "y": 355.6
+        }
+      ]
+    },
+    "cutLine": {
+      "vertices": [
+        {
+          "x": 0.0,
+          "y": -25.4
+        },
+        {
+          "x": 279.4,
+          "y": -25.4
+        },
+        {
+          "x": 279.4,
+          "y": 393.70000000000005
+        },
+        {
+          "x": 0.0,
+          "y": 393.70000000000005
+        }
+      ]
+    },
+    "foldEdge": {
+      "pieceId": "back",
+      "edgeId": "cb"
+    },
+    "mirrorOf": null,
+    "grain": "Y",
+    "turns": [
+      "DEG_0",
+      "DEG_180"
+    ],
+    "borderEdges": [
+      {
+        "pieceId": "back",
+        "edgeId": "hem"
+      }
+    ],
+    "matchGroup": null,
+    "draftPoints": [
+      {
+        "id": "SP",
+        "at": {
+          "x": 190.5,
+          "y": 0.0
+        },
+        "edges": [
+          "shoulder",
+          "armhole"
+        ],
+        "textKey": "mark.corner"
+      },
+      {
+        "id": "CP",
+        "at": {
+          "x": 241.3,
+          "y": 165.1
+        },
+        "edges": [
+          "armhole",
+          "side"
+        ],
+        "textKey": "mark.corner"
+      }
+    ]
+  },
+  {
+    "id": "front",
+    "name": "front",
+    "seamLine": {
+      "vertices": [
+        {
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "x": 241.3,
+          "y": 0.0
+        },
+        {
+          "x": 241.3,
+          "y": 393.7
+        },
+        {
+          "x": 0.0,
+          "y": 393.7
+        }
+      ]
+    },
+    "cutLine": {
+      "vertices": [
+        {
+          "x": 0.0,
+          "y": -25.4
+        },
+        {
+          "x": 279.4,
+          "y": -25.4
+        },
+        {
+          "x": 279.4,
+          "y": 431.8
+        },
+        {
+          "x": 0.0,
+          "y": 431.8
+        }
+      ]
+    },
+    "foldEdge": {
+      "pieceId": "front",
+      "edgeId": "cf"
+    },
+    "mirrorOf": null,
+    "grain": "Y",
+    "turns": [
+      "DEG_0",
+      "DEG_180"
+    ],
+    "borderEdges": [
+      {
+        "pieceId": "front",
+        "edgeId": "hem"
+      }
+    ],
+    "matchGroup": null,
+    "draftPoints": [
+      {
+        "id": "SP",
+        "at": {
+          "x": 190.5,
+          "y": 0.0
+        },
+        "edges": [
+          "shoulder",
+          "armhole"
+        ],
+        "textKey": "mark.corner"
+      },
+      {
+        "id": "CP",
+        "at": {
+          "x": 241.3,
+          "y": 165.1
+        },
+        "edges": [
+          "armhole",
+          "side"
+        ],
+        "textKey": "mark.corner"
+      }
+    ]
+  },
+  {
+    "id": "sleeve_l",
+    "name": "sleeve",
+    "seamLine": {
+      "vertices": [
+        {
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "x": 355.6,
+          "y": 0.0
+        },
+        {
+          "x": 355.6,
+          "y": 152.4
+        },
+        {
+          "x": 0.0,
+          "y": 152.4
+        }
+      ]
+    },
+    "cutLine": {
+      "vertices": [
+        {
+          "x": -38.1,
+          "y": -12.7
+        },
+        {
+          "x": 393.7,
+          "y": -12.7
+        },
+        {
+          "x": 393.7,
+          "y": 190.5
+        },
+        {
+          "x": -38.1,
+          "y": 190.5
+        }
+      ]
+    },
+    "foldEdge": null,
+    "mirrorOf": null,
+    "grain": "Y",
+    "turns": [
+      "DEG_0",
+      "DEG_180"
+    ],
+    "borderEdges": [
+      {
+        "pieceId": "sleeve_l",
+        "edgeId": "hem"
+      }
+    ],
+    "matchGroup": "sleeve",
+    "draftPoints": [
+      {
+        "id": "CT",
+        "at": {
+          "x": 177.8,
+          "y": 0.0
+        },
+        "edges": [
+          "cap"
+        ],
+        "textKey": "mark.curve_point"
+      }
+    ]
+  },
+  {
+    "id": "sleeve_r",
+    "name": "sleeve",
+    "seamLine": {
+      "vertices": [
+        {
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "x": 355.6,
+          "y": 0.0
+        },
+        {
+          "x": 355.6,
+          "y": 152.4
+        },
+        {
+          "x": 0.0,
+          "y": 152.4
+        }
+      ]
+    },
+    "cutLine": {
+      "vertices": [
+        {
+          "x": -38.1,
+          "y": -12.7
+        },
+        {
+          "x": 393.7,
+          "y": -12.7
+        },
+        {
+          "x": 393.7,
+          "y": 190.5
+        },
+        {
+          "x": -38.1,
+          "y": 190.5
+        }
+      ]
+    },
+    "foldEdge": null,
+    "mirrorOf": "sleeve_l",
+    "grain": "Y",
+    "turns": [
+      "DEG_0",
+      "DEG_180"
+    ],
+    "borderEdges": [
+      {
+        "pieceId": "sleeve_r",
+        "edgeId": "hem"
+      }
+    ],
+    "matchGroup": "sleeve",
+    "draftPoints": [
+      {
+        "id": "CT",
+        "at": {
+          "x": 177.8,
+          "y": 0.0
+        },
+        "edges": [
+          "cap"
+        ],
+        "textKey": "mark.curve_point"
+      }
+    ]
+  }
+]

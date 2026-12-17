@@ -1,0 +1,113 @@
+{
+  "imageRef": "fakes/raster.jpg",
+  "mmPerPx": 0.5,
+  "imageToTable": {
+    "rowMajor": [
+      0.45,
+      0.0,
+      -100.0,
+      0.0,
+      0.45,
+      -80.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "surveyId": "demo-table",
+  "tagHull": {
+    "vertices": [
+      {
+        "x": 60.0,
+        "y": 60.0
+      },
+      {
+        "x": 1540.0,
+        "y": 60.0
+      },
+      {
+        "x": 1540.0,
+        "y": 1440.0
+      },
+      {
+        "x": 60.0,
+        "y": 1440.0
+      }
+    ]
+  },
+  "audit": {
+    "rmsPx": 0.4,
+    "tagsUsed": 6,
+    "perTag": [
+      {
+        "id": 0,
+        "found": true,
+        "edgeErrorPercent": [
+          0.1,
+          0.1,
+          0.2,
+          0.1
+        ],
+        "centreErrorMm": 0.4
+      },
+      {
+        "id": 1,
+        "found": true,
+        "edgeErrorPercent": [
+          0.1,
+          0.1,
+          0.2,
+          0.1
+        ],
+        "centreErrorMm": 0.4
+      },
+      {
+        "id": 2,
+        "found": true,
+        "edgeErrorPercent": [
+          0.1,
+          0.1,
+          0.2,
+          0.1
+        ],
+        "centreErrorMm": 0.4
+      },
+      {
+        "id": 3,
+        "found": true,
+        "edgeErrorPercent": [
+          0.1,
+          0.1,
+          0.2,
+          0.1
+        ],
+        "centreErrorMm": 0.4
+      },
+      {
+        "id": 4,
+        "found": true,
+        "edgeErrorPercent": [
+          0.1,
+          0.1,
+          0.2,
+          0.1
+        ],
+        "centreErrorMm": 0.4
+      },
+      {
+        "id": 5,
+        "found": true,
+        "edgeErrorPercent": [
+          0.1,
+          0.1,
+          0.2,
+          0.1
+        ],
+        "centreErrorMm": 0.4
+      }
+    ],
+    "maxIncidenceDeg": 33.0
+  },
+  "baseGuard": 5.0,
+  "partial": false
+}

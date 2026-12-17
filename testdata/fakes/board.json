@@ -1,0 +1,530 @@
+{
+  "asOrdered": {
+    "type": "com.onelastcut.core.model.Verdict.NoFit",
+    "basis": {
+      "grid": 5000,
+      "turns": [
+        "DEG_0",
+        "DEG_180"
+      ],
+      "guard": 6000,
+      "pieceGap": 3000,
+      "proof": "NONE_ANYWHERE",
+      "joinsTried": 0,
+      "nodes": 40,
+      "millis": 5
+    },
+    "diagnostics": [
+      {
+        "type": "com.onelastcut.core.model.Shortfall.Area",
+        "shortMm2": 12000,
+        "shortLength": 41275
+      },
+      {
+        "type": "com.onelastcut.core.model.Shortfall.NeedsChange",
+        "change": {
+          "type": "com.onelastcut.core.model.Change.ShortenSleeve",
+          "to": 152400
+        }
+      }
+    ]
+  },
+  "variants": [
+    {
+      "variant": {
+        "id": "short_sleeve",
+        "sleeveLength": 152400,
+        "border": "sleeve_hem",
+        "join": null
+      },
+      "verdict": {
+        "type": "com.onelastcut.core.model.Verdict.Fits",
+        "layout": {
+          "placements": [
+            {
+              "pieceId": "back",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 279400,
+                "y": 279400
+              },
+              "layers": 2
+            },
+            {
+              "pieceId": "front",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 279400,
+                "y": 838200
+              },
+              "layers": 2
+            },
+            {
+              "pieceId": "sleeve_l",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 12700,
+                "y": 12700
+              },
+              "layers": 2
+            }
+          ],
+          "foldLines": [
+            {
+              "from": {
+                "x": 266700,
+                "y": 279400
+              },
+              "to": {
+                "x": 800100,
+                "y": 279400
+              }
+            },
+            {
+              "from": {
+                "x": 266700,
+                "y": 838200
+              },
+              "to": {
+                "x": 800100,
+                "y": 838200
+              }
+            }
+          ],
+          "stripDepth": 254000
+        },
+        "scheme": "STRIP_THEN_FOLD",
+        "minClearance": 9500,
+        "remnant": {
+          "x": 711200,
+          "y": 0,
+          "width": 76200,
+          "height": 1117600
+        },
+        "basis": {
+          "grid": 5000,
+          "turns": [
+            "DEG_0",
+            "DEG_180"
+          ],
+          "guard": 6000,
+          "pieceGap": 3000,
+          "proof": "SAFE_LAYOUT",
+          "joinsTried": 0,
+          "nodes": 40,
+          "millis": 5
+        }
+      }
+    },
+    {
+      "variant": {
+        "id": "cb_seam",
+        "sleeveLength": 254000,
+        "border": "sleeve_hem",
+        "join": "cb_seam"
+      },
+      "verdict": {
+        "type": "com.onelastcut.core.model.Verdict.FitsWithJoin",
+        "layout": {
+          "placements": [
+            {
+              "pieceId": "back_l",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 279400,
+                "y": 304800
+              },
+              "layers": 2
+            },
+            {
+              "pieceId": "front",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 279400,
+                "y": 838200
+              },
+              "layers": 2
+            },
+            {
+              "pieceId": "sleeve_l",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 12700,
+                "y": 12700
+              },
+              "layers": 2
+            }
+          ],
+          "foldLines": [
+            {
+              "from": {
+                "x": 266700,
+                "y": 279400
+              },
+              "to": {
+                "x": 800100,
+                "y": 279400
+              }
+            },
+            {
+              "from": {
+                "x": 266700,
+                "y": 838200
+              },
+              "to": {
+                "x": 800100,
+                "y": 838200
+              }
+            }
+          ],
+          "stripDepth": 254000
+        },
+        "scheme": "STRIP_THEN_FOLD",
+        "join": {
+          "join": "cb_seam",
+          "kind": "HIDDEN",
+          "splits": "back",
+          "splitAt": 0,
+          "pieces": [
+            {
+              "id": "back_l",
+              "name": "back",
+              "seamLine": {
+                "vertices": [
+                  {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  {
+                    "x": 241.3,
+                    "y": 0.0
+                  },
+                  {
+                    "x": 241.3,
+                    "y": 355.6
+                  },
+                  {
+                    "x": 0.0,
+                    "y": 355.6
+                  }
+                ]
+              },
+              "cutLine": {
+                "vertices": [
+                  {
+                    "x": 0.0,
+                    "y": -25.4
+                  },
+                  {
+                    "x": 279.4,
+                    "y": -25.4
+                  },
+                  {
+                    "x": 279.4,
+                    "y": 393.70000000000005
+                  },
+                  {
+                    "x": 0.0,
+                    "y": 393.70000000000005
+                  }
+                ]
+              },
+              "foldEdge": null,
+              "mirrorOf": null,
+              "grain": "Y",
+              "turns": [
+                "DEG_0",
+                "DEG_180"
+              ],
+              "borderEdges": [
+                {
+                  "pieceId": "back_l",
+                  "edgeId": "hem"
+                }
+              ],
+              "matchGroup": "back",
+              "draftPoints": [
+                {
+                  "id": "SP",
+                  "at": {
+                    "x": 190.5,
+                    "y": 0.0
+                  },
+                  "edges": [
+                    "shoulder",
+                    "armhole"
+                  ],
+                  "textKey": "mark.corner"
+                },
+                {
+                  "id": "CP",
+                  "at": {
+                    "x": 241.3,
+                    "y": 165.1
+                  },
+                  "edges": [
+                    "armhole",
+                    "side"
+                  ],
+                  "textKey": "mark.corner"
+                }
+              ]
+            },
+            {
+              "id": "back_r",
+              "name": "back",
+              "seamLine": {
+                "vertices": [
+                  {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  {
+                    "x": 241.3,
+                    "y": 0.0
+                  },
+                  {
+                    "x": 241.3,
+                    "y": 355.6
+                  },
+                  {
+                    "x": 0.0,
+                    "y": 355.6
+                  }
+                ]
+              },
+              "cutLine": {
+                "vertices": [
+                  {
+                    "x": 0.0,
+                    "y": -25.4
+                  },
+                  {
+                    "x": 279.4,
+                    "y": -25.4
+                  },
+                  {
+                    "x": 279.4,
+                    "y": 393.70000000000005
+                  },
+                  {
+                    "x": 0.0,
+                    "y": 393.70000000000005
+                  }
+                ]
+              },
+              "foldEdge": null,
+              "mirrorOf": "back_l",
+              "grain": "Y",
+              "turns": [
+                "DEG_0",
+                "DEG_180"
+              ],
+              "borderEdges": [
+                {
+                  "pieceId": "back_r",
+                  "edgeId": "hem"
+                }
+              ],
+              "matchGroup": "back",
+              "draftPoints": [
+                {
+                  "id": "SP",
+                  "at": {
+                    "x": 190.5,
+                    "y": 0.0
+                  },
+                  "edges": [
+                    "shoulder",
+                    "armhole"
+                  ],
+                  "textKey": "mark.corner"
+                },
+                {
+                  "id": "CP",
+                  "at": {
+                    "x": 241.3,
+                    "y": 165.1
+                  },
+                  "edges": [
+                    "armhole",
+                    "side"
+                  ],
+                  "textKey": "mark.corner"
+                }
+              ]
+            }
+          ],
+          "wornKey": "join.worn.centre_back"
+        },
+        "minClearance": 7000,
+        "basis": {
+          "grid": 5000,
+          "turns": [
+            "DEG_0",
+            "DEG_180"
+          ],
+          "guard": 6000,
+          "pieceGap": 3000,
+          "proof": "SAFE_LAYOUT",
+          "joinsTried": 1,
+          "nodes": 40,
+          "millis": 5
+        }
+      }
+    },
+    {
+      "variant": {
+        "id": "border_back_hem",
+        "sleeveLength": 254000,
+        "border": "back_hem",
+        "join": null
+      },
+      "verdict": {
+        "type": "com.onelastcut.core.model.Verdict.Tight",
+        "basis": {
+          "grid": 5000,
+          "turns": [
+            "DEG_0",
+            "DEG_180"
+          ],
+          "guard": 6000,
+          "pieceGap": 3000,
+          "proof": "NONE_ON_GRID",
+          "joinsTried": 0,
+          "nodes": 40,
+          "millis": 5
+        },
+        "diagnostics": [
+          {
+            "type": "com.onelastcut.core.model.Shortfall.NeedsChange",
+            "change": {
+              "type": "com.onelastcut.core.model.Change.ShortenSleeve",
+              "to": 152400
+            }
+          }
+        ]
+      }
+    },
+    {
+      "variant": {
+        "id": "border_neck_piping",
+        "sleeveLength": 254000,
+        "border": "neck_piping",
+        "join": null
+      },
+      "verdict": {
+        "type": "com.onelastcut.core.model.Verdict.Unresolved",
+        "basis": {
+          "grid": 5000,
+          "turns": [
+            "DEG_0",
+            "DEG_180"
+          ],
+          "guard": 6000,
+          "pieceGap": 3000,
+          "proof": "INCOMPLETE",
+          "joinsTried": 0,
+          "nodes": 40,
+          "millis": 5
+        },
+        "reason": "budget"
+      }
+    }
+  ],
+  "relaxations": [
+    {
+      "change": {
+        "type": "com.onelastcut.core.model.Change.ShortenSleeve",
+        "to": 152400
+      },
+      "verdict": {
+        "type": "com.onelastcut.core.model.Verdict.Fits",
+        "layout": {
+          "placements": [
+            {
+              "pieceId": "back",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 279400,
+                "y": 279400
+              },
+              "layers": 2
+            },
+            {
+              "pieceId": "front",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 279400,
+                "y": 838200
+              },
+              "layers": 2
+            },
+            {
+              "pieceId": "sleeve_l",
+              "turn": "DEG_0",
+              "mirrored": false,
+              "at": {
+                "x": 12700,
+                "y": 12700
+              },
+              "layers": 2
+            }
+          ],
+          "foldLines": [
+            {
+              "from": {
+                "x": 266700,
+                "y": 279400
+              },
+              "to": {
+                "x": 800100,
+                "y": 279400
+              }
+            },
+            {
+              "from": {
+                "x": 266700,
+                "y": 838200
+              },
+              "to": {
+                "x": 800100,
+                "y": 838200
+              }
+            }
+          ],
+          "stripDepth": 254000
+        },
+        "scheme": "STRIP_THEN_FOLD",
+        "minClearance": 9500,
+        "remnant": {
+          "x": 711200,
+          "y": 0,
+          "width": 76200,
+          "height": 1117600
+        },
+        "basis": {
+          "grid": 5000,
+          "turns": [
+            "DEG_0",
+            "DEG_180"
+          ],
+          "guard": 6000,
+          "pieceGap": 3000,
+          "proof": "SAFE_LAYOUT",
+          "joinsTried": 0,
+          "nodes": 40,
+          "millis": 5
+        }
+      }
+    }
+  ]
+}

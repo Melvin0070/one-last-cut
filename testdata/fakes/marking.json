@@ -1,0 +1,175 @@
+{
+  "fold": {
+    "scheme": "STRIP_THEN_FOLD",
+    "distances": [
+      {
+        "count": 88,
+        "unit": "EIGHTH_INCH"
+      },
+      {
+        "count": 264,
+        "unit": "EIGHTH_INCH"
+      }
+    ],
+    "stripDepth": {
+      "count": 80,
+      "unit": "EIGHTH_INCH"
+    },
+    "text": {
+      "textKey": "fold.strip_then_fold",
+      "args": {
+        "depth": {
+          "type": "com.onelastcut.core.model.SpokenArg.Distance",
+          "value": {
+            "count": 80,
+            "unit": "EIGHTH_INCH"
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "index": 0,
+      "pieceId": null,
+      "kind": "REFERENCE",
+      "from": [
+        {
+          "type": "com.onelastcut.core.model.Reference.Selvedge"
+        }
+      ],
+      "distances": [
+        {
+          "count": 4,
+          "unit": "EIGHTH_INCH"
+        }
+      ],
+      "text": {
+        "textKey": "reference.cross_line",
+        "args": {
+          "from": {
+            "type": "com.onelastcut.core.model.SpokenArg.Distance",
+            "value": {
+              "count": 4,
+              "unit": "EIGHTH_INCH"
+            }
+          }
+        }
+      }
+    },
+    {
+      "index": 1,
+      "pieceId": "sleeve_l",
+      "kind": "ANCHOR",
+      "from": [
+        {
+          "type": "com.onelastcut.core.model.Reference.Selvedge"
+        },
+        {
+          "type": "com.onelastcut.core.model.Reference.ReferenceLine"
+        }
+      ],
+      "distances": [
+        {
+          "count": 4,
+          "unit": "EIGHTH_INCH"
+        },
+        {
+          "count": 4,
+          "unit": "EIGHTH_INCH"
+        }
+      ],
+      "text": {
+        "textKey": "anchor.selvedge_reference",
+        "args": {
+          "piece": {
+            "type": "com.onelastcut.core.model.SpokenArg.Term",
+            "textKey": "piece.sleeve"
+          },
+          "along": {
+            "type": "com.onelastcut.core.model.SpokenArg.Distance",
+            "value": {
+              "count": 4,
+              "unit": "EIGHTH_INCH"
+            }
+          },
+          "across": {
+            "type": "com.onelastcut.core.model.SpokenArg.Distance",
+            "value": {
+              "count": 4,
+              "unit": "EIGHTH_INCH"
+            }
+          }
+        }
+      }
+    },
+    {
+      "index": 2,
+      "pieceId": "sleeve_l",
+      "kind": "POINT",
+      "from": [
+        {
+          "type": "com.onelastcut.core.model.Reference.PieceCorner"
+        }
+      ],
+      "distances": [
+        {
+          "count": 56,
+          "unit": "EIGHTH_INCH"
+        }
+      ],
+      "text": {
+        "textKey": "mark.curve_point",
+        "args": {
+          "distance": {
+            "type": "com.onelastcut.core.model.SpokenArg.Distance",
+            "value": {
+              "count": 56,
+              "unit": "EIGHTH_INCH"
+            }
+          }
+        }
+      }
+    },
+    {
+      "index": 3,
+      "pieceId": "sleeve_l",
+      "kind": "ALLOWANCE",
+      "from": [],
+      "distances": [
+        {
+          "count": 12,
+          "unit": "EIGHTH_INCH"
+        }
+      ],
+      "text": {
+        "textKey": "allowance.side",
+        "args": {
+          "width": {
+            "type": "com.onelastcut.core.model.SpokenArg.Distance",
+            "value": {
+              "count": 12,
+              "unit": "EIGHTH_INCH"
+            }
+          }
+        }
+      }
+    },
+    {
+      "index": 4,
+      "pieceId": "sleeve_l",
+      "kind": "CUT",
+      "from": [],
+      "distances": [],
+      "text": {
+        "textKey": "cut.piece",
+        "args": {
+          "piece": {
+            "type": "com.onelastcut.core.model.SpokenArg.Term",
+            "textKey": "piece.sleeve"
+          }
+        }
+      }
+    }
+  ]
+}

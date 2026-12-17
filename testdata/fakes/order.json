@@ -1,0 +1,50 @@
+{
+  "templateId": "blouse.plain_darted",
+  "measurements": {
+    "B": 914.4,
+    "W": 762.0,
+    "SH": 355.59999999999997,
+    "BL": 355.59999999999997,
+    "SL": 254.0,
+    "SG": 304.79999999999995,
+    "FND": 152.39999999999998,
+    "BND": 127.0
+  },
+  "options": {
+    "sleeveLength": 254.0,
+    "acceptableSleeveLengths": [
+      152.4
+    ],
+    "borderEdges": [
+      "sleeve_hem"
+    ],
+    "optionalPieces": [],
+    "foldSchemes": [
+      "FLAT",
+      "LENGTHWISE",
+      "GATE",
+      "STRIP_THEN_FOLD"
+    ],
+    "boxMode": false,
+    "curveMode": "ENVELOPE",
+    "allowedJoins": [
+      "cb_seam",
+      "underarm_piecing",
+      "inner_sleeve_piecing"
+    ],
+    "nudges": []
+  },
+  "allowances": {
+    "byClass": {
+      "SIDE": 38.099999999999994,
+      "SHOULDER": 25.4,
+      "ARMHOLE": 12.7,
+      "NECK": 12.7,
+      "HEM": 38.099999999999994,
+      "JOIN": 12.7,
+      "FOLD": 0.0,
+      "NONE": 0.0
+    }
+  },
+  "done": []
+}

@@ -1,0 +1,96 @@
+{
+  "trials": [
+    {
+      "model": "MOBILESAM_ENC",
+      "backend": "NPU_QNN",
+      "loaded": false,
+      "nodesDelegated": 0,
+      "nodesTotal": 100,
+      "cosine": 0.0,
+      "maxAbsErr": 0.0,
+      "maskIoU": null,
+      "initMs": 0,
+      "runMs": 0,
+      "passed": false,
+      "reason": "SOC_UNSUPPORTED"
+    },
+    {
+      "model": "MOBILESAM_ENC",
+      "backend": "GPU",
+      "loaded": true,
+      "nodesDelegated": 100,
+      "nodesTotal": 100,
+      "cosine": 0.999,
+      "maxAbsErr": 0.01,
+      "maskIoU": null,
+      "initMs": 0,
+      "runMs": 0,
+      "passed": true,
+      "reason": null
+    },
+    {
+      "model": "MOBILESAM_ENC",
+      "backend": "CPU",
+      "loaded": true,
+      "nodesDelegated": 0,
+      "nodesTotal": 100,
+      "cosine": 0.999,
+      "maxAbsErr": 0.01,
+      "maskIoU": null,
+      "initMs": 0,
+      "runMs": 0,
+      "passed": true,
+      "reason": null
+    },
+    {
+      "model": "MOBILESAM_DEC",
+      "backend": "NPU_QNN",
+      "loaded": false,
+      "nodesDelegated": 0,
+      "nodesTotal": 100,
+      "cosine": 0.0,
+      "maxAbsErr": 0.0,
+      "maskIoU": null,
+      "initMs": 0,
+      "runMs": 0,
+      "passed": false,
+      "reason": "SOC_UNSUPPORTED"
+    },
+    {
+      "model": "MOBILESAM_DEC",
+      "backend": "GPU",
+      "loaded": true,
+      "nodesDelegated": 100,
+      "nodesTotal": 100,
+      "cosine": 0.999,
+      "maxAbsErr": 0.01,
+      "maskIoU": 0.99,
+      "initMs": 0,
+      "runMs": 0,
+      "passed": true,
+      "reason": null
+    },
+    {
+      "model": "MOBILESAM_DEC",
+      "backend": "CPU",
+      "loaded": true,
+      "nodesDelegated": 0,
+      "nodesTotal": 100,
+      "cosine": 0.999,
+      "maxAbsErr": 0.01,
+      "maskIoU": 0.99,
+      "initMs": 0,
+      "runMs": 0,
+      "passed": true,
+      "reason": null
+    }
+  ],
+  "chosen": {
+    "MOBILESAM_ENC": "GPU",
+    "MOBILESAM_DEC": "GPU",
+    "EDGETAM_ENC": null
+  },
+  "soc": "demo-soc",
+  "fingerprint": "demo-fingerprint",
+  "delegateVersion": null
+}

@@ -1,0 +1,139 @@
+{
+  "outline": {
+    "vertices": [
+      {
+        "x": 400.0,
+        "y": 190.0
+      },
+      {
+        "x": 1200.0,
+        "y": 190.0
+      },
+      {
+        "x": 1200.0,
+        "y": 1307.6
+      },
+      {
+        "x": 400.0,
+        "y": 1307.6
+      }
+    ],
+    "uncertainty": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "holes": [
+    {
+      "vertices": [
+        {
+          "x": 410.0,
+          "y": 200.0
+        },
+        {
+          "x": 651.3,
+          "y": 200.0
+        },
+        {
+          "x": 651.3,
+          "y": 1063.6
+        },
+        {
+          "x": 410.0,
+          "y": 1063.6
+        }
+      ],
+      "uncertainty": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "borders": [
+    {
+      "edge": "e0",
+      "band": {
+        "vertices": [
+          {
+            "x": 400.0,
+            "y": 190.0
+          },
+          {
+            "x": 1200.0,
+            "y": 190.0
+          },
+          {
+            "x": 1200.0,
+            "y": 272.55
+          },
+          {
+            "x": 400.0,
+            "y": 272.55
+          }
+        ]
+      },
+      "width": 82.55,
+      "confirmed": false
+    }
+  ],
+  "flaws": [
+    {
+      "id": "f1",
+      "polygon": {
+        "vertices": [
+          {
+            "x": 1140.0,
+            "y": 1240.0
+          },
+          {
+            "x": 1160.0,
+            "y": 1240.0
+          },
+          {
+            "x": 1160.0,
+            "y": 1260.0
+          },
+          {
+            "x": 1140.0,
+            "y": 1260.0
+          }
+        ]
+      },
+      "note": "stain",
+      "source": "TAILOR"
+    }
+  ],
+  "repeat": {
+    "type": "com.onelastcut.core.model.PrintRepeat.Regular",
+    "v1": {
+      "dx": 104.775,
+      "dy": 0.0
+    },
+    "v2": {
+      "dx": 0.0,
+      "dy": 152.4
+    },
+    "phase": {
+      "dx": 12.0,
+      "dy": 30.0
+    },
+    "confidence": 0.8,
+    "source": "MEASURED"
+  },
+  "grainAxis": "X",
+  "oneWay": false,
+  "tableToCloth": {
+    "rotationDeg": 0.0,
+    "translation": {
+      "dx": -400.0,
+      "dy": -190.0
+    }
+  },
+  "captureMode": "AI",
+  "corrections": 0,
+  "partial": false
+}

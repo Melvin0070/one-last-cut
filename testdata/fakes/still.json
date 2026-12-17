@@ -1,0 +1,80 @@
+{
+  "imageRef": "fakes/still.jpg",
+  "rotationDegrees": 90,
+  "meta": {
+    "captureId": "demo-capture",
+    "cameraId": "0",
+    "widthPx": 4032,
+    "heightPx": 3024,
+    "distortionCorrection": "HIGH_QUALITY",
+    "intrinsicsSource": "FOCAL_LENGTH",
+    "exposureNanos": 10000000,
+    "iso": 200,
+    "focusDistanceDioptres": 0.8,
+    "focalLengthMm": 5.6,
+    "opticalStabilisation": true,
+    "gatesAtShutter": {
+      "readings": [
+        {
+          "gate": "MARKERS",
+          "value": 6.0,
+          "threshold": 5.0,
+          "passed": true
+        },
+        {
+          "gate": "COVERAGE",
+          "value": 60.0,
+          "threshold": 20.0,
+          "passed": true
+        },
+        {
+          "gate": "INCIDENCE",
+          "value": 33.0,
+          "threshold": 40.0,
+          "passed": true
+        },
+        {
+          "gate": "TILT",
+          "value": 24.0,
+          "threshold": 30.0,
+          "passed": true
+        },
+        {
+          "gate": "EXPOSURE",
+          "value": 128.0,
+          "threshold": 200.0,
+          "passed": true
+        },
+        {
+          "gate": "GLARE",
+          "value": 0.1,
+          "threshold": 1.0,
+          "passed": true
+        },
+        {
+          "gate": "STILLNESS",
+          "value": 0.2,
+          "threshold": 0.5,
+          "passed": true
+        },
+        {
+          "gate": "SHARPNESS",
+          "value": 240.0,
+          "threshold": 100.0,
+          "passed": true
+        }
+      ],
+      "tagsFound": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "ready": true
+    }
+  },
+  "partial": null,
+  "manualShutter": false
+}
