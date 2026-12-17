@@ -242,7 +242,9 @@ enum class RepeatKind { REGULAR, IRREGULAR, NONE }
 enum class EntryReason { INITIAL, CHANGED }
 
 @Serializable
-enum class ApproverMethod { TAP }
+enum class ApproverMethod {
+    TAP,
+}
 
 @Serializable
 enum class RefusalReason { TOO_TIGHT, PREFERS_OTHER, OTHER }

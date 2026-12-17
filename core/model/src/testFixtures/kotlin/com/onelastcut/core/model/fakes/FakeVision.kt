@@ -16,8 +16,8 @@ import com.onelastcut.core.model.ReadEdit
 import com.onelastcut.core.model.ReadHints
 import com.onelastcut.core.model.ReadResult
 import com.onelastcut.core.model.ReadSession
-import com.onelastcut.core.model.Rectifier
 import com.onelastcut.core.model.RectifiedPlan
+import com.onelastcut.core.model.Rectifier
 import com.onelastcut.core.model.RectifyResult
 import com.onelastcut.core.model.StalePlanCheck
 import com.onelastcut.core.model.StaleResult
