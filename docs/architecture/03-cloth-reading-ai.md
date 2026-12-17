@@ -203,6 +203,8 @@ One `LogEntry` per inference through `RunLog`, JSONL in the order's log, and a c
 
 **Who writes it.** The caller of `ModelRuntime.run` writes the entry, because only the caller knows the order, capture, mode and stage, and the result figures exist only after its own post-processing. `ml` logs nothing for a run; it returns what it knows as `InferenceResult.facts` (the Runtime, Timing, Device and Fallback groups, plus `model_sha256`). `vision:reading` adds the Identity and Result groups and records the entry once the stage is finished. The one exception is the self-test: `ml` is its own caller there, so `ml` writes the `selftest` entries. On a `selftest` entry `order_id`, `capture_id` and `mode` are absent, and the Result group is absent. On `encode` and `tile_encode` entries the Result group is absent; `delegate_version` is absent on CPU.
 
+**What each timing covers.** `ml` measures `init_ms` (loading and compiling the graph; 0 once warm) and `run_ms` (the delegate call alone). The caller measures the other two, since that work is the caller's: `preprocess_ms` is the time from the metric raster to the input tensors (section 3.1), and `postprocess_ms` is the time from the output tensors to the stage's finished result, which for a `decode` includes choosing the mask, upscaling it and snapping its edge. So the four figures add up to the whole cost of a stage. The caller also sets `prompts_n`. On a `decode` whose mask was never snapped (rejected first, or the snap was skipped), `edge_uncertainty_mm_p95`, `snap_accept_pct` and `snap_at_limit_pct` are absent.
+
 | Group | Fields |
 |---|---|
 | Identity | `ts`, `order_id`, `capture_id`, `mode`, `stage` (`selftest`, `encode`, `decode`, `tile_encode`), `model_id`, `model_sha256` |

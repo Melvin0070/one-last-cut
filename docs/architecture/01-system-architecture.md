@@ -248,7 +248,7 @@ interface ModelRuntime     { suspend fun selfTest(): BackendReport; suspend fun 
                                                                                                              // InferenceResult: named output tensors + facts: InferenceFacts. The caller of run() writes the log entry
 data class InferenceFacts(val modelSha256: Sha256, val runtimeVersion: String, val delegateVersion: String?, val requested: List<Backend>, val actual: Backend,
                           val delegateStatus: String, val fallback: FallbackReason?, val nodesDelegated: Int, val nodesTotal: Int, val cacheHit: Boolean,
-                          val timings: InferenceTimings, val device: DeviceFacts)   // DeviceFacts: pssMbPeak, thermalStatus, thermalHeadroom, batteryPct, socModel, deviceModel, pageSize
+                          val initMs: Double, val runMs: Double, val device: DeviceFacts)   // the caller measures pre- and post-processing itself. DeviceFacts: pssMbPeak, thermalStatus, thermalHeadroom, batteryPct, socModel, deviceModel, pageSize
 interface Speaker          { fun say(step: SpokenText, locale: Locale) }
 interface OrderStore       { suspend fun open(consent: EventDraft): OrderId; fun orders(): Flow<List<OrderSummary>>; fun order(orderId: OrderId): Flow<OrderSummary>; suspend fun delete(orderId: OrderId)
                              suspend fun payload(orderId: OrderId, seq: Int): Payload; suspend fun read(orderId: OrderId, hash: Sha256): StoredDoc    // read back, for resume
