@@ -30,15 +30,38 @@ enum class FallbackReason {
 @Serializable
 data class InferenceTimings(val initMs: Double, val preprocessMs: Double, val runMs: Double, val postprocessMs: Double)
 
-/** `fallback` is set when the backend that ran is not the first one asked for. */
-class InferenceResult(
-    val outputs: Map<String, Tensor>,
-    val backend: Backend,
+@Serializable
+data class DeviceFacts(
+    val pssMbPeak: Double?,
+    val thermalStatus: Int?,
+    val thermalHeadroom: Double?,
+    val batteryPct: Int?,
+    val socModel: String,
+    val deviceModel: String,
+    val pageSize: Int,
+)
+
+/**
+ * What the runtime knows about one run. `delegateStatus` is `ok` or `failed:<reason>`. `fallback` is set when the
+ * backend that ran is not the first one requested. `delegateVersion` is null on the CPU.
+ */
+@Serializable
+data class InferenceFacts(
+    val modelSha256: Sha256,
+    val runtimeVersion: String,
+    val delegateVersion: String?,
+    val requested: List<Backend>,
+    val actual: Backend,
+    val delegateStatus: String,
+    val fallback: FallbackReason?,
     val nodesDelegated: Int,
     val nodesTotal: Int,
+    val cacheHit: Boolean,
     val timings: InferenceTimings,
-    val fallback: FallbackReason?,
+    val device: DeviceFacts,
 )
+
+class InferenceResult(val outputs: Map<String, Tensor>, val facts: InferenceFacts)
 
 @Serializable
 data class BackendTrial(

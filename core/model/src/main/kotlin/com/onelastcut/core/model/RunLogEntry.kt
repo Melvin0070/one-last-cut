@@ -51,45 +51,33 @@ sealed interface LogEntry {
     ) : LogEntry
 
     /**
-     * One per model call, so an encode and each decode are separate entries. None in CLASSIC or MANUAL mode, which is
-     * the evidence that no model was opened. The field list is owned by the cloth-reading spec, section 8.7.
+     * One per model call, so an encode and each decode are separate entries. The caller of [ModelRuntime.run] writes it
+     * from [InferenceResult.facts]. None in CLASSIC or MANUAL mode, which is the evidence that no model was opened. The
+     * field list is owned by the cloth-reading spec, section 8.7; the exporter writes it flat.
+     *
+     * A self-test entry has no order, capture or mode. Only a `DECODE` has figures.
      */
     @Serializable
     data class Inference(
         override val time: Instant,
         override val orderId: OrderId?,
         override val captureId: CaptureId?,
-        val mode: CaptureMode,
+        val mode: CaptureMode?,
         val stage: InferenceStage,
         val model: ModelId,
-        val modelSha256: Sha256,
-        val runtimeVersion: String,
-        val delegateVersion: String?,
-        val requested: List<Backend>,
-        val actual: Backend,
-        val delegateStatus: String,
-        val fallback: FallbackReason?,
-        val nodesDelegated: Int,
-        val nodesTotal: Int,
-        val cacheHit: Boolean,
-        val initMs: Double,
-        val preprocessMs: Double,
-        val runMs: Double,
-        val postprocessMs: Double,
         val prompts: Int,
-        val maskIouPred: Double?,
-        val stability: Double?,
-        val edgeUncertaintyMmP95: Double?,
-        val snapAcceptPct: Double?,
-        val snapAtLimitPct: Double?,
-        val pssMbPeak: Double?,
-        val thermalStatus: Int?,
-        val thermalHeadroom: Double?,
-        val batteryPct: Int?,
-        val socModel: String,
-        val deviceModel: String,
-        val pageSize: Int,
-    ) : LogEntry
+        val facts: InferenceFacts,
+        val figures: DecodeFigures?,
+    ) : LogEntry {
+        init {
+            if (stage == InferenceStage.SELFTEST) {
+                require(orderId == null && captureId == null && mode == null) { "A self-test belongs to no capture" }
+            } else {
+                require(mode == CaptureMode.AI) { "No model runs in mode $mode" }
+            }
+            require(figures == null || stage == InferenceStage.DECODE) { "$stage has no figures" }
+        }
+    }
 
     /** `scheme` is the fold this solve was for. The exporter writes it inside `basis`, as `fold_scheme`. */
     @Serializable
@@ -135,6 +123,16 @@ sealed interface LogEntry {
         val thermalStatus: Int?,
     ) : LogEntry
 }
+
+/** The edge figures are null when the decoded mask was not snapped to the cloth edge. */
+@Serializable
+data class DecodeFigures(
+    val maskIouPred: Double,
+    val stability: Double,
+    val edgeUncertaintyMmP95: Double?,
+    val snapAcceptPct: Double?,
+    val snapAtLimitPct: Double?,
+)
 
 @Serializable
 enum class InferenceStage { SELFTEST, ENCODE, DECODE, TILE_ENCODE }

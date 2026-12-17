@@ -2,6 +2,8 @@ package com.onelastcut.core.model.fakes
 
 import com.onelastcut.core.model.Backend
 import com.onelastcut.core.model.BackendReport
+import com.onelastcut.core.model.DeviceFacts
+import com.onelastcut.core.model.InferenceFacts
 import com.onelastcut.core.model.InferenceResult
 import com.onelastcut.core.model.InferenceTimings
 import com.onelastcut.core.model.LogEntry
@@ -9,6 +11,7 @@ import com.onelastcut.core.model.ModelId
 import com.onelastcut.core.model.ModelRuntime
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.RunLog
+import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.Speaker
 import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.Tensor
@@ -24,11 +27,20 @@ class FakeModelRuntime : ModelRuntime {
     override suspend fun warm(model: ModelId) = Unit
     override suspend fun run(model: ModelId, inputs: Map<String, Tensor>) = InferenceResult(
         outputs = inputs,
-        backend = Backend.CPU,
-        nodesDelegated = 0,
-        nodesTotal = 0,
-        timings = InferenceTimings(0.0, 0.0, 0.0, 0.0),
-        fallback = null,
+        facts = InferenceFacts(
+            modelSha256 = Sha256("0".repeat(64)),
+            runtimeVersion = "fake",
+            delegateVersion = null,
+            requested = listOf(Backend.CPU),
+            actual = Backend.CPU,
+            delegateStatus = "ok",
+            fallback = null,
+            nodesDelegated = 0,
+            nodesTotal = 0,
+            cacheHit = false,
+            timings = InferenceTimings(0.0, 0.0, 0.0, 0.0),
+            device = DeviceFacts(null, null, null, null, "demo-soc", "demo-phone", 16_384),
+        ),
     )
     override fun release(model: ModelId) = Unit
 }

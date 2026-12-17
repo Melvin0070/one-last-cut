@@ -5,6 +5,7 @@ import com.onelastcut.core.model.fakes.fixtureJson
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.time.Instant
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
@@ -23,6 +24,12 @@ class SerialisationTest {
     private val statedBasis = StatedBasis(
         Um(5000), setOf(Turn.DEG_0), Um(6000), Um(3000), Proof.SAFE_LAYOUT, 0, FoldScheme.FLAT, Um(400),
         CaptureMode.AI, partial = false, accuracyMeasured = true,
+    )
+
+    private val facts = InferenceFacts(
+        hash, "2.5.0", "2.40", listOf(Backend.NPU_QNN, Backend.GPU), Backend.GPU, "ok", FallbackReason.SOC_UNSUPPORTED,
+        90, 100, cacheHit = true, InferenceTimings(1.0, 2.0, 3.0, 0.5),
+        DeviceFacts(300.0, 0, 0.5, 80, "soc", "phone", 16_384),
     )
 
     @Test
@@ -233,9 +240,8 @@ class SerialisationTest {
                 LogEntry.Rectify(now, order, capture, Canned.plan.audit, Mm(5.0), false, null),
                 LogEntry.Reading(now, order, capture, CaptureMode.AI, 1, 0, 0, 1.0, RepeatKind.NONE, null, 2.5),
                 LogEntry.Inference(
-                    now, order, capture, CaptureMode.AI, InferenceStage.DECODE, ModelId.MOBILESAM_DEC, hash, "2.5.0", null,
-                    listOf(Backend.NPU_QNN, Backend.GPU), Backend.GPU, "ok", FallbackReason.SOC_UNSUPPORTED, 90, 100,
-                    true, 1.0, 2.0, 3.0, 0.5, 1, 0.9, 0.95, 1.0, 88.0, 2.0, 300.0, 0, 0.5, 80, "soc", "phone", 16_384,
+                    now, order, capture, CaptureMode.AI, InferenceStage.DECODE, ModelId.MOBILESAM_DEC, 1, facts,
+                    DecodeFigures(0.9, 0.95, 1.0, 88.0, 2.0),
                 ),
                 LogEntry.Solve(
                     now, order, capture, VariantId("v1"), "0.1.0", Canned.board.asOrdered.basis, FoldScheme.FLAT, 4,
@@ -246,6 +252,19 @@ class SerialisationTest {
                 LogEntry.Session(now, null, null, SessionEvent.START, "debug", 0),
             ),
         )
+    }
+
+    @Test
+    fun `an inference entry has only the groups its stage allows`() {
+        val figures = DecodeFigures(0.9, 0.95, null, null, null)
+        fun entry(stage: InferenceStage, order: OrderId?, mode: CaptureMode?, figures: DecodeFigures?) =
+            LogEntry.Inference(now, order, null, mode, stage, ModelId.MOBILESAM_ENC, 0, facts, figures)
+        roundTrip<LogEntry>(entry(InferenceStage.SELFTEST, null, null, null))
+        roundTrip<LogEntry>(entry(InferenceStage.ENCODE, order, CaptureMode.AI, null))
+        assertFailsWith<IllegalArgumentException> { entry(InferenceStage.SELFTEST, order, null, null) }
+        assertFailsWith<IllegalArgumentException> { entry(InferenceStage.SELFTEST, null, CaptureMode.AI, null) }
+        assertFailsWith<IllegalArgumentException> { entry(InferenceStage.ENCODE, order, CaptureMode.MANUAL, null) }
+        assertFailsWith<IllegalArgumentException> { entry(InferenceStage.TILE_ENCODE, order, CaptureMode.AI, figures) }
     }
 
     private inline fun <reified T : Any> roundTrip(value: T) = roundTrip(serializer<T>(), value)

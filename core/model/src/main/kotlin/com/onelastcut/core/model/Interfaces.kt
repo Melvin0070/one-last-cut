@@ -63,6 +63,8 @@ interface StalePlanCheck {
 interface ModelRuntime {
     suspend fun selfTest(): BackendReport
     suspend fun warm(model: ModelId)
+
+    /** Logs nothing: the caller writes the [LogEntry.Inference]. */
     suspend fun run(model: ModelId, inputs: Map<String, Tensor>): InferenceResult
     fun release(model: ModelId)
 }

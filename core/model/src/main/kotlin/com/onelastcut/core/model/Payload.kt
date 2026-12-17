@@ -26,7 +26,10 @@ enum class VerdictKind { FITS, FITS_WITH_JOIN, TIGHT, NO_FIT, UNRESOLVED }
 @Serializable
 enum class KeyLevel { STRONGBOX, TRUSTED_ENVIRONMENT, SOFTWARE, NONE }
 
-/** The data behind the stated-basis line (FR-04). Timings are left out because this is hashed. */
+/**
+ * The data behind the stated-basis line (FR-04). Timings are left out because this is hashed. `foldScheme` is the
+ * layout's for a fit and `FLAT` otherwise, because every other answer comes from the flat search (decision 0009).
+ */
 @Serializable
 data class StatedBasis(
     val grid: Um,
@@ -35,7 +38,7 @@ data class StatedBasis(
     val pieceGap: Um,
     val proof: Proof,
     val joinsTried: Int,
-    val foldScheme: FoldScheme?,
+    val foldScheme: FoldScheme,
     val residualRms: Um,
     val captureMode: CaptureMode,
     val partial: Boolean,
