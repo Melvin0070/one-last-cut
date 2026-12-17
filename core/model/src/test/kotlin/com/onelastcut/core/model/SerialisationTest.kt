@@ -28,7 +28,7 @@ class SerialisationTest {
 
     private val facts = InferenceFacts(
         hash, "2.5.0", "2.40", listOf(Backend.NPU_QNN, Backend.GPU), Backend.GPU, "ok", FallbackReason.SOC_UNSUPPORTED,
-        90, 100, cacheHit = true, InferenceTimings(1.0, 2.0, 3.0, 0.5),
+        90, 100, cacheHit = true, initMs = 1.0, runMs = 3.0,
         DeviceFacts(300.0, 0, 0.5, 80, "soc", "phone", 16_384),
     )
 
@@ -240,8 +240,8 @@ class SerialisationTest {
                 LogEntry.Rectify(now, order, capture, Canned.plan.audit, Mm(5.0), false, null),
                 LogEntry.Reading(now, order, capture, CaptureMode.AI, 1, 0, 0, 1.0, RepeatKind.NONE, null, 2.5),
                 LogEntry.Inference(
-                    now, order, capture, CaptureMode.AI, InferenceStage.DECODE, ModelId.MOBILESAM_DEC, 1, facts,
-                    DecodeFigures(0.9, 0.95, 1.0, 88.0, 2.0),
+                    now, order, capture, CaptureMode.AI, InferenceStage.DECODE, ModelId.MOBILESAM_DEC, 2.0, 0.5,
+                    1, facts, DecodeFigures(0.9, 0.95, 1.0, 88.0, 2.0),
                 ),
                 LogEntry.Solve(
                     now, order, capture, VariantId("v1"), "0.1.0", Canned.board.asOrdered.basis, FoldScheme.FLAT, 4,
@@ -258,7 +258,7 @@ class SerialisationTest {
     fun `an inference entry has only the groups its stage allows`() {
         val figures = DecodeFigures(0.9, 0.95, null, null, null)
         fun entry(stage: InferenceStage, order: OrderId?, mode: CaptureMode?, figures: DecodeFigures?) =
-            LogEntry.Inference(now, order, null, mode, stage, ModelId.MOBILESAM_ENC, 0, facts, figures)
+            LogEntry.Inference(now, order, null, mode, stage, ModelId.MOBILESAM_ENC, 2.0, 0.5, 0, facts, figures)
         roundTrip<LogEntry>(entry(InferenceStage.SELFTEST, null, null, null))
         roundTrip<LogEntry>(entry(InferenceStage.ENCODE, order, CaptureMode.AI, null))
         assertFailsWith<IllegalArgumentException> { entry(InferenceStage.SELFTEST, order, null, null) }

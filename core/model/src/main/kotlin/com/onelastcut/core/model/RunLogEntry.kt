@@ -55,6 +55,9 @@ sealed interface LogEntry {
      * from [InferenceResult.facts]. None in CLASSIC or MANUAL mode, which is the evidence that no model was opened. The
      * field list is owned by the cloth-reading spec, section 8.7; the exporter writes it flat.
      *
+     * The caller measures `preprocessMs`, from metric raster to input tensors, and `postprocessMs`, from output tensors
+     * to the stage's finished result. For a decode that includes choosing the mask, upscaling and edge snapping.
+     *
      * A self-test entry has no order, capture or mode. Only a `DECODE` has figures.
      */
     @Serializable
@@ -65,6 +68,8 @@ sealed interface LogEntry {
         val mode: CaptureMode?,
         val stage: InferenceStage,
         val model: ModelId,
+        val preprocessMs: Double,
+        val postprocessMs: Double,
         val prompts: Int,
         val facts: InferenceFacts,
         val figures: DecodeFigures?,

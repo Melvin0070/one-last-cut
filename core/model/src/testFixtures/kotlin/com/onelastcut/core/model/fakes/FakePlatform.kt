@@ -5,7 +5,6 @@ import com.onelastcut.core.model.BackendReport
 import com.onelastcut.core.model.DeviceFacts
 import com.onelastcut.core.model.InferenceFacts
 import com.onelastcut.core.model.InferenceResult
-import com.onelastcut.core.model.InferenceTimings
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.ModelId
 import com.onelastcut.core.model.ModelRuntime
@@ -38,7 +37,8 @@ class FakeModelRuntime : ModelRuntime {
             nodesDelegated = 0,
             nodesTotal = 0,
             cacheHit = false,
-            timings = InferenceTimings(0.0, 0.0, 0.0, 0.0),
+            initMs = 0.0,
+            runMs = 0.0,
             device = DeviceFacts(null, null, null, null, "demo-soc", "demo-phone", 16_384),
         ),
     )

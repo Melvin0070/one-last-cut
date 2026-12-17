@@ -28,9 +28,6 @@ enum class FallbackReason {
 }
 
 @Serializable
-data class InferenceTimings(val initMs: Double, val preprocessMs: Double, val runMs: Double, val postprocessMs: Double)
-
-@Serializable
 data class DeviceFacts(
     val pssMbPeak: Double?,
     val thermalStatus: Int?,
@@ -43,7 +40,8 @@ data class DeviceFacts(
 
 /**
  * What the runtime knows about one run. `delegateStatus` is `ok` or `failed:<reason>`. `fallback` is set when the
- * backend that ran is not the first one requested. `delegateVersion` is null on the CPU.
+ * backend that ran is not the first one requested. `delegateVersion` is null on the CPU. `initMs` is loading and
+ * compiling the graph, 0 once warm; `runMs` is the delegate call alone.
  */
 @Serializable
 data class InferenceFacts(
@@ -57,7 +55,8 @@ data class InferenceFacts(
     val nodesDelegated: Int,
     val nodesTotal: Int,
     val cacheHit: Boolean,
-    val timings: InferenceTimings,
+    val initMs: Double,
+    val runMs: Double,
     val device: DeviceFacts,
 )
 
