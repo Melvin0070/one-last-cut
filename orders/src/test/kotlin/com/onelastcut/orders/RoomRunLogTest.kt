@@ -8,7 +8,11 @@ import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.RepeatKind
 import com.onelastcut.core.model.SessionEvent
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -31,6 +35,39 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class RoomRunLogTest {
+    @Test
+    fun `owner cannot finish while close is blocked`() = runBlocking {
+        val owner = SupervisorJob()
+        val closeEntered = CompletableDeferred<Unit>()
+        val allowClose = CountDownLatch(1)
+        val database = Room.inMemoryDatabaseBuilder<RunLogDatabase>().build()
+        RoomRunLog(database.log(), CoroutineScope(owner), { error("Unexpected failure: $it") }) {
+            closeEntered.complete(Unit)
+            check(allowClose.await(15, TimeUnit.SECONDS))
+            database.close()
+        }
+        try {
+            owner.cancel()
+            withTimeout(15_000) { closeEntered.await() }
+            assertFalse(owner.isCompleted)
+        } finally {
+            allowClose.countDown()
+            withTimeout(15_000) { owner.join() }
+        }
+    }
+
+    @Test
+    fun `opening with an already cancelled owner closes before returning`() {
+        val owner = SupervisorJob().also { it.cancel() }
+        val closeCalls = AtomicInteger()
+        val database = Room.inMemoryDatabaseBuilder<RunLogDatabase>().build()
+        RoomRunLog(database.log(), CoroutineScope(owner), { error("Unexpected failure: $it") }) {
+            database.close()
+            closeCalls.incrementAndGet()
+        }
+        assertEquals(1, closeCalls.get())
+    }
+
     @Test
     fun `retention removes only expired or excess unscoped rows`() = runBlocking {
         val context = RuntimeEnvironment.getApplication()

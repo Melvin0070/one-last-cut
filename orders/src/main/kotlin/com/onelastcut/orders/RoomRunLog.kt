@@ -26,9 +26,11 @@ import java.io.File
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -47,7 +49,7 @@ fun openRunLog(context: Context, scope: CoroutineScope, onWriteFailure: (RunLogW
     requireNotNull(scope.coroutineContext[Job]) { "The run log requires an owning scope" }
     val file = File(context.applicationContext.noBackupFilesDir, "run-log.db")
     val database = Room.databaseBuilder<RunLogDatabase>(file.absolutePath).build()
-    return RoomRunLog(database, scope, onWriteFailure)
+    return RoomRunLog(database.log(), scope, onWriteFailure, database::close)
 }
 
 @Entity(tableName = "run_log_entry", indices = [Index(value = ["order_id", "sequence"])])
@@ -91,21 +93,26 @@ internal abstract class RunLogDatabase : RoomDatabase() {
     abstract fun log(): RunLogDao
 }
 
-private class RoomRunLog(
-    database: RunLogDatabase,
+internal class RoomRunLog(
+    private val dao: RunLogDao,
     scope: CoroutineScope,
     private val onWriteFailure: (RunLogWriteFailure) -> Unit,
+    close: () -> Unit,
 ) : RunLog {
-    private val dao = database.log()
     private val pending = Channel<LogEntry>(capacity = 256)
 
     init {
         // A single consumer preserves the enqueue order even when the database suspends a write.
-        scope.launch(Dispatchers.IO) {
-            for (entry in pending) persist(entry)
-        }.invokeOnCompletion {
-            pending.cancel()
-            database.close()
+        // Enter even for a pre-cancelled owner. The empty queue suspends before any write,
+        // and closing in finally keeps the owner alive until the database is closed.
+        scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                ensureActive()
+                for (entry in pending) persist(entry)
+            } finally {
+                pending.cancel()
+                close()
+            }
         }
     }
 
