@@ -86,6 +86,24 @@ class TableSurveyTest {
     }
 
     @Test
+    fun `partial extra readings do not silently fall back to the required set`() {
+        val complete = input(extra = true)
+        val missing = TagPair.T2_T3
+        val result =
+            assertIs<SurveyResult.Refused>(solveSurvey(complete.copy(distances = complete.distances - missing)))
+        assertEquals(SurveyAction.EnterDistance(missing), result.action)
+    }
+
+    @Test
+    fun `store refusal is never reported as saved`() {
+        val draft = assertIs<SurveyResult.Solved>(solveSurvey(input()))
+        val anchor = AcceptedSurveyAnchor(draft, Sha256("a".repeat(64)), bars.keys.associateWith { 0.0 })
+        val id = SurveyId("synthetic-table")
+        assertEquals(SurveySave.DuplicateId, saveSurvey(id, "Table", 123L, draft, anchor) { SurveyWrite.DuplicateId })
+        assertEquals(SurveySave.Unavailable, saveSurvey(id, "Table", 123L, draft, anchor) { SurveyWrite.Unavailable })
+    }
+
+    @Test
     fun `print scale refusal names the sheet and percentage`() {
         val result =
             assertIs<SurveyResult.Refused>(solveSurvey(input().copy(checkBars = bars + (TagId(4) to Mm(99.2)))))
