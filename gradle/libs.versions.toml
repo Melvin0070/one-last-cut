@@ -11,7 +11,7 @@ coroutines = "1.11.0"
 serialization = "1.13.0"
 composeBom = "2026.12.00"
 activity = "1.13.0"
-spotless = "8.9.0"
+spotless = "8.12.0"
 ktlint = "1.8.0"   # 2.0 moved its coordinates; move with composeRules 0.7 once Spotless runs it
 composeRules = "0.6.10"   # the last release built on ktlint 1.x
 
