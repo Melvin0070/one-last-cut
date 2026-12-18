@@ -49,7 +49,8 @@ class BlouseDraftTest {
         val cut = assertIs<OffsetResult.Offset>(seam.offsetEdges(listOf(0.5, 0.5, 1.5, 1.5, 1.5, 0.5).map(::um)))
         val vertices = cut.regions.single().outer.vertices
         val widthMm = (vertices.maxOf { it.x.value } - vertices.minOf { it.x.value }) / 1000.0
-        near(row, "sleeve width from perpendicular allowances", widthMm, row.sleeveWidth)
+        near(row, "sleeve width from perpendicular allowances", widthMm, row.exactSleeveWidth)
+        near(row, "displayed sleeve width from perpendicular allowances", widthMm, row.sleeveWidth, 25.0)
     }
 
     @Test
@@ -82,7 +83,9 @@ class BlouseDraftTest {
             val vertices = pieces.getValue(id).cutLine.vertices
             near(row, "$id height", vertices.height(), height)
         }
-        near(row, "back armhole", pieces.getValue("back").point("CP").y.value, row.armhole)
+        val armholeMm = pieces.getValue("back").point("CP").y.value
+        near(row, "back armhole (displayed)", armholeMm, row.armhole)
+        near(row, "back armhole (exact)", armholeMm, row.exactArmhole)
         near(row, "sleeve cap", pieces.getValue("sleeve").point("UL").y.value, row.cap)
         for (piece in pieces.values) {
             assertEquals(Axis.Y, piece.grain)
@@ -115,7 +118,10 @@ class BlouseDraftTest {
         assertEquals(2, sleeves.size)
         val widths = sleeves.map { it.cutLine.vertices.width() }
         assertEquals(widths[0], widths[1], 0.001)
-        near(row, "mirrored sleeve width", widths.first(), row.sleeveWidth)
+        for (width in widths) {
+            near(row, "mirrored sleeve width (exact)", width, row.exactSleeveWidth)
+            near(row, "mirrored sleeve width (displayed)", width, row.sleeveWidth, toleranceMm = 25.0)
+        }
     }
 
     @Test
@@ -188,11 +194,17 @@ class BlouseDraftTest {
         a.x.value * b.y.value - a.y.value * b.x.value
     }
 
-    private fun near(row: Reference, dimension: String, actualMm: Double, expectedInches: Double) {
+    private fun near(
+        row: Reference,
+        dimension: String,
+        actualMm: Double,
+        expectedInches: Double,
+        toleranceMm: Double = 5.0,
+    ) {
         val expectedMm = inch(expectedInches).value
         assertTrue(
-            abs(actualMm - expectedMm) <= 5.0,
-            "${row.size} $dimension: $actualMm mm, expected $expectedMm ± 5 mm",
+            abs(actualMm - expectedMm) <= toleranceMm,
+            "${row.size} $dimension: $actualMm mm, expected $expectedMm ± $toleranceMm mm",
         )
     }
 
@@ -211,6 +223,8 @@ class BlouseDraftTest {
         val sleeveHeight: Double,
         val armhole: Double,
         val cap: Double,
+        val exactSleeveWidth: Double,
+        val exactArmhole: Double,
     ) {
         fun order(): Order = Order(
             "blouse.plain_darted",
@@ -237,11 +251,20 @@ class BlouseDraftTest {
         fun inch(value: Double) = Mm(value * 25.4)
 
         // Architecture 05 §5.1, corrected rows. These are spec examples, not physical measurements.
-        // Apply the ticket's 5 mm target even to sleeve width, which §5.1 currently marks warning-only.
+        // Keep the exact rational values independent of the evaluator and the printed decimal rows.
         val REFERENCE = listOf(
-            Reference("S", 32.0, 26.0, 13.0, 13.5, 7.0, 10.0, 10.0, 15.5, 17.0, 15.7, 9.0, 5.83, 3.5),
-            Reference("M", 36.0, 30.0, 14.0, 14.0, 8.0, 11.0, 11.0, 16.0, 17.5, 17.0, 10.0, 6.5, 4.0),
-            Reference("L", 40.0, 34.0, 15.0, 14.5, 8.5, 12.5, 12.0, 16.5, 18.0, 18.3, 10.5, 7.17, 4.5),
+            Reference(
+                "S", 32.0, 26.0, 13.0, 13.5, 7.0, 10.0, 10.0, 15.5, 17.0, 15.7, 9.0, 5.83, 3.5,
+                exactSleeveWidth = 47.0 / 3, exactArmhole = 35.0 / 6,
+            ),
+            Reference(
+                "M", 36.0, 30.0, 14.0, 14.0, 8.0, 11.0, 11.0, 16.0, 17.5, 17.0, 10.0, 6.5, 4.0,
+                exactSleeveWidth = 17.0, exactArmhole = 6.5,
+            ),
+            Reference(
+                "L", 40.0, 34.0, 15.0, 14.5, 8.5, 12.5, 12.0, 16.5, 18.0, 18.3, 10.5, 7.17, 4.5,
+                exactSleeveWidth = 55.0 / 3, exactArmhole = 43.0 / 6,
+            ),
         )
     }
 }

@@ -81,10 +81,13 @@ has no sourced length; its exact strict intake transitions also do not map to
 v1 inclusive `band` lower bounds for arbitrary measurements. Neck binding and
 piping are omitted because v1 expressions cannot read the drafted neck length.
 
-The acceptance values are from architecture 05 §5.1, not physical measurements.
-The 5 mm test remains strict. For S, §4's perpendicular strips and bevel produce
-392.941 mm versus the table's 398.780 mm, a 5.839 mm difference. The reference
-formula adds the full 3 in of inlay horizontally, whereas the underarm strips
-are perpendicular to a sloping edge. Section 5.1 explicitly treats adopted
-sleeve width as a warning with ±25 mm pending V5. Neither the edge geometry nor
-the test table has been adjusted to eliminate this discrepancy.
+The reference values are from architecture 05 §5.1, not physical measurements.
+The exact formula results are checked within 5 mm. For S, §4's perpendicular
+strips and bevel produce 392.941 mm versus the exact 47/3 in (397.933333 mm),
+a 4.992333 mm difference. The table displays that exact value rounded to
+15.7 in (398.780 mm), a 5.839 mm difference from the generated piece. Section 5.1
+explicitly treats the displayed adopted sleeve width as a warning with ±25 mm
+pending V5, checked separately. The reference formula adds 3 in horizontally,
+whereas the actual inlay lies perpendicular to sloping edges. Geometry and the
+printed reference values are unchanged. A literal 5 mm limit on every printed
+bounding dimension is not met, so this work does not close #25.
