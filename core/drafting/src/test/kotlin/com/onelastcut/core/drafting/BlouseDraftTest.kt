@@ -20,6 +20,7 @@ import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -213,6 +214,34 @@ class BlouseDraftTest {
         // At t=1/2, a quadratic with the changed control is halfway across, not three-quarters.
         assertTrue(samples.any { abs(it.at.x.value - 63.5) < 0.002 && abs(it.at.y.value - 104.775) < 0.002 })
         assertTrue(drawn.cutLine.vertices.all { it.x.value >= 0.0 })
+        val neck = drawn.seamLine.vertices.takeWhile { it != drawn.point("NP") } + drawn.point("NP")
+        for (i in 0..1_000) {
+            val t = i / 1_000.0
+            val x = 127.0 * t
+            val y = 139.7 * (1 - t * t)
+            val (a, b) = neck.zipWithNext().first { (a, b) -> x in a.x.value..b.x.value }
+            val dx = b.x.value - a.x.value
+            val dy = b.y.value - a.y.value
+            val inward = (dx * (y - a.y.value) - dy * (x - a.x.value)) / hypot(dx, dy)
+            assertTrue(inward in -1e-9..0.5, "neck chord deviation $inward mm at x=$x")
+        }
+    }
+
+    @Test
+    fun drawnReferenceOrdersKeepTheirCutHeightsAndFoldEdges() {
+        for (row in REFERENCE) {
+            val pieces = draft(row.order().drawn()).associateBy { it.id.value }
+            for ((id, height) in listOf(
+                "back" to row.backHeight, "front" to row.frontHeight,
+                "sleeve" to row.sleeveHeight, "sleeve_r" to row.sleeveHeight,
+            )) {
+                val piece = pieces.getValue(id)
+                near(row, "$id drawn height", piece.cutLine.vertices.height(), height)
+                assertTrue(piece.seamLine.vertices.winding() > 0)
+                assertTrue(piece.cutLine.vertices.winding() > 0)
+                if (piece.foldEdge != null) assertEquals(0.0, piece.cutLine.vertices.minOf { it.x.value })
+            }
+        }
     }
 
     @Test
@@ -221,13 +250,23 @@ class BlouseDraftTest {
         val drawn = draft(order.drawn()).associateBy { it.id.value }
         val sleeve = drawn.getValue("sleeve")
         val peak = sleeve.draftPoints.single { it.id == "CT" }
-        assertEquals(PointMm(inch(7.0), Mm(0.0)), peak.at)
+        assertEquals(PointMm(Mm(177.8), Mm(0.0)), peak.at)
         assertEquals(setOf("cap"), peak.edges)
         val vertices = sleeve.seamLine.vertices
         assertTrue(vertices.size > 10)
         assertTrue(vertices.winding() < draft(order).first { it.id == sleeve.id }.seamLine.vertices.winding())
         assertEquals(-0.5, vertices.minOf { it.y.value })
         val cap = vertices.takeWhile { it != sleeve.point("UR") } + sleeve.point("UR")
+        val peakIndex = cap.indexOf(PointMm(peak.at.x, Mm(-0.5)))
+        assertTrue(peakIndex in 1 until cap.lastIndex)
+        for (neighbor in listOf(cap[peakIndex - 1], cap[peakIndex + 1])) {
+            assertTrue(abs((neighbor.y.value + 0.5) / (neighbor.x.value - peak.at.x.value)) < 0.03)
+        }
+        assertTrue(
+            cap.drop(1).dropLast(1).all { at ->
+                sleeve.draftPoints.any { it.at == at && it.edges == setOf("cap") }
+            },
+        )
         for (i in 0..1_000) {
             val t = i / 1_000.0
             val x = 177.8 * t * t
@@ -270,6 +309,16 @@ class BlouseDraftTest {
             .replace("\"convex\": [", "\"convex\": [[1, 1],")
         val result = assertIs<DraftResult.Invalid>(drafter(source).draft(REFERENCE[1].order().drawn()))
         assertEquals(listOf("sleeve"), result.errors.map { it.field })
+    }
+
+    @Test
+    fun outwardControlCannotPassAsAnInwardDrawnScoop() {
+        val source = templateSource().replace("\"neckX\",\n              \"BND\"", "0,\n              0")
+        val drafter = drafter(source)
+        val order = REFERENCE[1].order()
+        assertIs<DraftResult.Drafted>(drafter.draft(order))
+        val result = assertIs<DraftResult.Invalid>(drafter.draft(order.drawn()))
+        assertEquals(listOf("back"), result.errors.map { it.field })
     }
 
     private fun Order.drawn() = copy(options = options.copy(curveMode = CurveMode.DRAWN))

@@ -45,7 +45,8 @@ class TemplateDrafter(private val template: Template) : Drafter {
             errors +=
                 error("foldSchemes", "unsupported")
         }
-        if (options.curveMode != CurveMode.ENVELOPE || template.variants.curveMode != CurveMode.ENVELOPE) {
+        // A template can declare its preferred mode, but only an explicit order opts into DRAWN.
+        if (options.curveMode == CurveMode.ENVELOPE && template.variants.curveMode != CurveMode.ENVELOPE) {
             errors += error("curveMode", "unsupported")
         }
         if (options.boxMode) errors += error("boxMode", "unsupported")
@@ -105,14 +106,15 @@ class TemplateDrafter(private val template: Template) : Drafter {
             val edges = spec.edges.filter { it.from == id || it.to == id }.map { it.id }.toSet()
             DraftPoint(id, at.mm(), edges, if (edges.size == 2) "mark.corner" else "mark.curve_point")
         }.toMutableList()
+        val drawn = order.options.curveMode == CurveMode.DRAWN
         for (edge in spec.edges) {
             val start = points.getValue(edge.from)
             val end = points.getValue(edge.to)
             val run = when (val shape = edge.shape) {
                 EdgeShape.Line -> listOf(start)
                 is EdgeShape.Concave -> {
-                    evaluator.point(shape.control) ?: return null
-                    listOf(start)
+                    val control = evaluator.point(shape.control) ?: return null
+                    if (drawn) drawnConcave(start, control, end) ?: return null else listOf(start)
                 }
                 is EdgeShape.Convex -> {
                     val peak = evaluator.point(shape.controls.singleOrNull() ?: return null) ?: return null
@@ -126,7 +128,14 @@ class TemplateDrafter(private val template: Template) : Drafter {
                         val index = marks.indexOfFirst { it.id == sample.key }
                         marks[index] = marks[index].copy(edges = setOf(edge.id))
                     }
-                    listOf(start, PointUm(start.x, peak.y), PointUm(end.x, peak.y))
+                    if (drawn) {
+                        if (sample == null) {
+                            marks += DraftPoint("curve.${edge.id}.peak", peak.mm(), setOf(edge.id), "mark.curve_point")
+                        }
+                        drawnCap(start, peak, end) ?: return null
+                    } else {
+                        listOf(start, PointUm(start.x, peak.y), PointUm(end.x, peak.y))
+                    }
                 }
             }
             val distance = if (edge.allowanceClass in zeroAllowances) {
@@ -134,8 +143,19 @@ class TemplateDrafter(private val template: Template) : Drafter {
             } else {
                 order.allowances.byClass.getValue(edge.allowanceClass).value
             }
+            if (drawn) {
+                run.drop(1).forEachIndexed { index, at ->
+                    marks += DraftPoint("curve.${edge.id}.$index", at.mm(), setOf(edge.id), "mark.curve_point")
+                }
+            }
             ring += run
             widths += List(run.size) { Um((distance * 1000).roundToLong()) }
+        }
+        if (drawn && ring.any {
+                abs(it.x.value) > LIMIT_UM || abs(it.y.value) > LIMIT_UM || (fold != null && it.x.value < 0)
+            }
+        ) {
+            return null
         }
         if (ring.toSet().size != ring.size || ring.area() <= 0) return null
         val seam = PolygonRegionUm(PolygonUm(ring))
