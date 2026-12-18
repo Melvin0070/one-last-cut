@@ -57,3 +57,14 @@ identifiers. The YAML-like example in architecture 05 is illustrative, not an
 accepted file. Its `neck_seam_length` notation is not part of the closed v1
 expression grammar. A binding depending on evaluated seam geometry needs a
 separate representation before it can be added, not an arbitrary function call.
+
+## Pre-draft checks
+
+`MeasurementValidator.validate(template, measurements)` takes the order's `Mm`
+values. It reports missing required fields, non-finite values, and values outside
+inclusive ranges before evaluating the template's predicates. A false predicate
+reports its configured error or warning; a predicate with unavailable inputs is
+skipped, and invalid arithmetic needed by a predicate produces a field error.
+The template's step describes entry increments, not rounding or quantization of
+supplied measurements. This pass does not need a drafted piece; any checks on
+seam lengths, nudges, and generated geometry belong to the drafting pass.
