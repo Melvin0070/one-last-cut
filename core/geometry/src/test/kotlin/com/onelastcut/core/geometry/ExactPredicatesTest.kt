@@ -25,7 +25,7 @@ class ExactPredicatesTest {
     fun `common vertices can touch or cross through a reflex vertex`() {
         val notch = region(0, 0, 8, 0, 8, 8, 4, 4, 0, 8)
         val touches = region(4, 4, 5, 7, 3, 7)
-        val straddles = region(4, 4, 8, 8, 6, 3, 2, 3, 0, 8)
+        val straddles = region(4, 4, 6, 7, 8, 8, 6, 3)
         assertTrue(notch.isSeparatedFrom(touches))
         assertFalse(notch.isSeparatedFrom(touches, Um(1)))
         assertTrue(notch.overlapsInterior(straddles))
