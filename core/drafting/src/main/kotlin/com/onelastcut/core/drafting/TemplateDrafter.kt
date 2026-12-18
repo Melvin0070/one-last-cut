@@ -1,0 +1,236 @@
+package com.onelastcut.core.drafting
+
+import com.onelastcut.core.geometry.OffsetResult
+import com.onelastcut.core.geometry.PolygonRegionUm
+import com.onelastcut.core.geometry.coversWithClearance
+import com.onelastcut.core.geometry.offsetEdges
+import com.onelastcut.core.model.AllowanceClass
+import com.onelastcut.core.model.CurveMode
+import com.onelastcut.core.model.DraftPoint
+import com.onelastcut.core.model.DraftResult
+import com.onelastcut.core.model.Drafter
+import com.onelastcut.core.model.EdgeRef
+import com.onelastcut.core.model.FieldError
+import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.Order
+import com.onelastcut.core.model.Piece
+import com.onelastcut.core.model.PieceId
+import com.onelastcut.core.model.PointMm
+import com.onelastcut.core.model.PointUm
+import com.onelastcut.core.model.Polygon
+import com.onelastcut.core.model.PolygonUm
+import com.onelastcut.core.model.SpokenText
+import com.onelastcut.core.model.Turn
+import com.onelastcut.core.model.Um
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+/** Evaluates one loaded v1 template. Placement, joining and allowance defaults belong downstream. */
+class TemplateDrafter(private val template: Template) : Drafter {
+    override fun draft(order: Order): DraftResult {
+        if (order.templateId != template.id) return DraftResult.Invalid(listOf(error("templateId", "unknown")))
+        val options = order.options
+        val measurements = if (template.variants.sleeveLengthFromOrder) {
+            order.measurements + ("SL" to options.sleeveLength)
+        } else {
+            order.measurements
+        }
+        val validation = MeasurementValidator.validate(template, measurements)
+        val errors = validation.errors.toMutableList()
+        if (options.optionalPieces.any { template.pieces[it]?.optional != true }) {
+            errors += error("optionalPieces", "unsupported")
+        }
+        if (options.borderEdges.any { it !in template.variants.borders }) errors += error("borderEdges", "unsupported")
+        if (options.foldSchemes.any { it !in template.variants.foldSchemes }) {
+            errors +=
+                error("foldSchemes", "unsupported")
+        }
+        if (options.curveMode != CurveMode.ENVELOPE || template.variants.curveMode != CurveMode.ENVELOPE) {
+            errors += error("curveMode", "unsupported")
+        }
+        if (options.boxMode) errors += error("boxMode", "unsupported")
+        if (options.nudges.isNotEmpty()) errors += error("nudges", "unsupported")
+        if (options.allowedJoins.any { it.value !in template.joins }) errors += error("allowedJoins", "unsupported")
+        if (order.allowances.byClass.any { (key, value) ->
+                !value.value.isFinite() || value.value !in 0.0..LIMIT_MM ||
+                    (key in zeroAllowances && value.value != 0.0)
+            }
+        ) {
+            errors += error("allowances", "range")
+        }
+        val activePieces = template.pieces.filter { (id, spec) -> !spec.optional || id in options.optionalPieces }
+        val requiredAllowances = activePieces.values.flatMap { spec -> spec.edges.map { it.allowanceClass } }.toSet()
+        for (missing in requiredAllowances - zeroAllowances - order.allowances.byClass.keys) {
+            errors += error("allowances.${missing.name}", "allowance_required")
+        }
+        if (errors.isNotEmpty()) return DraftResult.Invalid(errors)
+        val values = template.measurements.keys.associateWith<String, Evaluation> {
+            measurements[it]?.let { mm -> Evaluation.Number(mm.value / MM_PER_INCH) } ?: Evaluation.Unavailable
+        }.toMutableMap()
+        val evaluator = Evaluator(template.derived, values)
+        val pieces = mutableListOf<Piece>()
+        for ((id, spec) in activePieces) {
+            val geometry = construct(spec, evaluator, order)
+            if (geometry == null) {
+                errors += error(id, "geometry")
+                continue
+            }
+            for (copy in 1..spec.copies) {
+                val pieceId = copyId(id, spec.copies, copy)
+                val crossGrain = options.borderEdges.any { it.value == "${id}_hem" } && spec.pairOf != null
+                val turns = if (crossGrain) Turn.entries.toSet() else spec.turns
+                pieces += geometry.piece(pieceId, spec, turns)
+                spec.pairOf?.let { twin ->
+                    pieces += geometry.mirror().piece(copyId(twin, spec.copies, copy), spec, turns, pieceId)
+                }
+            }
+        }
+        if (pieces.map { it.id }.toSet().size != pieces.size) errors += error("pieces", "duplicate_id")
+        return if (errors.isEmpty()) DraftResult.Drafted(pieces, validation.warnings) else DraftResult.Invalid(errors)
+    }
+
+    private fun construct(spec: PieceSpec, evaluator: Evaluator, order: Order): DraftGeometry? {
+        val points = spec.points.mapValues { evaluator.point(it.value) ?: return null }
+        val fold = spec.edges.singleOrNull { it.id == spec.fold }
+        if (fold != null && (
+                points.getValue(fold.from).x != Um(0) || points.getValue(fold.to).x != Um(0) ||
+                    points.values.any { it.x.value < 0 }
+                )
+        ) {
+            return null
+        }
+        val ring = mutableListOf<PointUm>()
+        val widths = mutableListOf<Um>()
+        val marks = points.map { (id, at) ->
+            val edges = spec.edges.filter { it.from == id || it.to == id }.map { it.id }.toSet()
+            DraftPoint(id, at.mm(), edges, if (edges.size == 2) "mark.corner" else "mark.curve_point")
+        }.toMutableList()
+        for (edge in spec.edges) {
+            val start = points.getValue(edge.from)
+            val end = points.getValue(edge.to)
+            val run = when (val shape = edge.shape) {
+                EdgeShape.Line -> listOf(start)
+                is EdgeShape.Concave -> {
+                    evaluator.point(shape.control) ?: return null
+                    listOf(start)
+                }
+                is EdgeShape.Convex -> {
+                    val peak = evaluator.point(shape.controls.singleOrNull() ?: return null) ?: return null
+                    if (start.y != end.y || peak.y.value >= start.y.value || peak.x.value <= start.x.value ||
+                        peak.x.value >= end.x.value
+                    ) {
+                        return null
+                    }
+                    val sample = points.entries.firstOrNull { it.value == peak && marks.any { m -> m.id == it.key } }
+                    if (sample != null) {
+                        val index = marks.indexOfFirst { it.id == sample.key }
+                        marks[index] = marks[index].copy(edges = setOf(edge.id))
+                    }
+                    listOf(start, PointUm(start.x, peak.y), PointUm(end.x, peak.y))
+                }
+            }
+            val distance = if (edge.allowanceClass in zeroAllowances) {
+                0.0
+            } else {
+                order.allowances.byClass.getValue(edge.allowanceClass).value
+            }
+            ring += run
+            widths += List(run.size) { Um((distance * 1000).roundToLong()) }
+        }
+        if (ring.toSet().size != ring.size || ring.area() <= 0) return null
+        val seam = PolygonRegionUm(PolygonUm(ring))
+        val offset = seam.offsetEdges(widths) as? OffsetResult.Offset ?: return null
+        val expanded = offset.regions.singleOrNull()?.takeIf { it.holes.isEmpty() } ?: return null
+        val cut = if (fold == null) expanded else expanded.atFold() ?: return null
+        if (cut.outer.vertices.any { abs(it.x.value) > LIMIT_UM || abs(it.y.value) > LIMIT_UM }) return null
+        if (fold != null && cut.outer.vertices.minOf { it.x.value } != 0L) return null
+        if (!cut.coversWithClearance(seam)) return null
+        for ((index, dart) in spec.marks.withIndex()) {
+            val y = evaluator.length(dart.centre.y) ?: return null
+            val x = when (val value = evaluator.evaluate(dart.centre.x)) {
+                Evaluation.Unavailable -> continue
+                else -> value.um() ?: return null
+            }
+            val intake = evaluator.length(dart.intake)?.value?.takeIf { it > 0 } ?: return null
+            val edge = spec.edges.singleOrNull { it.allowanceClass == AllowanceClass.HEM }?.id ?: return null
+            for ((suffix, at) in listOf("l" to x.value - intake / 2, "r" to x.value + intake / 2)) {
+                marks += DraftPoint("dart_${index}_$suffix", PointUm(Um(at), y).mm(), setOf(edge), "mark.dart_intake")
+            }
+            if (dart.length != null) {
+                val length = evaluator.length(dart.length)?.value?.takeIf { it > 0 } ?: return null
+                val apex = PointUm(x, Um(y.value - length)).mm()
+                marks += DraftPoint("dart_${index}_apex", apex, emptySet(), "mark.dart_apex")
+            }
+        }
+        val cutVertices = cut.outer.vertices
+        return DraftGeometry(ring, if (cutVertices.area() > 0) cutVertices else cutVertices.reversed(), marks)
+    }
+}
+
+private val zeroAllowances = setOf(AllowanceClass.NONE, AllowanceClass.FOLD)
+private const val LIMIT_MM = 60 * MM_PER_INCH
+private const val LIMIT_UM = 1_524_000L
+
+private fun error(field: String, reason: String) = FieldError(field, SpokenText("draft.$reason"))
+
+private fun copyId(id: String, total: Int, index: Int) = PieceId(if (total == 1) id else "${id}_$index")
+
+private fun Evaluator.point(point: PointExpr): PointUm? {
+    return PointUm(length(point.x) ?: return null, length(point.y) ?: return null)
+}
+
+private fun Evaluator.length(expression: Expr): Um? = evaluate(expression).um()
+
+private fun Evaluation.um(): Um? = (this as? Evaluation.Number)?.value?.takeIf { abs(it) <= 60.0 }
+    ?.let { Um((it * MM_PER_INCH * 1000).roundToLong()) }
+
+private fun PointUm.mm() = PointMm(Mm(x.value / 1000.0), Mm(y.value / 1000.0))
+
+private fun List<PointUm>.area(): Long = indices.sumOf { index ->
+    val a = this[index]
+    val b = this[(index + 1) % size]
+    a.x.value * b.y.value - a.y.value * b.x.value
+}
+
+private data class DraftGeometry(val seam: List<PointUm>, val cut: List<PointUm>, val marks: List<DraftPoint>) {
+    fun piece(id: PieceId, spec: PieceSpec, turns: Set<Turn>, mirrorOf: PieceId? = null) = Piece(
+        id, spec.name, Polygon(seam.map { it.mm() }), Polygon(cut.map { it.mm() }),
+        spec.fold?.let { EdgeRef(id, it) }, mirrorOf, spec.grain, turns,
+        spec.borderCapable.map { EdgeRef(id, it) }.toSet(), spec.matchGroup, marks,
+    )
+
+    fun mirror(): DraftGeometry {
+        val axisTwice = seam.minOf { it.x.value } + seam.maxOf { it.x.value }
+        fun mirrorRing(
+            vertices: List<PointUm>,
+        ) = vertices.asReversed().map { PointUm(Um(axisTwice - it.x.value), it.y) }
+        return DraftGeometry(
+            mirrorRing(seam), mirrorRing(cut),
+            marks.map {
+                it.copy(at = PointMm(Mm((axisTwice - (it.at.x.value * 1000).roundToLong()) / 1000.0), it.at.y))
+            },
+        )
+    }
+}
+
+/** An allowance beside a fold may reach the crease, but never crosses into the other half. */
+private fun PolygonRegionUm.atFold(): PolygonRegionUm? {
+    val vertices = outer.vertices
+    val clipped = buildList {
+        for (index in vertices.indices) {
+            val a = vertices[index]
+            val b = vertices[(index + 1) % vertices.size]
+            val aInside = a.x.value >= 0
+            val bInside = b.x.value >= 0
+            if (aInside) add(a)
+            if (aInside != bInside && a.x.value != 0L && b.x.value != 0L) {
+                val t = -a.x.value.toDouble() / (b.x.value - a.x.value)
+                val y = a.y.value + (b.y.value - a.y.value) * t
+                add(PointUm(Um(0), Um(y.roundToLong())))
+            }
+        }
+    }
+    if (clipped.size < 3 || clipped.toSet().size != clipped.size) return null
+    val region = PolygonRegionUm(PolygonUm(clipped))
+    return region.takeIf { it.offsetEdges(List(clipped.size) { Um(0) }) is OffsetResult.Offset }
+}

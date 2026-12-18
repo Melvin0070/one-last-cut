@@ -1,0 +1,443 @@
+{
+  "template": "blouse.plain_darted",
+  "version": 1,
+  "units": "inch",
+  "measurements": {
+    "B": {
+      "label": "bust",
+      "range": [
+        28,
+        48
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "W": {
+      "label": "waist",
+      "range": [
+        22,
+        46
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "SH": {
+      "label": "shoulder",
+      "range": [
+        11,
+        18
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "BL": {
+      "label": "blouse_length",
+      "range": [
+        11,
+        20
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "SL": {
+      "label": "sleeve_length",
+      "range": [
+        3,
+        24
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "SG": {
+      "label": "sleeve_round",
+      "range": [
+        8,
+        20
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "FND": {
+      "label": "front_neck_depth",
+      "range": [
+        3,
+        10
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "BND": {
+      "label": "back_neck_depth",
+      "range": [
+        2,
+        10
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "AH": {
+      "label": "armhole",
+      "range": [
+        12,
+        24
+      ],
+      "step": 0.25,
+      "required": false,
+      "use": "CHECK_ONLY"
+    }
+  },
+  "rules": [
+    {
+      "error": "W <= B+6",
+      "field": "W",
+      "message": "draft.waist_bust"
+    },
+    {
+      "error": "SH < B/2",
+      "field": "SH",
+      "message": "draft.shoulder_bust"
+    },
+    {
+      "error": "SH/2-2 >= 1/2",
+      "field": "SH",
+      "message": "draft.neck_width"
+    },
+    {
+      "error": "FND < BL",
+      "field": "FND",
+      "message": "draft.neck_depth"
+    },
+    {
+      "error": "BND < BL",
+      "field": "BND",
+      "message": "draft.neck_depth"
+    },
+    {
+      "error": "SL >= B/8+1/2",
+      "field": "SL",
+      "message": "draft.sleeve_cap"
+    },
+    {
+      "warn": "SG/2 <= B/6+1",
+      "field": "SG",
+      "message": "draft.sleeve_flare"
+    },
+    {
+      "warn": "B >= 30 and B < 45",
+      "field": "B",
+      "message": "draft.no_apex"
+    }
+  ],
+  "derived": {
+    "armB": "B/6+1/2",
+    "armF": "B/6+1/4",
+    "chestX": "B/4+1/2",
+    "waistX": "W/4+1",
+    "shX": "SH/2+1/2",
+    "neckX": "shX-5/2",
+    "frontL": "BL+3/2",
+    "capH": "B/8-1/2",
+    "slvHalf": "B/6+1",
+    "hemHalf": "SG/2"
+  },
+  "pieces": {
+    "back": {
+      "name": "back",
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ],
+      "fold": "cb",
+      "points": {
+        "CBN": [
+          0,
+          "BND"
+        ],
+        "NP": [
+          "neckX",
+          0
+        ],
+        "SP": [
+          "shX",
+          0
+        ],
+        "CP": [
+          "chestX",
+          "armB"
+        ],
+        "WP": [
+          "waistX",
+          "BL"
+        ],
+        "CBW": [
+          0,
+          "BL"
+        ]
+      },
+      "edges": [
+        {
+          "id": "neck",
+          "from": "CBN",
+          "to": "NP",
+          "shape": {
+            "concave": [
+              "neckX",
+              "BND"
+            ]
+          },
+          "class": "NECK"
+        },
+        {
+          "id": "shoulder",
+          "from": "NP",
+          "to": "SP",
+          "shape": "line",
+          "class": "SHOULDER"
+        },
+        {
+          "id": "armhole",
+          "from": "SP",
+          "to": "CP",
+          "shape": {
+            "concave": [
+              "shX",
+              "armB"
+            ]
+          },
+          "class": "ARMHOLE"
+        },
+        {
+          "id": "side",
+          "from": "CP",
+          "to": "WP",
+          "shape": "line",
+          "class": "SIDE"
+        },
+        {
+          "id": "hem",
+          "from": "WP",
+          "to": "CBW",
+          "shape": "line",
+          "class": "HEM"
+        },
+        {
+          "id": "cb",
+          "from": "CBW",
+          "to": "CBN",
+          "shape": "line",
+          "class": "FOLD"
+        }
+      ],
+      "border_capable": [
+        "hem"
+      ],
+      "marks": [
+        {
+          "dart": {
+            "centre": [
+              "waistX/2",
+              "BL"
+            ],
+            "intake": "3/4",
+            "length": "9/2"
+          }
+        }
+      ]
+    },
+    "front": {
+      "name": "front",
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ],
+      "fold": "cf",
+      "points": {
+        "CFN": [
+          0,
+          "FND"
+        ],
+        "NP": [
+          "neckX",
+          0
+        ],
+        "SP": [
+          "shX",
+          0
+        ],
+        "CP": [
+          "chestX",
+          "armF"
+        ],
+        "WP": [
+          "waistX",
+          "frontL"
+        ],
+        "CFW": [
+          0,
+          "frontL"
+        ]
+      },
+      "edges": [
+        {
+          "id": "neck",
+          "from": "CFN",
+          "to": "NP",
+          "shape": {
+            "concave": [
+              "neckX",
+              "FND"
+            ]
+          },
+          "class": "NECK"
+        },
+        {
+          "id": "shoulder",
+          "from": "NP",
+          "to": "SP",
+          "shape": "line",
+          "class": "SHOULDER"
+        },
+        {
+          "id": "armhole",
+          "from": "SP",
+          "to": "CP",
+          "shape": {
+            "concave": [
+              "shX",
+              "armF"
+            ]
+          },
+          "class": "ARMHOLE"
+        },
+        {
+          "id": "side",
+          "from": "CP",
+          "to": "WP",
+          "shape": "line",
+          "class": "SIDE"
+        },
+        {
+          "id": "hem",
+          "from": "WP",
+          "to": "CFW",
+          "shape": "line",
+          "class": "HEM"
+        },
+        {
+          "id": "cf",
+          "from": "CFW",
+          "to": "CFN",
+          "shape": "line",
+          "class": "FOLD"
+        }
+      ],
+      "border_capable": [
+        "hem"
+      ]
+    },
+    "sleeve": {
+      "name": "sleeve",
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ],
+      "pair_of": "sleeve_r",
+      "match_group": "sleeve",
+      "points": {
+        "UL": [
+          0,
+          "capH"
+        ],
+        "CT": [
+          "slvHalf",
+          0
+        ],
+        "UR": [
+          "2*slvHalf",
+          "capH"
+        ],
+        "HR": [
+          "slvHalf+hemHalf",
+          "SL"
+        ],
+        "HL": [
+          "slvHalf-hemHalf",
+          "SL"
+        ]
+      },
+      "edges": [
+        {
+          "id": "cap",
+          "from": "UL",
+          "to": "UR",
+          "shape": {
+            "convex": [
+              [
+                "slvHalf",
+                0
+              ]
+            ]
+          },
+          "class": "ARMHOLE"
+        },
+        {
+          "id": "under_r",
+          "from": "UR",
+          "to": "HR",
+          "shape": "line",
+          "class": "SIDE"
+        },
+        {
+          "id": "hem",
+          "from": "HR",
+          "to": "HL",
+          "shape": "line",
+          "class": "HEM"
+        },
+        {
+          "id": "under_l",
+          "from": "HL",
+          "to": "UL",
+          "shape": "line",
+          "class": "SIDE"
+        }
+      ],
+      "border_capable": [
+        "hem"
+      ]
+    },
+    "patti": {
+      "name": "patti",
+      "optional": true,
+      "copies": 4,
+      "rect": {
+        "w": "5/2",
+        "h": "waistX",
+        "class": "NONE"
+      },
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ]
+    }
+  },
+  "variants": {
+    "sleeve_length": "from_order",
+    "border": [
+      "none",
+      "sleeve_hem",
+      "back_hem"
+    ],
+    "fold_schemes": [
+      "lengthwise",
+      "gate",
+      "strip_then_fold",
+      "flat"
+    ],
+    "curve_mode": "envelope"
+  }
+}
