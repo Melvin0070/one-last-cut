@@ -145,8 +145,11 @@ A ticket is done when its check passes and the definition of done in [the engine
 | T-907 | One tailor tries the prototype | integration | Observation sheet | M |
 | T-908 | Device session on two phones | T-711 | Device table | M |
 | T-909 | Deck with measured numbers | T-903, 906 | PDF | M |
-| T-910 | Video, one continuous take | G4 | File within limits | M |
-| T-911 | README, repository tidy, submission and confirmation | T-909, 910 | Confirmation saved | M |
+| T-910 | Demo video, one continuous take | G4 | Link plays without signing in | M |
+| T-914 | Team video, all three on camera | T-910 for the clip | 60 to 120 seconds; link plays without signing in | M |
+| T-915 | Bundled sample cloth that runs the whole flow without the kit, labelled as a sample | integration | A judge completes the flow from the APK alone | M |
+| T-916 | Repository made public, or organisers added | — | Access confirmed by Sat 19 Dec | M |
+| T-911 | README, repository tidy, five links and the optional note submitted | T-909, 910, 914, 915, 916 | Confirmation saved | M |
 | T-912 | AI Hub account and SM8975 profile job | T-503 | Delegate version pinned | F |
 | T-913 | Install rehearsal on a vivo or iQOO phone with no account | release APK | Three paths timed | F |
 

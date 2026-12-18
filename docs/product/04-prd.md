@@ -99,7 +99,7 @@ NPU path proven on the iQOO 16 with its log; tiled edge refinement; tap-to-outli
 
 | Slice | Date | Contents | Exit criteria |
 |---|---|---|---|
-| **R2** Round 2 prototype | 20 Dec 2026 | All Must; Should items that passed | Zero wrong fits on 20 real-cloth cases; error table; AI on/off table; release build on a phone, offline; video, deck, repository submitted |
+| **R2** Round 2 prototype | 20 Dec 2026 | All Must; Should items that passed | Zero wrong fits on 20 real-cloth cases; error table; AI on/off table; release build on a phone, offline; APK, demo video, team video, repository and deck submitted |
 | **F** Final | 26–27 Dec 2026 | NPU path on the iQOO 16; Final-only items in runbook order | Same test set on the loaner; device session inside budget; judge-run demo twice without help |
 | **P** Pilot | From Jan 2027 | Languages by pilot city; more templates; long cloth; training mode; backup | Pilot pass criteria in [business and pilot](06-business-and-pilot.md) |
 
@@ -111,7 +111,7 @@ NPU path proven on the iQOO 16 with its log; tiled edge refinement; tap-to-outli
 | Printed marker kit, steel rule, matte dark mat, test cloths | No measured error, no test set | P |
 | Three tailor or boutique interviews | Impact and business slides rest on assumptions | P |
 | A Qualcomm AI Hub account owned by the team | No NPU profile for the Final chip before travel | V |
-| Round 2 submission limits from the portal | Video or deck in the wrong format | P |
+| Organisers able to open the repository by 20 Dec | The code cannot be scored | A |
 | Organisers' answers on installing to the loaner | Lost hours at the Final | P |
 
 ## Open questions
@@ -121,7 +121,7 @@ NPU path proven on the iQOO 16 with its log; tiled edge refinement; tap-to-outli
 | 1 | Which joins do tailors accept, and what do they call them? | Before the join list is final | Interviews |
 | 2 | How is the blouse piece folded: selvedge to selvedge or along its length? | Before fold-mode instructions are final | Interviews |
 | 3 | Will a shop use a dark mat and taped markers on its cutting table? | Pilot design | Interviews |
-| 4 | Round 2 deadline time, video length, deck format | 19 Dec | Portal, mentor |
+| 4 | Round 2 deadline time (format answered 18 Dec: see the demo plan) | 19 Dec | Portal, mentor |
 | 5 | What HackTracker counts as an AI agent step | Before the Final | Organisers |
 | 6 | Does the deck show a price? | Deck draft | Team; recommended yes, labelled untested |
 | 7 | Do our drafting formulas match a real tailor's blouse? | Before the video | One tailor with one finished blouse |

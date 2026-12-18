@@ -401,5 +401,5 @@ The plan was re-baselined on 17 Dec: the measurement gate G1 is Fri 18 Dec, 14:0
 | | Finish cases J1 to N6; run all 20 with AI on and off; capture-mode sheet; record wrong fits and missed fits | Section 3.3 filled; zero wrong fits or the fix or scope decision |
 | | Usability trial with one tailor (section 7); measure a finished blouse if permitted | Trial notes typed |
 | | Deck numbers filled from the sheets; have the complete package ready by the evening in case the portal closes early; the planned upload is Sunday (roadmap) | Upload confirmed |
-| Sun 20 Dec | Video in one continuous take, invented orders only, one limit said aloud | Video saved |
+| Sun 20 Dec | Demo video in one continuous take, invented orders only, one limit said aloud; team video cut to 60–120 seconds | Both videos uploaded |
 | | Final deck; upload; save the confirmation; keep the kit for the Final bag | Submission confirmation saved |

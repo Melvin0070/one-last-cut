@@ -14,7 +14,18 @@ Through the mentor or the participants' channel. The first is the one that can c
 4. Is Office Kit or phone-to-laptop bridging scored, as it was at the city battles?
 5. Is the loaner an India retail unit (camera and RAM)?
 6. May we bring printed markers, cloth, a small light and a tripod? How much table space is there?
-7. Round 2: the exact deadline time on 20 Dec, video length, deck format, repository visibility.
+7. Round 2: the exact deadline time on 20 Dec.
+8. Are there "red light" periods when laptops are restricted? When, how long, and may a laptop still build and install?
+
+## Red light and green light (unconfirmed)
+
+An [iQOO community post](https://community.iqoo.com/in/thread/187010) of 14 Dec, describing a campaign graphic, says the 30 hours have two modes. Red light: iQOO phone only, laptops restricted. Green light: both devices, covering the opening sprint, mentor rounds, the overnight window and demo polishing. It gives no hours. The official site says to bring a laptop and, like the terms, does not mention the modes where we looked. Until question 8 is answered, plan for both:
+
+- Do laptop work first in every green period: builds, installs, model changes. Never enter a red period without a working build on the phone.
+- Keep a red-light list that needs only the phone: the steel-rule test, the 20 real-cloth cases, the device session, demo rehearsal, pitch practice.
+- Guard band, thresholds and feature switches must be changeable inside the app, so tuning needs no rebuild.
+- Before travel, rehearse one small fix made from a phone: edit in the GitHub web editor, let CI build, install the APK. This needs network and a signed CI build, and only if the rules allow it.
+- The post also lists Office Kit (screen mirror, shared clipboard, file transfer, remote control). Whether remote control is allowed in red light is part of question 8.
 
 ## Before travel (by 24 Dec)
 
@@ -25,6 +36,7 @@ Through the mentor or the participants' channel. The first is the one that can c
 | Everything offline | Models, voices and test images are inside the APK; a second copy is on the laptop and on a USB-C stick |
 | Install rehearsal on a vivo or iQOO phone with no account | All three paths timed: `adb install`, wireless debugging, file transfer plus the on-device installer |
 | NPU profile on AI Hub for SM8975 | Our exact `.tflite` runs with at least 90% of nodes on the NPU; delegate version pinned |
+| Red-light readiness | Guard band, thresholds and feature switches editable in the app; one phone-only fix rehearsed |
 | Probe screen | Shows SoC, page size, RAM, camera table, backend self-test, text-to-speech engines and voices |
 | Field kit packed | Three printed marker sets (120 mm tags, loose sheets to tape flat on the table, never mounted on board), steel rule, tape, chalk, shears, flaw stickers, transparent templates, pattern weights, test cloths (plain, regular print, one bordered piece), spare of each |
 | Lighting | Small diffuse LED panel; matte table cover in a colour that contrasts with every test cloth |
