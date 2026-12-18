@@ -6,14 +6,16 @@ import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VecUm
+import io.kotest.common.ExperimentalKotest
 import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.arbitrary
 import io.kotest.property.checkAll
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlinx.coroutines.runBlocking
 
+@OptIn(ExperimentalKotest::class)
 class TransformUmTest {
     @Test
     fun `composition matches successive transforms on generated regions`() {
