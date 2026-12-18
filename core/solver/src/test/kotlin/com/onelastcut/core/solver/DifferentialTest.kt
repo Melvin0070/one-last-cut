@@ -28,7 +28,8 @@ class DifferentialTest {
             val input = File.createTempFile("solver-cases", ".jsonl")
             try {
                 input.writeText(cases.joinToString("\n", transform = ::oracleJson) + "\n")
-                val process = ProcessBuilder(python, File("src/test/resources/grid_oracle.py").canonicalPath, input.path)
+                val script = File("src/test/resources/grid_oracle.py").canonicalPath
+                val process = ProcessBuilder(python, script, input.path)
                     .directory(root).redirectError(ProcessBuilder.Redirect.INHERIT).start()
                 val results = process.inputStream.bufferedReader().use { it.readLines() }
                 assertEquals(0, process.waitFor())
@@ -76,7 +77,8 @@ private fun generated(): List<Problem> {
             val ph = rng.nextLong(3, 24)
             if (i % 3 == 0) notch(px, py, pw, ph) else rect(px, py, px + pw, py + ph)
         }.let { if (i % 5 == 0) List(it.size) { _ -> it.first() } else it }
-        val base = problem(cloth, pieces, rng.nextLong(6, 12), rng.nextLong(0, 4), if (i % 13 == 0) 0 else rng.nextLong(0, 3))
+        val guard = if (i % 13 == 0) 0L else rng.nextLong(0, 3)
+        val base = problem(cloth, pieces, rng.nextLong(6, 12), rng.nextLong(0, 4), guard)
         val blocker = rect(x + 2, y + 2, x + 6, y + 6)
         val holes = if (i % 11 == 0) listOf(blocker) else emptyList()
         base.copy(
@@ -84,19 +86,23 @@ private fun generated(): List<Problem> {
             edgeGuard = base.edgeGuard + List(holes.size * 4) { base.edgeGuard.first() },
             flaws = if (i % 13 == 0) listOf(blocker) else emptyList(),
             pieces = base.pieces.mapIndexed { j, p ->
-                p.copy(turns = when {
-                    i % 5 == 0 -> setOf(Turn.DEG_0, Turn.DEG_90)
-                    (i + j) % 4 == 0 -> Turn.entries.toSet()
-                    else -> setOf(Turn.entries[(i + j) % 4])
-                })
+                p.copy(
+                    turns = when {
+                        i % 5 == 0 -> setOf(Turn.DEG_0, Turn.DEG_90)
+                        (i + j) % 4 == 0 -> Turn.entries.toSet()
+                        else -> setOf(Turn.entries[(i + j) % 4])
+                    },
+                )
             },
         )
     }
 }
 
 private fun notch(x: Long, y: Long, w: Long, h: Long) = PolygonUm(
-    listOf(point(x, y), point(x + w, y), point(x + w, y + h / 2), point(x + w / 2, y + h / 2),
-        point(x + w / 2, y + h), point(x, y + h)),
+    listOf(
+        point(x, y), point(x + w, y), point(x + w, y + h / 2), point(x + w / 2, y + h / 2),
+        point(x + w / 2, y + h), point(x, y + h),
+    ),
 )
 
 // Fixed coordinates contain all generated placements, independent of the kernel's bounding logic.
@@ -105,22 +111,29 @@ private fun plainGrid(p: Problem): Boolean {
     val flaws = p.flaws.map { PolygonRegionUm(it) }
     val anchors = p.pieces.map { piece ->
         buildList {
-            for (turn in piece.turns) for (y in -10L..10L) for (x in -10L..10L) {
-                val offset = VecUm(Um(x * p.grid.value), Um(y * p.grid.value))
-                val cut = (TransformUm(turn, offset).apply(piece.cutLine) as TransformResult.Success).value
-                if (cut.vertices.any { it.x.value !in -8L..50L || it.y.value !in -8L..50L }) continue
-                val shape = PolygonRegionUm(cut)
-                if (cloth.coversWithClearance(shape, p.edgeGuard.first()) && flaws.all { it.isSeparatedFrom(shape) }) add(shape)
+            for (turn in piece.turns) {
+                for (y in -10L..10L) {
+                    for (x in -10L..10L) {
+                        val offset = VecUm(Um(x * p.grid.value), Um(y * p.grid.value))
+                        val cut = (TransformUm(turn, offset).apply(piece.cutLine) as TransformResult.Success).value
+                        if (cut.vertices.any { it.x.value !in -8L..50L || it.y.value !in -8L..50L }) continue
+                        val shape = PolygonRegionUm(cut)
+                        val inside = cloth.coversWithClearance(shape, p.edgeGuard.first())
+                        if (inside && flaws.all { it.isSeparatedFrom(shape) }) add(shape)
+                    }
+                }
             }
         }
     }
     val placed = mutableListOf<PolygonRegionUm>()
     fun visit(i: Int): Boolean {
         if (i == anchors.size) return true
-        for (shape in anchors[i]) if (placed.all { it.isSeparatedFrom(shape, p.pieceGap) }) {
-            placed.add(shape)
-            if (visit(i + 1)) return true
-            placed.removeAt(placed.lastIndex)
+        for (shape in anchors[i]) {
+            if (placed.all { it.isSeparatedFrom(shape, p.pieceGap) }) {
+                placed.add(shape)
+                if (visit(i + 1)) return true
+                placed.removeAt(placed.lastIndex)
+            }
         }
         return false
     }
@@ -136,5 +149,6 @@ private fun oracleJson(p: Problem): String {
         val turns = piece.turns.joinToString(",", "[", "]") { "${it.ordinal * 90}" }
         """{"id":"p$i","outline":${ring(piece.cutLine)},"turns":$turns}"""
     }.joinToString(",", "[", "]")
-    return """{"version":1,"grid_um":${p.grid.value},"cloth":${ring(p.cloth)},"blocked":$blocked,"boundary_guard_um":${p.edgeGuard.first().value},"piece_gap_um":${p.pieceGap.value},"pieces":$pieces}"""
+    return """{"version":1,"grid_um":${p.grid.value},"cloth":${ring(p.cloth)},"blocked":$blocked,""" +
+        """"boundary_guard_um":${p.edgeGuard.first().value},"piece_gap_um":${p.pieceGap.value},"pieces":$pieces}"""
 }

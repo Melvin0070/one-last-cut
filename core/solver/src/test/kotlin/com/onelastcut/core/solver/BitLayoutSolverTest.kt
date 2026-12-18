@@ -30,6 +30,15 @@ class BitLayoutSolverTest {
     }
 
     @Test
+    fun `two guarded panels can meet the pair gap off grid without margin at outer edges`() = runBlocking<Unit> {
+        val p = problem(rect(0, 0, 102, 42), List(2) { rect(0, 0, 40, 40) }, gap = 20, guard = 1)
+        // The real cut lines at (1,1) and (61,1) meet the guard and exactly 20 µm pair clearance.
+        assertEquals(GridOutcome.Exhausted, exactGrid(p, budget))
+        assertIs<Verdict.Tight>(BitLayoutSolver().decide(p, budget))
+        assertIs<Verdict.Tight>(BitLayoutSolver(push = false).decide(p, budget))
+    }
+
+    @Test
     fun `empty inner masks keep a finite off grid translation domain`() = runBlocking<Unit> {
         val p = problem(rect(103, -57, 105, -55), listOf(rect(-24, 32, -22, 34)), grid = 9)
         // Translation (127,-89) fits exactly, yet neither coordinate is on the lattice.
