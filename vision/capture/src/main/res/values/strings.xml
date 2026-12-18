@@ -1,0 +1,15 @@
+<resources>
+    <string name="survey_title">Survey the table</string>
+    <string name="survey_instructions">Measure between crosshair centres with a steel tape. T0–T2 go on the near side.</string>
+    <string name="survey_bar">T%1$d check bar (mm)</string>
+    <string name="survey_pair">T%1$d to T%2$d (mm)</string>
+    <string name="survey_diagram">Far side: T3, T4, T5. Near side: T0, T1, T2. Highlighted: %1$s.</string>
+    <string name="survey_check">Check readings</string>
+    <string name="survey_anchor">Continue to anchor photos</string>
+    <string name="survey_unsaved">Readings accepted. This survey is not saved yet.</string>
+    <string name="survey_extra">Add four cross-check readings</string>
+    <string name="survey_enter">Enter a valid measurement for %1$s.</string>
+    <string name="survey_reprint">Sheet T%1$d is printed at %2$.1f%%. Reprint it at 100%% and measure its check bar.</string>
+    <string name="survey_remeasure">The readings disagree. Re-measure: %1$s.</string>
+    <string name="survey_layout">The readings do not establish a reliable layout. Check marker placement and re-measure.</string>
+</resources>
