@@ -32,7 +32,8 @@ class MeasurementValidatorTest {
             val failing = validate(isolated, baseline + rule.failing)
             assertEquals(if (rule.warning) emptyList() else listOf(rule.field), failing.errors.map { it.field })
             assertEquals(if (rule.warning) listOf(rule.field) else emptyList(), failing.warnings.map { it.field })
-            assertEquals(rule.message, (failing.errors.singleOrNull()?.message ?: failing.warnings.single().message).textKey)
+            val message = failing.errors.singleOrNull()?.message ?: failing.warnings.single().message
+            assertEquals(rule.message, message.textKey)
         }
         val upper = template.copy(rules = template.rules.filter { it.message == "apex" })
         assertTrue(validate(upper, baseline + ("B" to 44.75)).warnings.isEmpty())
@@ -40,11 +41,27 @@ class MeasurementValidatorTest {
     }
 
     @Test
+    fun acceptsReferenceSizeInputs() {
+        val template = fixture()
+        val sizes = listOf(
+            mapOf("B" to 32.0, "W" to 26.0, "SH" to 13.0, "BL" to 13.5, "SL" to 7.0, "SG" to 10.0),
+            emptyMap(),
+            mapOf("B" to 40.0, "W" to 34.0, "SH" to 15.0, "BL" to 14.5, "SL" to 8.5, "SG" to 12.5),
+        )
+        for (size in sizes) {
+            val report = validate(template, baseline + size)
+            assertTrue(report.errors.isEmpty() && report.warnings.isEmpty(), size.toString())
+        }
+    }
+
+    @Test
     fun validatesInclusiveRangesAndOptionalMeasurementsWithoutRounding() {
         val template = fixture().copy(rules = emptyList())
-        val narrowed = template.copy(measurements = template.measurements + (
-            "B" to template.measurements.getValue("B").copy(range = 28.0..48.0)
-            ))
+        val narrowed = template.copy(
+            measurements = template.measurements + (
+                "B" to template.measurements.getValue("B").copy(range = 28.0..48.0)
+                ),
+        )
         val input = baseline.mapValues { Mm(it.value * 25.4) }
         val report = MeasurementValidator.validate(narrowed, input - "W" + ("B" to Mm(Double.NaN)) + ("AH" to Mm(-1.0)))
         assertEquals(listOf("B", "W", "AH"), report.errors.map { it.field })
@@ -65,9 +82,13 @@ class MeasurementValidatorTest {
         assertTrue(validate(isolated, baseline).warnings.isEmpty())
         assertEquals("threshold", validate(isolated, baseline + ("AH" to 4.0)).warnings.single().message.textKey)
         assertTrue(validate(isolated, baseline + ("AH" to 4.25)).warnings.isEmpty())
-        val broken = isolated.copy(derived = isolated.derived + ("threshold" to Expr.Binary(
-            Arithmetic.DIVIDE, Expr.Number(1.0), Expr.Number(0.0),
-        )))
+        val broken = isolated.copy(
+            derived = isolated.derived + (
+                "threshold" to Expr.Binary(
+                    Arithmetic.DIVIDE, Expr.Number(1.0), Expr.Number(0.0),
+                )
+                ),
+        )
         assertEquals("AH", validate(broken, baseline + ("AH" to 4.25)).errors.single().field)
     }
 
