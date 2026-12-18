@@ -264,6 +264,8 @@ The card is a rendering of `CARD_DOC`, a canonical document derived only from th
 
 **QR content**, plain text, no URL: `OLC1:<eventHash>:<cardHash>` with `eventHash` that of the event at `forSeq` and `cardHash` the SHA-256 of `CARD_DOC`. Example: `OLC1:cd448e66c4570a4d06cd362c87bbdde32340287e8648cf5179c7aee0b2ed5e4d:33e0fea8a99342c0200c51bcd3ee2eec763258e94c32321251e47111dbf2d03b`. About 134 characters, fits a version 7 code at medium correction.
 
+**QR drawing.** OpenCV's `QRCodeEncoder`, byte mode, medium error correction; modules drawn as squares in the card and the PDF (0024).
+
 **PDF.** One A5 page: the approval JPEG embedded as is, text as vector, the same QR. Generated with `android.graphics.pdf.PdfDocument`; no library. Written to `cacheDir/exports`, shared through `FileProvider`. PNG and PDF bytes may differ between phones, so they are never recorded and never the verification anchor; `CARD_DOC` is.
 
 **Re-verifying a card** (scan the QR, or type the short hash):
