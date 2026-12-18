@@ -10,7 +10,7 @@ Coding capacity is not the constraint: each workstream is built by a coding agen
 2. The steel-rule error test, which fixes the guard band everything else depends on.
 3. Twenty real-cloth cases, hand-checked.
 4. Three tailor conversations.
-5. One continuous-take video.
+5. Two videos: the continuous-take demo, and a 60 to 120 second team video with all three on camera.
 
 So the plan starts the physical work first and lets the software converge on it.
 
@@ -18,7 +18,7 @@ So the plan starts the physical work first and lets the software converge on it.
 
 | Slice | Dates | Outcome |
 |---|---|---|
-| R2 prototype | 17–20 Dec 2026 | Release build on a phone, offline; measured error, 20-case result, AI on/off table; repository, video and deck submitted |
+| R2 prototype | 17–20 Dec 2026 | Release build on a phone, offline; measured error, 20-case result, AI on/off table; five links submitted: APK, demo video, team video, repository, deck |
 | Evaluation | 21–22 Dec | Top 15 announced 22 Dec; RSVP 22–23 Dec |
 | Final preparation | 22–25 Dec | NPU profile on AI Hub; install rehearsal on a vivo or iQOO phone; kit packed; Final-only features built behind switches |
 | Final | 26–27 Dec, Bengaluru | 30-hour build on the iQOO 16; see [the runbook](08-final-30h-runbook.md) |
@@ -39,7 +39,7 @@ One agent session and one branch per workstream. Two sessions never write the sa
 | WS6 | Order store, event chain, approval card, export | `orders` | A | WS0 |
 | WS7 | Screens, navigation, speech, probe and log screens | `app`, `speech` | A | WS0; fakes until others land |
 | WS8 | Synthetic scene generator, golden cases, replay harness | `testdata`, `tools` | V | WS0 |
-| WS9 | Field: kit, measurement, test set, interviews, video, deck | — | P | A phone; WS4 for measurement |
+| WS9 | Field: kit, measurement, test set, interviews, demo video, team video, deck | — | P | A phone; WS4 for measurement |
 
 ## Day plan
 
@@ -73,7 +73,7 @@ Times are IST. A gate is a decision, not a hope: each has a pass condition and a
 |---|---|---|
 | A | Integration: real modules replace fakes; re-plan flow; stale-plan check; speech | Release build; install on a second phone; 15-minute device session; QNN delegate if the phone is Snapdragon |
 | V | Option board, joins, preview rendering; fix what integration exposes | Should items that pass their tests: cut verification, yardage advisor, matched sleeves, motif placement |
-| P | Third interview. Finish the 20 cases | **Full test run:** 20 cases, three capture modes on 10 cloths, timed. One tailor tries the prototype. Deck draft with real numbers |
+| P | Third interview. Finish the 20 cases | **Full test run:** 20 cases, three capture modes on 10 cloths, timed. One tailor tries the prototype. Deck draft with real numbers. Film the team video's talking parts while all three are together. Decide repository access: public, or organisers added |
 
 **Gate G3 (Sat 13:00), end to end:** on the phone, in aeroplane mode: photo → reading → order → board → approval → spoken instructions → cut → new photo → new answer. *If not:* stop all Should work until it does.
 
@@ -84,9 +84,10 @@ Times are IST. A gate is a decision, not a hope: each has a pass condition and a
 | Time | Work |
 |---|---|
 | 09:00 | Code freeze. Tag `r2-submission`. `THIRD_PARTY.md` complete. README final |
-| 09:00–12:00 | Video in one continuous take; two retakes allowed. Deck numbers checked against the result sheets |
-| 12:00–14:00 | Upload repository link, video and deck. Confirm the upload; save the confirmation |
-| Buffer | The published deadline is "by Dec 20" with no time. If the portal shows an earlier time, everything moves up to match; if it shows none, submit by 14:00 |
+| 09:00–11:00 | Demo video in one continuous take; two retakes allowed. Deck numbers checked against the result sheets |
+| 11:00–12:00 | Cut the team video to 60–120 seconds with a clip from the demo. Write the optional 1000-character note |
+| 12:00–14:00 | Submit the five links: APK, demo video, team video, repository, deck. Open each in a private window first. Save the confirmation |
+| Buffer | The deadline is Dec 20; two other teams' public repositories say 23:59 IST, which the portal text we have does not confirm. If the portal shows an earlier time, everything moves up to match; if it shows none, submit by 14:00 |
 
 **Gate G5:** submitted and confirmed.
 
