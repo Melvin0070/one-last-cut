@@ -1,0 +1,61 @@
+package com.onelastcut.core.drafting
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+class TemplateLoaderTest {
+    private val template = """
+        {
+          "template": "test.panel", "version": 1, "units": "inch",
+          "measurements": {"W": {"label": "width", "range": [10, 40], "step": 0.25, "required": true}},
+          "derived": {"half": "W / 2", "offset": "max(half, 1/2)"},
+          "pieces": {
+            "panel": {
+              "name": "panel", "grain": "warp", "turns": [0, 180], "fold": "fold",
+              "points": {"A": [0, 0], "B": ["offset", 0], "C": [0, "half"]},
+              "edges": [
+                {"id": "top", "from": "A", "to": "B", "shape": "line", "class": "HEM"},
+                {"id": "side", "from": "B", "to": "C", "shape": "line", "class": "SIDE"},
+                {"id": "fold", "from": "C", "to": "A", "shape": "line", "class": "FOLD"}
+              ],
+              "border_capable": ["top"]
+            }
+          }
+        }
+    """.trimIndent()
+
+    @Test
+    fun loadsGarmentDataWithoutBuiltInGarmentIds() {
+        val result = assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(template))
+        assertEquals("test.panel", result.template.id)
+        assertEquals(listOf("half", "offset"), result.template.derived.keys.toList())
+        assertEquals("fold", result.template.pieces.getValue("panel").fold)
+    }
+
+    @Test
+    fun reportsTheInvalidField() {
+        val cases = listOf(
+            ("\"version\": 1" to "\"version\": 2") to "version",
+            ("[10, 40]" to "[40, 10]") to "measurements.W.range",
+            ("W / 2" to "UNDECLARED / 2") to "derived.half",
+            ("W / 2" to "offset / 2") to "derived.offset",
+            ("max(half, 1/2)" to "external(half)") to "derived.offset",
+            ("[\"offset\", 0]" to "[\"offset +\", 0]") to "pieces.panel.points.B[0]",
+            ("\"to\": \"B\"" to "\"to\": \"Z\"") to "pieces.panel.edges[0].to",
+            ("\"from\": \"B\"" to "\"from\": \"A\"") to "pieces.panel.edges[1].from",
+            ("\"fold\": \"fold\"" to "\"fold\": \"side\"") to "pieces.panel.fold",
+            ("[\"top\"]" to "[\"missing\"]") to "pieces.panel.border_capable[0]",
+        )
+        for ((replacement, field) in cases) {
+            val (old, new) = replacement
+            val invalid = assertIs<TemplateLoadResult.Invalid>(TemplateLoader.load(template.replace(old, new)))
+            assertEquals(field, invalid.field)
+        }
+    }
+
+    @Test
+    fun rejectsMalformedDocument() {
+        assertEquals("$", assertIs<TemplateLoadResult.Invalid>(TemplateLoader.load("{")).field)
+    }
+}
