@@ -13,11 +13,14 @@ fun PolygonRegionUm.coversWithClearance(other: PolygonRegionUm, clearance: Um = 
     require(clearance.value >= 0)
     val container = boundary()
     val piece = other.boundary()
-    if (piece.hasProperCrossing(container)) return false
-    if (piece.anyArcAgainst(container) { it == Location.OUTSIDE || it == Location.OPPOSITE_SIDE }) return false
+    return container.covers(piece) && container.hasBoundaryClearance(piece, clearance)
+}
+
+private fun List<Edge>.covers(piece: List<Edge>): Boolean {
+    if (piece.hasProperCrossing(this)) return false
+    if (piece.anyArcAgainst(this) { it == Location.OUTSIDE || it == Location.OPPOSITE_SIDE }) return false
     // A contained boundary alone is insufficient: a piece can enclose a hole of the container.
-    if (container.anyArcAgainst(piece) { it == Location.INSIDE }) return false
-    return container.hasBoundaryClearance(piece, clearance)
+    return !anyArcAgainst(piece) { it == Location.INSIDE }
 }
 
 /** Positive-area intersection, including coincidence but not boundary-only contact, for valid regions. */
@@ -60,16 +63,8 @@ private class Edge(val a: Vec, val b: Vec) {
         side(other.a) * side(other.b) < 0 && other.side(a) * other.side(b) < 0
 
     fun isPointAtLeast(p: Vec, gapSquared: BigInteger): Boolean {
-        val v = p - a
-        val projection = direction.dot(v)
-        if (projection.signum() <= 0) return v.dot(v) >= gapSquared
-        if (projection >= lengthSquared) {
-            val fromEnd = p - b
-            return fromEnd.dot(fromEnd) >= gapSquared
-        }
-        // Compare cross² / length² without dividing or rounding the projected point.
-        val cross = direction.cross(v)
-        return cross * cross >= gapSquared * lengthSquared
+        val distance = squaredDistanceTo(p)
+        return distance.numerator >= gapSquared * distance.denominator
     }
 }
 
@@ -134,5 +129,100 @@ private fun List<Edge>.hasBoundaryClearance(other: List<Edge>, clearance: Um): B
             a.isPointAtLeast(b.a, squared) && a.isPointAtLeast(b.b, squared) &&
                 b.isPointAtLeast(a.a, squared) && b.isPointAtLeast(a.b, squared)
         }
+    }
+}
+
+sealed interface ClearanceResult {
+    data class Measured(val distance: Um) : ClearanceResult
+    data object NoConstraints : ClearanceResult
+    data object OutOfRange : ClearanceResult
+}
+
+/**
+ * Measures the minimum of piece-to-cloth boundary (including holes), piece-to-obstacle,
+ * and unordered piece-to-piece distances. Regions must satisfy [PolygonRegionUm]'s topology
+ * contract and share a frame. Cloth is usable material; obstacles and pieces are solid
+ * material except at their holes. Outside the usable cloth, intersection and contact
+ * contribute zero. This unsigned metric is not a layout validity check.
+ *
+ * Raw cut lines and boundaries give raw spacing. For residual slack supply the already-grown
+ * pieces/obstacles and usable cloth with guards already applied as appropriate. This function
+ * neither applies nor subtracts any gap, offset or guard. It reports absence when there are no
+ * comparisons, and rounds a representable exact minimum down to whole micrometres.
+ */
+fun minimumLayoutClearance(
+    pieces: List<PolygonRegionUm>,
+    cloth: PolygonRegionUm? = null,
+    obstacles: List<PolygonRegionUm> = emptyList(),
+): ClearanceResult {
+    if (pieces.isEmpty() || (pieces.size == 1 && cloth == null && obstacles.isEmpty())) {
+        return ClearanceResult.NoConstraints
+    }
+    val pieceEdges = pieces.map { it.boundary() }
+    val clothEdges = cloth?.boundary()
+    val obstacleEdges = obstacles.map { it.boundary() }
+    var minimum: SquaredDistance? = null
+    fun measure(a: List<Edge>, b: List<Edge>) {
+        for (edge in a) {
+            for (other in b) {
+                // Topology checks exclude proper crossings, so an endpoint attains the minimum.
+                val candidate = minOf(
+                    edge.squaredDistanceTo(other.a), edge.squaredDistanceTo(other.b),
+                    other.squaredDistanceTo(edge.a), other.squaredDistanceTo(edge.b),
+                )
+                if (minimum == null || candidate < checkNotNull(minimum)) minimum = candidate
+            }
+        }
+    }
+    val zero = ClearanceResult.Measured(Um(0))
+    for ((i, piece) in pieceEdges.withIndex()) {
+        if (clothEdges != null) {
+            if (!clothEdges.covers(piece)) return zero
+            measure(piece, clothEdges)
+        }
+        for (obstacle in obstacleEdges) {
+            if (piece.overlaps(obstacle)) return zero
+            measure(piece, obstacle)
+        }
+        for (j in 0 until i) {
+            if (piece.overlaps(pieceEdges[j])) return zero
+            measure(piece, pieceEdges[j])
+        }
+        if (minimum?.numerator == BigInteger.ZERO) return zero
+    }
+    val distance = checkNotNull(minimum)
+    val limit = BigInteger.valueOf(Long.MAX_VALUE)
+    if (distance.numerator > limit * limit * distance.denominator) return ClearanceResult.OutOfRange
+    return ClearanceResult.Measured(Um(integerSquareRoot(distance.numerator / distance.denominator)))
+}
+
+private data class SquaredDistance(
+    val numerator: BigInteger,
+    val denominator: BigInteger,
+) : Comparable<SquaredDistance> {
+    override fun compareTo(other: SquaredDistance): Int =
+        (numerator * other.denominator).compareTo(other.numerator * denominator)
+}
+
+private fun Edge.squaredDistanceTo(p: Vec): SquaredDistance {
+    val v = p - a
+    val projection = direction.dot(v)
+    if (projection.signum() <= 0) return SquaredDistance(v.dot(v), BigInteger.ONE)
+    if (projection >= lengthSquared) {
+        val fromEnd = p - b
+        return SquaredDistance(fromEnd.dot(fromEnd), BigInteger.ONE)
+    }
+    val cross = direction.cross(v)
+    return SquaredDistance(cross * cross, lengthSquared)
+}
+
+private fun integerSquareRoot(n: BigInteger): Long {
+    if (n.signum() == 0) return 0L
+    // Newton iterates from above the root, stopping at the integer floor.
+    var root = BigInteger.ONE.shiftLeft((n.bitLength() + 1) / 2)
+    while (true) {
+        val next = (root + n / root).shiftRight(1)
+        if (next >= root) return root.toLong()
+        root = next
     }
 }

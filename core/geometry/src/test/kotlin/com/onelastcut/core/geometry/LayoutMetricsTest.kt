@@ -11,10 +11,12 @@ import kotlin.test.assertEquals
 class LayoutMetricsTest {
     @Test
     fun `all small free masks match exhaustive rectangle enumeration`() {
-        for (h in 1..3) for (w in 1..4) {
-            for (mask in 0 until (1 shl (w * h))) {
-                val free = BooleanArray(w * h) { mask and (1 shl it) != 0 }
-                checkMask(w, h, free)
+        for (h in 1..3) {
+            for (w in 1..4) {
+                for (mask in 0 until (1 shl (w * h))) {
+                    val free = BooleanArray(w * h) { mask and (1 shl it) != 0 }
+                    checkMask(w, h, free)
+                }
             }
         }
         val free = BooleanArray(67 * 4) { it % 67 != 33 }
@@ -29,10 +31,20 @@ class LayoutMetricsTest {
         var best: RemnantResult = RemnantResult.NoFreeCells
         var area = 0
         // Enumeration order breaks ties by lower y, then lower x, then greater width.
-        for (y in 0 until h) for (x in 0 until w) for (dx in w - x downTo 1) for (dy in 1..h - y) {
-            if (dx * dy > area && (y until y + dy).all { row -> (x until x + dx).all { col -> free[row * w + col] } }) {
-                area = dx * dy
-                best = RemnantResult.Found(RectUm(Um(-7 + x * 3L), Um(11 + y * 3L), Um(dx * 3L), Um(dy * 3L)))
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                for (dx in w - x downTo 1) {
+                    for (dy in 1..h - y) {
+                        val allFree = (y until y + dy).all { row ->
+                            (x until x + dx).all { col -> free[row * w + col] }
+                        }
+                        if (dx * dy > area && allFree) {
+                            area = dx * dy
+                            val rectangle = RectUm(Um(-7 + x * 3L), Um(11 + y * 3L), Um(dx * 3L), Um(dy * 3L))
+                            best = RemnantResult.Found(rectangle)
+                        }
+                    }
+                }
             }
         }
         assertEquals(best, bits.largestFreeRectangle(), "$w x $h, words=${words.contentToString()}")
@@ -40,7 +52,11 @@ class LayoutMetricsTest {
 
     @Test
     fun `grid shape step and metric overflow are distinct from no free cells`() {
-        fun mask(x: Long, step: Long, width: Int) = CellBits(point(x, 0), Um(step), width, 1, longArrayOf(3)).largestFreeRectangle()
+        fun mask(
+            x: Long,
+            step: Long,
+            width: Int,
+        ): RemnantResult = CellBits(point(x, 0), Um(step), width, 1, longArrayOf(3)).largestFreeRectangle()
         checkMask(0, 0, BooleanArray(0))
         assertEquals(RemnantResult.InvalidGrid, mask(0, 1, -1))
         assertEquals(RemnantResult.InvalidGrid, mask(0, 1, 65))
@@ -48,7 +64,8 @@ class LayoutMetricsTest {
         assertEquals(RemnantResult.InvalidGrid, mask(0, -1, 2))
         assertEquals(RemnantResult.OutOfRange, mask(Long.MAX_VALUE - 1, 1, 2))
         assertEquals(RemnantResult.OutOfRange, mask(Long.MIN_VALUE, Long.MAX_VALUE, 2))
-        assertEquals(RemnantResult.Found(RectUm(Um(Long.MAX_VALUE - 2), Um(0), Um(2), Um(1))), mask(Long.MAX_VALUE - 2, 1, 2))
+        val lastTwo = RectUm(Um(Long.MAX_VALUE - 2), Um(0), Um(2), Um(1))
+        assertEquals(RemnantResult.Found(lastTwo), mask(Long.MAX_VALUE - 2, 1, 2))
     }
 
     @Test
@@ -58,9 +75,13 @@ class LayoutMetricsTest {
             fun randomBox() = Box(rng.nextLong(-40, 40), rng.nextLong(-40, 40), rng.nextLong(1, 9), rng.nextLong(1, 9))
             val pieces = List(3) { randomBox() }
             val obstacles = List(2) { randomBox() }
-            val expected = (pieces.flatMap { p -> obstacles.map { p.squaredGap(it) } } +
-                pieces.indices.flatMap { i -> (0 until i).map { j -> pieces[i].squaredGap(pieces[j]) } }).min()
-            assertEquals(measured((0L..200L).last { it * it <= expected }), minimumLayoutClearance(pieces.map(Box::region), obstacles = obstacles.map(Box::region)))
+            val expected = (
+                pieces.flatMap { p -> obstacles.map { p.squaredGap(it) } } +
+                    pieces.indices.flatMap { i -> (0 until i).map { j -> pieces[i].squaredGap(pieces[j]) } }
+                ).min()
+            val floor = (0L..200L).last { it * it <= expected }
+            val actual = minimumLayoutClearance(pieces.map(Box::region), obstacles = obstacles.map(Box::region))
+            assertEquals(measured(floor), actual)
         }
     }
 
@@ -109,7 +130,8 @@ class LayoutMetricsTest {
         assertEquals(ClearanceResult.OutOfRange, minimumLayoutClearance(listOf(nearMin, nearMax)))
         assertEquals(measured(Long.MAX_VALUE), minimumLayoutClearance(listOf(nearMin, box(0, 0, 1, 1))))
         assertEquals(ClearanceResult.OutOfRange, minimumLayoutClearance(listOf(nearMin, box(0, 2, 1, 1))))
-        assertEquals(measured(2), minimumLayoutClearance(listOf(nearMin, nearMax), obstacles = listOf(box(Long.MIN_VALUE + 3, 0, 1, 1))))
+        val nearbyObstacle = box(Long.MIN_VALUE + 3, 0, 1, 1)
+        assertEquals(measured(2), minimumLayoutClearance(listOf(nearMin, nearMax), obstacles = listOf(nearbyObstacle)))
     }
 
     private data class Box(val x: Long, val y: Long, val w: Long, val h: Long) {
@@ -125,4 +147,5 @@ class LayoutMetricsTest {
 private fun measured(n: Long) = ClearanceResult.Measured(Um(n))
 private fun point(x: Long, y: Long) = PointUm(Um(x), Um(y))
 private fun region(vararg points: PointUm) = PolygonRegionUm(PolygonUm(points.toList()))
-private fun box(x: Long, y: Long, w: Long, h: Long) = region(point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h))
+private fun box(x: Long, y: Long, w: Long, h: Long) =
+    region(point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h))
