@@ -197,13 +197,82 @@ class BlouseDraftTest {
     }
 
     @Test
-    fun drawnModeIsRejectedEvenWhenTheLoadedTemplateDeclaresIt() {
-        val source = templateSource().replace("\"curve_mode\": \"envelope\"", "\"curve_mode\": \"drawn\"")
+    fun drawnModeUsesCustomConcaveGeometryInsteadOfTheEnvelopeChord() {
+        val source = templateSource().replace(
+            "\"neckX\",\n              \"BND\"", "\"neckX/2\",\n              \"BND\"",
+        )
         val order = REFERENCE[1].order()
-        val drawn = order.copy(options = order.options.copy(curveMode = CurveMode.DRAWN))
-        val result = assertIs<DraftResult.Invalid>(drafter(source).draft(drawn))
-        assertEquals(listOf("curveMode"), result.errors.map { it.field })
+        val envelope = draft(order).first()
+        val custom = drafter(source)
+        assertEquals(envelope, assertIs<DraftResult.Drafted>(custom.draft(order)).pieces.first())
+        val drawn = assertIs<DraftResult.Drafted>(custom.draft(order.drawn())).pieces.first()
+        assertTrue(drawn.seamLine.vertices.winding() < envelope.seamLine.vertices.winding())
+        val samples = drawn.draftPoints.filter { it.edges == setOf("neck") }
+        assertTrue(samples.size > 2)
+        assertTrue(samples.all { it.at in drawn.seamLine.vertices })
+        // At t=1/2, a quadratic with the changed control is halfway across, not three-quarters.
+        assertTrue(samples.any { abs(it.at.x.value - 63.5) < 0.002 && abs(it.at.y.value - 104.775) < 0.002 })
+        assertTrue(drawn.cutLine.vertices.all { it.x.value >= 0.0 })
     }
+
+    @Test
+    fun drawnCapContainsTheQuadraticsAndKeepsPeakAndEdgeAssociations() {
+        val order = REFERENCE[1].order()
+        val drawn = draft(order.drawn()).associateBy { it.id.value }
+        val sleeve = drawn.getValue("sleeve")
+        val peak = sleeve.draftPoints.single { it.id == "CT" }
+        assertEquals(PointMm(inch(7.0), Mm(0.0)), peak.at)
+        assertEquals(setOf("cap"), peak.edges)
+        val vertices = sleeve.seamLine.vertices
+        assertTrue(vertices.size > 10)
+        assertTrue(vertices.winding() < draft(order).first { it.id == sleeve.id }.seamLine.vertices.winding())
+        assertEquals(-0.5, vertices.minOf { it.y.value })
+        val cap = vertices.takeWhile { it != sleeve.point("UR") } + sleeve.point("UR")
+        for (i in 0..1_000) {
+            val t = i / 1_000.0
+            val x = 177.8 * t * t
+            val y = 101.6 * (1 - t) * (1 - t)
+            for (at in listOf(x, 355.6 - x)) {
+                val top = cap.zipWithNext().filter { (a, b) -> a.x.value <= at && at <= b.x.value }
+                    .minOf { (a, b) ->
+                        if (a.x == b.x) {
+                            minOf(a.y.value, b.y.value)
+                        } else {
+                            a.y.value + (b.y.value - a.y.value) * (at - a.x.value) / (b.x.value - a.x.value)
+                        }
+                    }
+                assertTrue(top <= y + 1e-9, "cap clips the quadratic at x=$at: $top > $y")
+                assertTrue(top >= y - 1.0, "cap overhang exceeds 1 mm at x=$at")
+            }
+        }
+        assertEquals(vertices.size, vertices.toSet().size)
+        assertTrue(vertices.winding() > 0)
+        assertEquals(vertices.toSet(), drawn.getValue("sleeve_r").seamLine.vertices.toSet())
+    }
+
+    @Test
+    fun drawnRetainsPerEdgeAllowances() {
+        val order = REFERENCE[1].order().drawn()
+        val sleeve = draft(order).first { it.id.value == "sleeve" }
+        fun PointMm.um() = PointUm(Um((x.value * 1000).roundToLong()), Um((y.value * 1000).roundToLong()))
+        val seam = sleeve.seamLine.vertices
+        val underarmIndex = seam.indexOf(sleeve.point("UR"))
+        assertTrue(underarmIndex > 5)
+        val region = PolygonRegionUm(PolygonUm(seam.map { it.um() }))
+        val widths = List(seam.size) { Um(if (it < underarmIndex) 12_700 else 38_100) }
+        val expected = assertIs<OffsetResult.Offset>(region.offsetEdges(widths)).regions.single()
+        assertEquals(expected.outer.vertices.toSet(), sleeve.cutLine.vertices.map { it.um() }.toSet())
+    }
+
+    @Test
+    fun unsupportedDrawnCapIsRejectedEvenWhenTheLoadedTemplateDeclaresDrawn() {
+        val source = templateSource().replace("\"curve_mode\": \"envelope\"", "\"curve_mode\": \"drawn\"")
+            .replace("\"convex\": [", "\"convex\": [[1, 1],")
+        val result = assertIs<DraftResult.Invalid>(drafter(source).draft(REFERENCE[1].order().drawn()))
+        assertEquals(listOf("sleeve"), result.errors.map { it.field })
+    }
+
+    private fun Order.drawn() = copy(options = options.copy(curveMode = CurveMode.DRAWN))
 
     private fun draft(order: Order): List<Piece> {
         val result = drafter().draft(order)
