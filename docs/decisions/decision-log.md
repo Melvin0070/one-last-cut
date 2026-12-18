@@ -10,8 +10,8 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0002 | Offline only in version 1: no internet permission, no account, no server | Accepted |
 | 0003 | Six surveyed AprilTag 36h11 markers; a homography per photo | Accepted |
 | 0004 | CameraX, main camera, about 12 MP, gated auto-shutter, angled hold | Accepted; thresholds Proposed |
-| 0005 | LiteRT with one model file and an NPU → GPU → CPU chain, self-tested and logged | Accepted |
-| 0006 | MobileSAM for cloth reading, prompted by the marker frame, with classic edge refinement | Proposed until the outline gate passes |
+| 0005 | LiteRT with one model file and an NPU → GPU → CPU chain, self-tested and logged | Accepted; amended 18 Dec |
+| 0006 | MobileSAM for cloth reading, prompted by the marker frame, with classic edge refinement | Proposed until the outline gate passes; amended 18 Dec |
 | 0007 | Guard band from measurement, not assumption | Accepted |
 | 0008 | Complete raster search on two grids with exact verification, in plain Kotlin | Accepted (amended 17 Dec after R3) |
 | 0009 | Plan for folded cloth and direct drafting | Accepted |
@@ -27,6 +27,9 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0019 | Option board instead of a single verdict | Accepted |
 | 0020 | One build for demo and real use; nothing staged | Accepted |
 | 0021 | Developer tooling: Spotless with ktlint, Kotest property testing, one verify script | Accepted |
+| 0022 | Spoken steps from clips the team records; system text-to-speech as the fallback | Accepted; recording waits for the Hindi number words |
+| 0023 | Navigation 3 for screens; the CameraX Compose viewfinder for the live view | Accepted |
+| 0024 | QR codes drawn with OpenCV's encoder, not a QR library | Proposed until it round-trips on a phone |
 
 ---
 
@@ -69,6 +72,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 - **Why.** Least integration effort with a real fallback; Qualcomm publishes NPU numbers for this exact chip through this path. A logged fallback is itself in the rubric.
 - **Consequences.** The QNN delegate's redistribution licence must be read. First NPU run is slow while the graph compiles; it is cached.
 - **Revisit when.** An AI Hub profile job on the Final chip shows which delegate version loads, or LiteRT's own NPU path lists the chip.
+- **Amended 18 Dec 2026.** LiteRT 2.5.0 put its Qualcomm work into the newer `CompiledModel` path (cached QNN contexts, on-device compilation), and Google describes that path as the successor to the delegate. Its supported-chip list still stops at the 8 Elite Gen 5 (SM8850) and does not name the Final's chip. The QNN delegate stays first in the chain. The self-test also tries `CompiledModel` with `Accelerator.NPU` as a probe and records the result, but does not use it for captures. If the probe passes on the loaner at hour 0 and is faster, a one-line switch moves the NPU step to it.
 
 ## 0006 MobileSAM for cloth reading, with classic edge refinement
 
@@ -77,6 +81,9 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 - **Why.** Ready, permissively licensed assets with published NPU numbers on the Final chip; a standard prompt interface; a measurable contribution.
 - **Consequences.** About 50 MB of model. The AI supplies region and topology; classic vision supplies the edge. EdgeTAM is the upgrade candidate for the Final; MediaPipe's interactive segmenter is the fallback model if MobileSAM cannot be made to work. That fallback ships its own runtime, so it would be a fourth `ClothReader` implementation outside `ModelRuntime`, still writing each inference to the run log.
 - **Revisit when.** The outline gate: automatic outline within the guard band of a manual outline on 8 of 10 photos. If it fails, manual tracing becomes the default and the AI assists.
+- **Amended 18 Dec 2026.**
+  1. **The box prompt is not confirmed.** Qualcomm's MobileSAM card describes its decoder as taking points and masks; it does not mention boxes. Before any reading code depends on the box, inspect the exported decoder's inputs (open item O2 in the cloth-reading spec). If there is no box input, the box becomes its two corners as points, the convention SAM uses internally. If the export takes neither, export the decoder ourselves from the Apache-2.0 source.
+  2. **EdgeTAM is tested as a replacement, not only as a Final upgrade.** On the Final's chip its encoder takes 6.2 ms in float and 2.0 ms quantised, against 32.6 ms for MobileSAM (AI Hub cards, 18 Dec). Qualcomm exports it only as encoder, memory encoder and video decoder, with no image decoder. A single photo is the first frame of a video, which has no memory yet, so it should segment through the video decoder with an empty memory. A spike of half a day or less tests that on the ten gate photos. If it matches MobileSAM's outline within 1 mm, EdgeTAM becomes the primary model. If the spike fails or overruns, MobileSAM stays and EdgeTAM is dropped for this Cup.
 
 ## 0007 Guard band from measurement, not assumption
 
@@ -206,3 +213,26 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 - **Why.** detekt has no stable release that supports Kotlin 2.4 (2.0 is still alpha). ktlint 2.0 came out on 7 Dec 2026 under new coordinates, and Spotless 8.9 does not mention it. jqwik is in maintenance mode, and from version 1.10 carries an anti-AI usage clause, which rules it out for code written with agents.
 - **Consequences.** Spotless brings a dependency tree onto the build machine. An `.editorconfig` change to ktlint rules has no effect; the rules are in `build.gradle.kts`.
 - **Revisit when.** detekt 2.0 is stable, or Spotless supports ktlint 2.
+
+## 0022 Spoken steps from clips the team records
+
+- **Context.** Every spoken sentence comes from a template, and its numbers are whole eighths of an inch (0012, FR-08). System text-to-speech needs an offline voice for each language. Whether the loaned phone has an offline Hindi voice is unknown (R42, A22), and it cannot be downloaded at the venue (R7). A general voice also mispronounces trade words like "selvedge" and "patti", and reads Hindi fractions out digit by digit. Tailors say सवा, साढ़े and पौने.
+- **Decision.** The `speech` module joins short recorded clips: one per fixed fragment of each template, one per number from 0 to 100, and one per fraction word. A teammate records them in English and Hindi, and Kannada for the Final. Clips are 16 kHz mono 16-bit PCM WAV in `assets/speech/<lang>/`, listed in a manifest that maps template fragments and numbers to files. They are decoded once, joined in memory and played through one `AudioTrack`. Its `PlaybackParams` give the slower Repeat without changing pitch. A template with a missing clip, or a language with no clips, falls back to system text-to-speech, and the run log records which voice spoke. `Speaker` and `SpokenText` do not change.
+- **Why.** No engine, model or licence; nothing to download; the same sound on every phone; the tailor's own words for numbers. About 250 clips per language is an estimate: roughly 40 template keys of two or three fragments each, plus 101 numbers and the fraction words. At about 0.7 s a clip that is about 6 MB per language.
+- **Consequences.** A recording session per language, about an hour with a script generated from the template files. Clips are re-recorded when a template's wording changes. A test fails when any template fragment or number in range has no clip. Recording waits until the Hindi number and fraction words are confirmed (open item O3 in the drafting spec). Until then system text-to-speech speaks, and recording starts once the interviews settle the words (by 19 Dec). The recording is original work by the team, so nothing needs crediting.
+- **Revisit when.** Templates need numbers that are not whole eighths up to 100 inches, or a language arrives that the team cannot record.
+
+## 0023 Navigation 3 and the CameraX Compose viewfinder
+
+- **Decision.** Screens use Navigation 3: the back stack is a list in a view model, derived from the order's state and step. The live view on S07 is CameraX's `CameraXViewfinder` composable from `camera-compose`, not a `PreviewView` inside `AndroidView`.
+- **Why.** Which screen may open is decided by the order's state machine, and Back never undoes an event (UX spec 3.2). A back stack we own as state makes those rules plain code and testable on the JVM; a navigation graph with routes would need guarding around them. The Compose viewfinder removes an interop layer from the one screen that runs the camera.
+- **Consequences.** `androidx.navigation3` and `androidx.camera:camera-compose` join the catalogue at their stable versions when the app first needs them, each with its `THIRD_PARTY.md` row. `camera-compose` needs compileSdk 37 and AGP 9.2 or later, which the build already meets.
+- **Revisit when.** Deep links or several back stacks are needed.
+
+## 0024 QR codes drawn with OpenCV's encoder
+
+- **Context.** The approval card carries a QR code of about 134 characters (data model, section 7). OpenCV is already in the app for the markers.
+- **Decision.** The card's QR code is made with OpenCV's `QRCodeEncoder` in byte mode at medium error correction, and drawn into the card and PDF as square modules. No QR library is added.
+- **Why.** One fewer dependency to credit and to check for 16 KB alignment, and no second implementation of something we already ship.
+- **Consequences.** OpenCV does not run in JVM unit tests, so the check is an instrumented test: encode, decode the image with OpenCV's `QRCodeDetector` and a phone's camera app, and compare the text. If either fails, `com.google.zxing:core` (Apache-2.0, pure Java, no dependencies) is added instead.
+- **Revisit when.** The instrumented test fails, or the card needs a code type OpenCV cannot draw.

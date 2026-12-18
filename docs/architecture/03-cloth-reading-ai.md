@@ -168,7 +168,7 @@ Runs in every mode on the usable region (outline minus holes, flaws and confirme
 
 ### 8.2 Backend chain
 
-`NPU_QNN` (Qualcomm QNN LiteRT delegate) → `GPU` (LiteRT GPU delegate) → `CPU` (XNNPACK). Same `.tflite` at every step. Each model chooses its backend independently (the decoder may run on GPU while the encoder runs on the NPU). The QNN step is skipped when the SoC is not Qualcomm or the delegate fails to load. MediaPipe's segmenter, if adopted, runs outside this chain (conflict C7).
+`NPU_QNN` (Qualcomm QNN LiteRT delegate) → `GPU` (LiteRT GPU delegate) → `CPU` (XNNPACK). Same `.tflite` at every step. The self-test also tries LiteRT `CompiledModel` with `Accelerator.NPU` and records it as a probe; captures do not use it unless decision 0005 is changed after the loaner test. Each model chooses its backend independently (the decoder may run on GPU while the encoder runs on the NPU). The QNN step is skipped when the SoC is not Qualcomm or the delegate fails to load. MediaPipe's segmenter, if adopted, runs outside this chain (conflict C7).
 
 ### 8.3 First-launch self-test with reference tensors
 
@@ -226,9 +226,9 @@ One `LogEntry` per inference through `RunLog`, JSONL in the order's log, and a c
 | Size | Encoder 6.95 M params, 26.6 MB; decoder 6.16 M, 23.7 MB; float only | Encoder 8.3 M, 33 MB; memory encoder 1.2 M, 4.6 MB; decoder 6.22 M, 23.7 MB; float and w8a8 | Small CNN |
 | Input | 720 × 1280; box and point prompts | 1024 × 1024; box and point prompts | 768 × 768 int8; strokes or points, no box |
 | Published latency | Encoder 32.6 ms (8 Elite Extreme Gen 6, NPU, TFLite), 43.1 ms (8 Elite Gen 6), 402.9 ms (8 Elite Gen 5 For Galaxy); decoder 1.7 ms (8EE6); CPU 966 ms on SA7255P. Source: huggingface.co/qualcomm/MobileSam | Encoder 6.2 ms float, 2.0 ms w8a8; decoder 2.2 ms float, 2.1 ms w8a8 (8EE6, TFLite). Source: huggingface.co/qualcomm/EdgeTAM README | CPU 208 ms, GPU 581 ms on a Pixel 10. Source: MediaPipe interactive segmenter page |
-| Limits | Low-resolution mask; coarse on zari and fringes; float only | Qualcomm's export is split for video; single-still prompting through it unverified; w8a8 accuracy unknown | No NPU; tap-driven, so zero-tap needs a synthetic centre point; possible native clash with LiteRT; outside the `ModelRuntime` chain |
+| Limits | Low-resolution mask; coarse on zari and fringes; float only; box prompt not named on the card (O2) | Exported as encoder, memory encoder and video decoder only, no image decoder; a single photo would run as the first frame with an empty memory, unverified (O9); w8a8 accuracy unknown | No NPU; tap-driven, so zero-tap needs a synthetic centre point; possible native clash with LiteRT; outside the `ModelRuntime` chain |
 | Verified ourselves | Nothing yet | Nothing yet | Nothing yet |
-| Adopt when | Outline gate passes (0006) | Still-image path works and outline error ≤ MobileSAM + 0 mm on the 10 photos, w8a8 within 1 mm of float | MobileSAM cannot be made to run or pass the self-test on any backend |
+| Adopt when | Outline gate passes (0006) | O9 passes: outline within 1 mm of MobileSAM on the 10 photos, w8a8 within 1 mm of float. Then it replaces MobileSAM for Round 2 as well | MobileSAM cannot be made to run or pass the self-test on any backend |
 
 ## 10. AI on, classic, manual: comparison protocol
 
@@ -293,7 +293,8 @@ MobileSAM and EdgeTAM: keep the Apache-2.0 text and any NOTICE, state our modifi
 | # | Item | Owner | Closed by |
 |---|---|---|---|
 | O1 | How to read delegated and total node counts on QNN and GPU from Kotlin (likely a small JNI shim over the C API) | A | Spike on the dev phone |
-| O2 | AI Hub MobileSAM decoder signature: multimask output, mask input, low-resolution mask size | A | Inspect the exported file |
+| O2 | AI Hub MobileSAM decoder signature: box input (the card names only points and masks), multimask output, mask input, low-resolution mask size. Without a box input, pass the box as its two corner points; without those, export the decoder from source (0006, amended 18 Dec) | A | Inspect the exported file before reading code depends on it |
+| O9 | EdgeTAM on a single photo: the video decoder with an empty memory, on the ten gate photos. Pass: outline within 1 mm of MobileSAM; then it becomes primary (0006, amended 18 Dec) | V | A spike of half a day or less |
 | O3 | Mask cell may be about 6 mm (*estimate*), not 4 to 5 mm; ±3 mm snap may be too narrow | V | Snap offset distribution and `snap_at_limit_pct` on the 10 photos |
 | O4 | All thresholds in sections 3 to 7 are starting values | V | Comparison protocol and the 20-case set |
 | O5 | Thermal step-down from NPU to GPU may raise heat | A | Perfetto trace over 15 minutes |

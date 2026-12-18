@@ -430,7 +430,7 @@ Purpose: know the phone in the first hour. Content: SoC, RAM, page size, Android
 
 ### 8.1 Pattern
 
-Each spoken step is: **piece** (when it changes) → **distance** → **reference edges** → **verb**. One instruction per utterance, under about six seconds. Numbers come only from the engine through templated strings (decision 0012). The displayed text and the spoken text say the same thing; spoken strings are separate resources so the Hindi voice can be given Devanagari spellings of English trade words.
+Each spoken step is: **piece** (when it changes) → **distance** → **reference edges** → **verb**. One instruction per utterance, under about six seconds. Numbers come only from the engine through templated strings (decision 0012). The displayed text and the spoken text say the same thing. Speech is the team's own recorded voice, joined from clips: one per fixed fragment of a template, one per number and one per fraction word (decision 0022). A missing clip falls back to the system voice, and the run log says which voice spoke. Spoken templates stay separate from screen strings so their fragments match the recordings.
 
 ### 8.2 When the app speaks unprompted, and when not
 
@@ -444,7 +444,7 @@ Each spoken step is: **piece** (when it changes) → **distance** → **referenc
 
 ### 8.3 Controls
 
-`Next` and `Repeat` are the two largest buttons on S15. Volume keys map to them when enabled. `Repeat` replays the current step at 0.85× speed. Speaking a step never advances it; only the tailor does. Spoken `next` and `repeat` commands are a Final item with speech input (US-311).
+`Next` and `Repeat` are the two largest buttons on S15. Volume keys map to them when enabled. `Repeat` replays the current step at 0.85× speed, at the same pitch. Speaking a step never advances it; only the tailor does. Spoken `next` and `repeat` commands are a Final item with speech input (US-311).
 
 ### 8.4 Example utterances
 
@@ -495,7 +495,7 @@ No spinners longer than 2 s without a progress count. No celebratory animation a
 | Rule | Detail |
 |---|---|
 | Languages | English and Hindi for Round 2; Kannada for the Final; others by pilot city |
-| Strings | All in resources (`values`, `values-hi`, `values-kn`); spoken strings in a separate `speech_` set with numbered arguments; no string built by concatenation |
+| Strings | All in resources (`values`, `values-hi`, `values-kn`); no screen string built by concatenation. Spoken templates live in the `speech` module as fragments with numbered arguments, each fragment matched to a recorded clip (decision 0022) |
 | Trade words | Kept in English and transliterated in Hindi and Kannada script: border, fold, dart, inlay, patti, piping, selvedge, sleeve, piece (decision 0016) |
 | Numerals | Western digits in every language, as on the tailor's tape |
 | Units | Inches to the nearest eighth by default; centimetres to one decimal as an option; metres for cloth length in the yardage advisor; millimetres only in the basis line, the run log and the probe |

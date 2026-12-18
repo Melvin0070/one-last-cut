@@ -23,10 +23,13 @@ Pin exact versions in `gradle/libs.versions.toml`. "Verify" means confirm the ve
 | NDK | 28.2 | Apache-2.0 | 16 KB aligned by default. The Mac has 27.1 and 30.0; install 28.2 or verify 30.0 with AGP 9.5.3 |
 | Kotlin | 2.4.21 | Apache-2.0 | 2.5.0 came out on 2 Dec 2026; its plugin is listed for AGP up to 9.4.1 and ours is 9.5.3. Revisit after the Final |
 | Compose BOM | 2026.12.00 (needs Android platform 37.1; it will not build against 37.0) | Apache-2.0 | |
-| CameraX | 1.7.0, confirmed stable on Google Maven when the repository was created, 17 Dec 2026 | Apache-2.0 | Not 1.8.0-alpha |
-| LiteRT (+ GPU) | 2.5.0, newest stable on Google Maven on 18 Dec 2026 | Apache-2.0 | One `.tflite` per model |
+| CameraX, with `camera-compose` | 1.7.0, confirmed stable on Google Maven when the repository was created, 17 Dec 2026 | Apache-2.0 | Not 1.8.0-alpha. The live view is the `CameraXViewfinder` composable (0023) |
+| Navigation 3 | 1.2.2, newest stable on Google Maven on 18 Dec 2026 | Apache-2.0 | Back stack as state, derived from the order state machine (0023) |
+| LiteRT (+ GPU) | 2.5.0, newest stable on Google Maven on 18 Dec 2026 | Apache-2.0 | One `.tflite` per model. 2.5.0 moved Qualcomm compiler plugins into separate SDK packages; the self-test also probes the `CompiledModel` NPU path (0005, amended) |
 | Qualcomm QNN LiteRT delegate + runtime | Newest on Maven that supports SM8975 (2.50.0 seen; AI Hub builds with QAIRT 2.51–2.53) | Qualcomm licence; **read the redistribution clause** | Open item: confirm with an AI Hub profile job on the "8 Elite Extreme Gen 6 QRD" |
 | OpenCV (`org.opencv:opencv`, Maven Central) | 4.14.0 | Apache-2.0 | 5.x reorganised its modules; not worth the migration now. 5.0.0's bundled C++ library was not 16 KB aligned, so check `libopencv_java*.so` and `libc++_shared.so` in whatever version ships |
+| Speech | Recorded clips, about 6 MB per language (estimate); system text-to-speech as fallback | Our own recordings | No engine or voice model is bundled (0022) |
+| QR code | OpenCV `QRCodeEncoder` | Apache-2.0 (OpenCV) | No QR library unless the round-trip test fails (0024) |
 | Room | 3.0.3 (`androidx.room3`) | Apache-2.0 | Order store and event chain. Room 3 is stable since July 2026 and Room 2.x is in maintenance |
 | Clipper2, Java port (`micycle1/Clipper2-java`) | 2.0.1b, pinned; source kept in the repository | BSL-1.0 | Polygon offsets and booleans in `core:geometry`: allowances, guard band, join splits, exact verification. Pure JVM. The original project is archived, so the port is third-party; confirm at repository creation that it pulls in nothing else (decision 0008) |
 | kotlinx.serialization, coroutines | Current stable | Apache-2.0 | Canonical plan JSON; structured concurrency |
@@ -115,5 +118,5 @@ Record per device: SoC, RAM, Android and vendor version, camera hardware level a
 | Whether ADB install is allowed and whether the install prompt wants a vivo account | Ask the organisers now; rehearse three install paths on a vivo phone with no account |
 | Page size of the loaner | `getconf PAGE_SIZE` in the probe screen; all libraries are 16 KB-safe regardless |
 | Which QNN delegate version loads on SM8975 | AI Hub profile job before travel; self-test on the device |
-| Offline Hindi voice in the system text-to-speech | Probe screen lists engines and voices; bundled voice is the fallback |
+| Offline Hindi voice in the system text-to-speech | Only the fallback now; recorded clips speak (0022). The probe screen still lists engines and voices |
 | Gemini Nano / AICore | Not available on the iQOO 16 per Google's device list; not used |
