@@ -122,14 +122,16 @@ class LayoutMetricsTest {
     }
 
     @Test
-    fun `empty constraints and distances greater than Long max are not measurements`() {
+    fun `empty constraints and floored distances greater than Long max are not measurements`() {
         val nearMin = box(Long.MIN_VALUE, 0, 1, 1)
         val nearMax = box(Long.MAX_VALUE - 1, 0, 1, 1)
         assertEquals(ClearanceResult.NoConstraints, minimumLayoutClearance(listOf(nearMin)))
         assertEquals(ClearanceResult.NoConstraints, minimumLayoutClearance(emptyList(), nearMin, listOf(nearMax)))
         assertEquals(ClearanceResult.OutOfRange, minimumLayoutClearance(listOf(nearMin, nearMax)))
         assertEquals(measured(Long.MAX_VALUE), minimumLayoutClearance(listOf(nearMin, box(0, 0, 1, 1))))
-        assertEquals(ClearanceResult.OutOfRange, minimumLayoutClearance(listOf(nearMin, box(0, 2, 1, 1))))
+        // sqrt(Long.MAX_VALUE² + 1) still floors to Long.MAX_VALUE.
+        assertEquals(measured(Long.MAX_VALUE), minimumLayoutClearance(listOf(nearMin, box(0, 2, 1, 1))))
+        assertEquals(ClearanceResult.OutOfRange, minimumLayoutClearance(listOf(nearMin, box(1, 0, 1, 1))))
         val nearbyObstacle = box(Long.MIN_VALUE + 3, 0, 1, 1)
         assertEquals(measured(2), minimumLayoutClearance(listOf(nearMin, nearMax), obstacles = listOf(nearbyObstacle)))
     }
