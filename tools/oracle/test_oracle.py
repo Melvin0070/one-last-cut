@@ -61,6 +61,15 @@ class OracleTest(unittest.TestCase):
         p, = result.placements
         self.assertEqual((p.turn, p.x_um, p.y_um), (90, 10, 0))
 
+    def test_join_halves_cannot_turn_independently(self):
+        # Both halves need to stand vertically, which requires opposite turn choices.
+        join = {"id": "split", "replace": "panel",
+                "halves": [piece("left", 20, 10, [0, 90]), piece("right", 10, 20, [0, 90])]}
+        problem = case(30, 20, [piece("panel", 40, 10)], joins=[join],
+                       blocked=[rectangle(10, 0, 10, 20)])
+        self.assertEqual(decide(problem).verdict, "no_fit_on_grid")
+        self.assertEqual(decide(problem, max_checks=0).verdict, "unresolved")
+
     def test_concave_cloth_and_blocker_check_whole_polygon(self):
         problem = case(20, 20, [piece("p", 20, 20)])
         problem["cloth"] = [[0, 0], [20, 0], [20, 20], [12, 20],
@@ -70,10 +79,14 @@ class OracleTest(unittest.TestCase):
         problem["blocked"] = [rectangle(4, 4, 1, 1)]
         self.assertEqual(decide(problem).verdict, "no_fit_on_grid")
 
-    def test_clearance_and_backtracking(self):
-        pieces = [piece("small", 10, 10), piece("large", 20, 10)]
-        result = decide(case(30, 10, pieces))
+    def test_backtracking_releases_only_pocket_for_large_piece(self):
+        problem = case(30, 20, [piece("small", 10, 10), piece("large", 20, 20)])
+        problem["cloth"] = [[0, 0], [30, 0], [30, 10], [20, 10], [20, 20], [0, 20]]
+        result = decide(problem)
         self.assertEqual([p.x_um for p in result.placements], [20, 0])
+
+    def test_clearance(self):
+        pieces = [piece("small", 10, 10), piece("large", 20, 10)]
         self.assertEqual(decide(case(30, 10, pieces, piece_gap_um=1)).verdict,
                          "no_fit_on_grid")
         self.assertEqual(decide(case(40, 10, pieces, piece_gap_um=10)).verdict,
