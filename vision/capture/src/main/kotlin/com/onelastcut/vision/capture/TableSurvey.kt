@@ -61,6 +61,7 @@ sealed interface SurveyCause {
     data class InvalidCheckBar(val tag: TagId) : SurveyCause
     data class PrintScale(val tag: TagId, val percent: Double) : SurveyCause
     data class InconsistentDistances(val group: SurveyGroup, val rms: Mm) : SurveyCause
+    data class OverlappingMarkers(val pair: TagPair) : SurveyCause
     data object UnknownCheckBar : SurveyCause
     data object UnreliableLayout : SurveyCause
 }
@@ -75,6 +76,9 @@ sealed interface SurveyAction {
 }
 
 private const val MAX_RMS_MM = 1.0
+
+// Provisional conservative guard: averaging over all readings can hide a large individual discrepancy.
+private const val MAX_PEAK_MM = 1.0
 
 fun solveSurvey(input: SurveyInput): SurveyResult {
     val readings = SurveyInput(snapshot(input.distances), snapshot(input.checkBars))
@@ -102,7 +106,7 @@ fun solveSurvey(input: SurveyInput): SurveyResult {
     val seed = rectangleSeed(data)
     val fit = fitDistances(data, seed)
         ?: return refuse(SurveyCause.UnreliableLayout, SurveyAction.CheckLayout)
-    if (fit.rms > MAX_RMS_MM) {
+    if (!fit.consistent()) {
         val left = groupError(fit, SurveyGroup.LEFT)
         val right = groupError(fit, SurveyGroup.RIGHT)
         val group = when {
@@ -117,6 +121,9 @@ fun solveSurvey(input: SurveyInput): SurveyResult {
                 ?: SurveyAction.ReMeasure(if (extra) SurveyGroup.BOTH else group),
         )
     }
+    // The inscribed disks overlap at this spacing for every possible square orientation.
+    val tooClose = TagPair.entries.firstOrNull { fit.length(it) < TAG_SIZE.value / 1000.0 }
+    if (tooClose != null) return refuse(SurveyCause.OverlappingMarkers(tooClose), SurveyAction.CheckLayout)
     return SurveyResult.Solved(
         readings,
         snapshot(tableTags.associateWith { PointMm(Mm(fit.x(it.value)), Mm(fit.y(it.value))) }),
@@ -125,6 +132,8 @@ fun solveSurvey(input: SurveyInput): SurveyResult {
     )
 }
 
+private fun DistanceFit.consistent() = rms <= MAX_RMS_MM && residuals.values.all { abs(it) <= MAX_PEAK_MM }
+
 private fun groupError(fit: DistanceFit, group: SurveyGroup): Double {
     val values = group.pairs().map(fit.residuals::getValue)
     return sqrt(values.sumOf { it * it } / values.size)
@@ -132,5 +141,5 @@ private fun groupError(fit: DistanceFit, group: SurveyGroup): Double {
 
 private fun uniqueOutlier(data: Map<TagPair, Double>, seed: DoubleArray): TagPair? = data.keys.filter { omitted ->
     val fit = fitDistances(data - omitted, seed) ?: return@filter false
-    fit.rms <= MAX_RMS_MM && abs(fit.length(omitted) - data.getValue(omitted)) > MAX_RMS_MM
+    fit.consistent() && abs(fit.length(omitted) - data.getValue(omitted)) > MAX_PEAK_MM
 }.singleOrNull()
