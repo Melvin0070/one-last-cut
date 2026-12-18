@@ -76,7 +76,8 @@ class PolygonOffsetTest {
             val process = ProcessBuilder(python, reference.path).redirectInput(batch).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().use { it.readText() }
             assertEquals(0, process.waitFor(), output)
-            assertTrue(output.contains("Shapely offsets agree"), output)
+            assertTrue(output.contains("441 comparisons"), output)
+            print(output)
         } finally {
             reference.delete()
             batch.delete()

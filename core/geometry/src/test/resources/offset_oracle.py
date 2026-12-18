@@ -3,7 +3,7 @@ import json
 import sys
 from math import hypot
 
-from shapely.geometry import LineString, MultiPoint, Polygon
+from shapely.geometry import MultiPoint, Polygon
 from shapely.ops import unary_union
 
 
@@ -32,7 +32,16 @@ def reference(rings, distance):
             shift = (-dy * side * abs(width) / length, dx * side * abs(width) / length)
             shifts.append(shift)
             if width:
-                pieces.append(LineString([a, b]).buffer(side * abs(width), single_sided=True))
+                # Overlap nominally coincident seams/end caps by the documented 2 µm grid overlap
+                # to avoid numerical spurs at the seam.
+                pad = 2 if not outward else 0
+                ax, ay = a[0] - dx * pad / length, a[1] - dy * pad / length
+                bx, by = b[0] + dx * pad / length, b[1] + dy * pad / length
+                bx_back, by_back = dy * side * pad / length, -dx * side * pad / length
+                pieces.append(Polygon([
+                    (ax + bx_back, ay + by_back), (bx + bx_back, by + by_back),
+                    (bx + shift[0], by + shift[1]), (ax + shift[0], ay + shift[1]),
+                ]))
         for i, b in enumerate(ring):
             a, c = ring[i - 1], ring[(i + 1) % len(ring)]
             cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
@@ -51,7 +60,9 @@ def topology(geometry):
     return sorted(len(p.interiors) for p in parts)
 
 
+count, maximum = 0, 0.0
 for line in sys.stdin:
+    count += 1
     case = json.loads(line)
     expected = reference(case['input'], case['distance'])
     parts = [Polygon(rings[0], rings[1:]) for rings in case['actual']]
@@ -60,5 +71,6 @@ for line in sys.stdin:
     assert topology(actual) == topology(expected), case
     if not expected.is_empty:
         error = actual.boundary.hausdorff_distance(expected.boundary)
+        maximum = max(maximum, error)
         assert error <= 100, f'{error} µm: {case}'
-print('Shapely offsets agree within 100 µm')
+print(f'Shapely offsets agree within 100 µm: {count} comparisons, max error {maximum:.3f} µm')
