@@ -12,7 +12,7 @@ Offline Android app (Kotlin, Compose). A tailor photographs a customer's cloth; 
 | One test | `./gradlew :core:solver:test --tests '*SomeTest*'` |
 | Install on a phone | `./gradlew :app:installDebug` |
 
-No Java on the PATH? Run `. scripts/java-home.sh` first; it uses Android Studio's JDK.
+No Java on the PATH? Run `. scripts/java-home.sh` first; it uses Android Studio's JDK and SDK.
 
 ## Where to look
 
