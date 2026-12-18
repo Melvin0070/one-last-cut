@@ -116,6 +116,16 @@ class OracleTest(unittest.TestCase):
         self.assertEqual(result.placements, ())
         self.assertEqual(decide(problem, max_checks=3).verdict, "fits_join")
 
+    def test_piece_gap_rejects_distance_that_rounds_up_to_threshold(self):
+        n = 2**30
+        pieces = [piece("p", 1, 1), piece("q", 1, 1)]
+        pieces[0]["outline"] = rectangle(2, -1, 1, 1)
+        pieces[1]["outline"] = [[0, 0], [1, n], [-1, n]]
+        problem = case(20, n + 20, pieces, piece_gap_um=2)
+        problem["grid_um"] = 2 * n
+        problem["cloth"] = rectangle(-10, -10, 20, n + 20)
+        self.assertEqual(decide(problem).verdict, "no_fit_on_grid")
+
     def test_invalid_and_interrupted_are_not_negative(self):
         problem = case(20, 10, [piece("p", 10, 10)])
         for bad in ({"grid_um": True}, {"grid_um": 0}, {"pieces": []},

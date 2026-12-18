@@ -8,9 +8,10 @@ import json
 from pathlib import Path
 from typing import Callable, Iterator
 
-from shapely import affinity
 from shapely.errors import ShapelyError
 from shapely.geometry import Polygon
+
+__all__ = ["Placement", "Result", "Verdict", "decide", "replay"]
 
 
 Point = tuple[int, int]
@@ -38,11 +39,17 @@ class Join:
 
 
 @dataclass(frozen=True)
+class _Outline:
+    vertices: tuple[Point, ...]
+    shape: Polygon
+
+
+@dataclass(frozen=True)
 class Problem:
     grid_um: int
     origin: Point
-    cloth: Polygon
-    blocked: tuple[Polygon, ...]
+    cloth: _Outline
+    blocked: tuple[_Outline, ...]
     guard_um: int
     gap_um: int
     pieces: tuple[Piece, ...]
@@ -101,7 +108,11 @@ def ring(value) -> tuple[Point, ...]:
     shape = Polygon(points)
     if shape.is_empty or not shape.is_valid or shape.area <= 0:
         raise ValueError("expected a valid nonempty polygon ring")
-    return points
+    return points[:-1] if points[-1] == points[0] else points
+
+
+def _outline(vertices: tuple[Point, ...]) -> _Outline:
+    return _Outline(vertices, Polygon(vertices))
 
 
 def parse_piece(value) -> Piece:
@@ -133,7 +144,7 @@ def parse_problem(value) -> Problem:
         join_ids.add(name)
         joins.append(Join(name, replace, (left, right)))
     return Problem(integer(data["grid_um"], 1), point(data.get("grid_origin_um", [0, 0])),
-                   Polygon(ring(data["cloth"])), tuple(Polygon(ring(p)) for p in array(data.get("blocked", []))),
+                   _outline(ring(data["cloth"])), tuple(_outline(ring(p)) for p in array(data.get("blocked", []))),
                    integer(data.get("boundary_guard_um", 0), 0), integer(data.get("piece_gap_um", 0), 0),
                    pieces, tuple(joins))
 
@@ -164,43 +175,65 @@ def lattice(lower: int, upper: int, origin: int, step: int) -> range:
     return range(start, upper + 1, step)
 
 
-def rotated(outline: tuple[Point, ...], turn: int) -> Polygon:
-    return Polygon([((x, y), (-y, x), (-x, -y), (y, -x))[turn // 90] for x, y in outline])
+def rotated(outline: tuple[Point, ...], turn: int) -> tuple[Point, ...]:
+    return tuple(((x, y), (-y, x), (-x, -y), (y, -x))[turn // 90] for x, y in outline)
 
 
-def separated(a: Polygon, b: Polygon, gap: int) -> bool:
-    # At zero clearance, prohibit intersecting interiors, not boundary contact.
-    return a.distance(b) >= gap if gap else a.relate_pattern(b, "F********")
+def _point_segment_clear(point: Point, start: Point, end: Point, minimum_squared: int) -> bool:
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    vx, vy = point[0] - start[0], point[1] - start[1]
+    length_squared = dx * dx + dy * dy
+    projection = vx * dx + vy * dy
+    if projection <= 0:
+        return vx * vx + vy * vy >= minimum_squared
+    if projection >= length_squared:
+        return (vx - dx) ** 2 + (vy - dy) ** 2 >= minimum_squared
+    cross = dx * vy - dy * vx
+    return cross * cross >= minimum_squared * length_squared
 
 
-def anchors(problem: Problem, piece: Piece, budget: Budget, boundary, required_turn: int | None
-            ) -> Iterator[tuple[Placement, Polygon]]:
-    xmin, ymin, xmax, ymax = map(int, problem.cloth.bounds)
+def _boundary_clear(a: _Outline, b: _Outline, minimum: int) -> bool:
+    # After topology rules out crossings, the closest edge pair has an endpoint minimizer.
+    # For interior projections compare cross² / length² by multiplying, not rounding.
+    squared = minimum * minimum
+    return all(_point_segment_clear(point, vertices[i - 1], end, squared)
+               for points, vertices in ((a.vertices, b.vertices), (b.vertices, a.vertices))
+               for point in points for i, end in enumerate(vertices))
+
+
+def separated(a: _Outline, b: _Outline, gap: int) -> bool:
+    if gap:
+        return not a.shape.intersects(b.shape) and _boundary_clear(a, b, gap)
+    return a.shape.relate_pattern(b.shape, "F********")
+
+
+def anchors(problem: Problem, piece: Piece, budget: Budget, required_turn: int | None
+            ) -> Iterator[tuple[Placement, _Outline]]:
+    xmin, ymin, xmax, ymax = map(int, problem.cloth.shape.bounds)
     gx, gy = problem.origin
     step = problem.grid_um
     for turn in piece.turns:
         budget.poll()
         if required_turn is not None and required_turn != turn:
             continue
-        shape = rotated(piece.outline, turn)
-        left, bottom, right, top = map(int, shape.bounds)
+        vertices = rotated(piece.outline, turn)
+        left, bottom, right, top = map(int, Polygon(vertices).bounds)
         xs = lattice(xmin - left, xmax - right, gx, step)
         if not xs:
             continue
         for y in lattice(ymin - bottom, ymax - top, gy, step):
             for x in xs:
                 budget.candidate()
-                placed = affinity.translate(shape, xoff=x, yoff=y)
-                if (problem.cloth.covers(placed)
-                        and (not problem.guard_um or placed.distance(boundary) >= problem.guard_um)
+                placed = _outline(tuple((vx + x, vy + y) for vx, vy in vertices))
+                if (problem.cloth.shape.covers(placed.shape)
+                        and (not problem.guard_um or _boundary_clear(placed, problem.cloth, problem.guard_um))
                         and all(separated(placed, b, problem.guard_um) for b in problem.blocked)):
                     yield Placement(piece.id, turn, x, y), placed
 
 
 def search(problem: Problem, pieces: tuple[Piece, ...], budget: Budget,
            join: Join | None = None) -> tuple[Placement, ...] | None:
-    boundary = problem.cloth.boundary
-    placed: list[tuple[Placement, Polygon]] = []
+    placed: list[tuple[Placement, _Outline]] = []
 
     def dfs(depth):
         budget.poll()
@@ -210,7 +243,7 @@ def search(problem: Problem, pieces: tuple[Piece, ...], budget: Budget,
         turn = None
         if join is not None and piece.id == join.halves[1].id:
             turn = placed[-1][0].turn
-        for placement, shape in anchors(problem, piece, budget, boundary, turn):
+        for placement, shape in anchors(problem, piece, budget, turn):
             if all(separated(shape, previous, problem.gap_um) for _, previous in placed):
                 placed.append((placement, shape))
                 result = dfs(depth + 1)

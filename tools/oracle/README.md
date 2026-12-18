@@ -1,6 +1,6 @@
 # Finite-grid placement oracle (T-201)
 
-This desktop-only reference enumerates allowed turns and lattice translations. It uses Shapely/GEOS polygon predicates and distances on the original outlines, not raster cells or production solver code. “Exact” here means polygon checks without grid rasterisation, not symbolic arithmetic. GEOS computes distances in double precision.
+This desktop-only reference enumerates allowed turns and lattice translations. It uses Shapely/GEOS for polygon topology on the original outlines, not raster cells or production solver code. It checks guard and gap thresholds exactly by comparing squared distances on integer vertices, without rounding, square roots, or tolerance adjustments. GEOS topology itself is not symbolic arithmetic.
 
 Run from the repo root with Python 3.14:
 

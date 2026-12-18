@@ -38,7 +38,7 @@ Gradle 9.7.1 (Apache-2.0, https://gradle.org) runs the build; its wrapper is che
 
 | Name | Id | Version | Licence | URL | Used for |
 |---|---|---|---|---|---|
-| Shapely | `shapely` | 2.2.0 | BSD-3-Clause | https://shapely.readthedocs.io/ | Polygon predicates and distances in the reference oracle |
+| Shapely | `shapely` | 2.2.0 | BSD-3-Clause | https://shapely.readthedocs.io/ | Polygon topology predicates in the reference oracle |
 | NumPy | `numpy` | 2.5.5 | BSD-3-Clause and bundled notices | https://numpy.org/ | Shapely runtime dependency |
 | GEOS | Shapely wheel bundle | wheel-specific | LGPL-2.1-or-later | https://libgeos.org/ | Native geometry engine used by Shapely, not shipped in Android |
 
