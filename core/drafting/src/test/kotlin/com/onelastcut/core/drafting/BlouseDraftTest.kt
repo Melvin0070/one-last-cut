@@ -168,6 +168,43 @@ class BlouseDraftTest {
         assertTrue("templateId" in invalid(order.copy(templateId = "unknown")))
     }
 
+    @Test
+    fun emptyAllowancesReportAllRequiredClasses() {
+        val order = REFERENCE[1].order().copy(allowances = EdgeAllowances(emptyMap()))
+        assertEquals(
+            setOf("allowances.SIDE", "allowances.SHOULDER", "allowances.ARMHOLE", "allowances.NECK", "allowances.HEM"),
+            invalid(order),
+        )
+    }
+
+    @Test
+    fun missingAllowanceIsNotTreatedAsExplicitZero() {
+        val original = REFERENCE[1].order()
+        val withoutSide = original.allowances.byClass - AllowanceClass.SIDE
+        assertEquals(setOf("allowances.SIDE"), invalid(original.copy(allowances = EdgeAllowances(withoutSide))))
+        draft(original.copy(allowances = EdgeAllowances(withoutSide + (AllowanceClass.SIDE to Mm(0.0)))))
+    }
+
+    @Test
+    fun inactiveOptionalPieceDoesNotRequireItsAllowanceClass() {
+        val source = templateSource().replace("\"class\": \"NONE\"", "\"class\": \"JOIN\"")
+        val drafter = drafter(source)
+        val order = REFERENCE[1].order()
+        assertIs<DraftResult.Drafted>(drafter.draft(order))
+        val active = order.copy(options = order.options.copy(optionalPieces = setOf("patti")))
+        val result = assertIs<DraftResult.Invalid>(drafter.draft(active))
+        assertEquals(listOf("allowances.JOIN"), result.errors.map { it.field })
+    }
+
+    @Test
+    fun drawnModeIsRejectedEvenWhenTheLoadedTemplateDeclaresIt() {
+        val source = templateSource().replace("\"curve_mode\": \"envelope\"", "\"curve_mode\": \"drawn\"")
+        val order = REFERENCE[1].order()
+        val drawn = order.copy(options = order.options.copy(curveMode = CurveMode.DRAWN))
+        val result = assertIs<DraftResult.Invalid>(drafter(source).draft(drawn))
+        assertEquals(listOf("curveMode"), result.errors.map { it.field })
+    }
+
     private fun draft(order: Order): List<Piece> {
         val result = drafter().draft(order)
         return assertIs<DraftResult.Drafted>(result, result.toString()).pieces
@@ -176,9 +213,11 @@ class BlouseDraftTest {
     private fun invalid(order: Order): Set<String> =
         assertIs<DraftResult.Invalid>(drafter().draft(order)).errors.map { it.field }.toSet()
 
-    private fun drafter(): com.onelastcut.core.model.Drafter {
-        val entry = assertNotNull(javaClass.getResource("/templates/blouse.plain_darted.v1.json"))
-        val template = assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(entry.readText())).template
+    private fun templateSource(): String =
+        assertNotNull(javaClass.getResource("/templates/blouse.plain_darted.v1.json")).readText()
+
+    private fun drafter(source: String = templateSource()): TemplateDrafter {
+        val template = assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(source)).template
         return TemplateDrafter(template)
     }
 
