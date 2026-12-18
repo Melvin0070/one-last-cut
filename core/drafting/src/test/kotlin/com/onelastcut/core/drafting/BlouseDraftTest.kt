@@ -22,6 +22,7 @@ import com.onelastcut.core.model.Um
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToLong
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -210,7 +211,12 @@ class BlouseDraftTest {
         assertTrue(drawn.seamLine.vertices.winding() < envelope.seamLine.vertices.winding())
         val samples = drawn.draftPoints.filter { it.edges == setOf("neck") }
         assertTrue(samples.size > 2)
-        assertTrue(samples.all { it.at in drawn.seamLine.vertices })
+        assertTrue(samples.zipWithNext().all { (a, b) -> a.at.x.value < b.at.x.value })
+        assertTrue(
+            samples.all {
+                abs(it.at.y.value - 139.7 * (1 - (it.at.x.value / 127.0).let { t -> t * t })) < 0.003
+            },
+        )
         // At t=1/2, a quadratic with the changed control is halfway across, not three-quarters.
         assertTrue(samples.any { abs(it.at.x.value - 63.5) < 0.002 && abs(it.at.y.value - 104.775) < 0.002 })
         assertTrue(drawn.cutLine.vertices.all { it.x.value >= 0.0 })
@@ -262,11 +268,6 @@ class BlouseDraftTest {
         for (neighbor in listOf(cap[peakIndex - 1], cap[peakIndex + 1])) {
             assertTrue(abs((neighbor.y.value + 0.5) / (neighbor.x.value - peak.at.x.value)) < 0.03)
         }
-        assertTrue(
-            cap.drop(1).dropLast(1).all { at ->
-                sleeve.draftPoints.any { it.at == at && it.edges == setOf("cap") }
-            },
-        )
         for (i in 0..1_000) {
             val t = i / 1_000.0
             val x = 177.8 * t * t
@@ -287,6 +288,42 @@ class BlouseDraftTest {
         assertEquals(vertices.size, vertices.toSet().size)
         assertTrue(vertices.winding() > 0)
         assertEquals(vertices.toSet(), drawn.getValue("sleeve_r").seamLine.vertices.toSet())
+    }
+
+    @Test
+    fun drawnCapMarksFollowTheNominalQuadraticsWithoutSolverPaddingOrClosures() {
+        val order = REFERENCE[1].order()
+        val sleeves = draft(order.drawn()).filter { it.id.value in setOf("sleeve", "sleeve_r") }
+        assertEquals(2, sleeves.size)
+        for (sleeve in sleeves) {
+            val cap = sleeve.draftPoints.filter { "cap" in it.edges }
+            assertEquals("UL", cap.first().id)
+            assertEquals("UR", cap.last().id)
+            assertEquals(setOf(0.0, 355.6), setOf(cap.first().at.x.value, cap.last().at.x.value))
+            assertEquals(Mm(101.6), cap.first().at.y)
+            assertEquals(Mm(101.6), cap.last().at.y)
+            assertTrue(cap.first().edges.size == 2 && cap.last().edges.size == 2)
+            assertTrue(cap.size > 10)
+            val direction = if (sleeve.mirrorOf == null) 1 else -1
+            assertTrue(cap.zipWithNext().all { (a, b) -> direction * (b.at.x.value - a.at.x.value) > 0 })
+            assertEquals("CT", cap.single { it.at.x == Mm(177.8) }.id)
+            for (mark in cap.drop(1).dropLast(1)) {
+                assertEquals(setOf("cap"), mark.edges)
+                val x = minOf(mark.at.x.value, 355.6 - mark.at.x.value)
+                val t = sqrt(x / 177.8)
+                assertEquals(101.6 * (1 - t) * (1 - t), mark.at.y.value, absoluteTolerance = 0.01)
+                assertTrue(mark.at !in sleeve.seamLine.vertices)
+            }
+        }
+    }
+
+    @Test
+    fun loadedPointIdsCannotCollideWithGeneratedDrawnMarks() {
+        val source = templateSource().replace("\"UL\": [", "\"curve.cap.0\": [1, 1], \"UL\": [")
+        val result = assertIs<DraftResult.Drafted>(drafter(source).draft(REFERENCE[1].order().drawn()))
+        val points = result.pieces.single { it.id.value == "sleeve" }.draftPoints
+        assertEquals(PointMm(Mm(25.4), Mm(25.4)), points.single { it.id == "curve.cap.0" }.at)
+        assertEquals(points.size, points.map { it.id }.toSet().size)
     }
 
     @Test
