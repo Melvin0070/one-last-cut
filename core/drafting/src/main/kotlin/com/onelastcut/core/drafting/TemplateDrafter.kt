@@ -45,7 +45,8 @@ class TemplateDrafter(private val template: Template) : Drafter {
             errors +=
                 error("foldSchemes", "unsupported")
         }
-        if (options.curveMode != CurveMode.ENVELOPE || template.variants.curveMode != CurveMode.ENVELOPE) {
+        // A template can declare its preferred mode, but only an explicit order opts into DRAWN.
+        if (options.curveMode == CurveMode.ENVELOPE && template.variants.curveMode != CurveMode.ENVELOPE) {
             errors += error("curveMode", "unsupported")
         }
         if (options.boxMode) errors += error("boxMode", "unsupported")
@@ -101,18 +102,23 @@ class TemplateDrafter(private val template: Template) : Drafter {
         }
         val ring = mutableListOf<PointUm>()
         val widths = mutableListOf<Um>()
-        val marks = points.map { (id, at) ->
+        val namedMarks = points.mapValues { (id, at) ->
             val edges = spec.edges.filter { it.from == id || it.to == id }.map { it.id }.toSet()
             DraftPoint(id, at.mm(), edges, if (edges.size == 2) "mark.corner" else "mark.curve_point")
-        }.toMutableList()
+        }.toMutableMap()
+        val marks = mutableListOf<DraftPoint>()
+        val drawn = order.options.curveMode == CurveMode.DRAWN
         for (edge in spec.edges) {
             val start = points.getValue(edge.from)
             val end = points.getValue(edge.to)
+            var drawnRun: DrawnRun? = null
+            var peakMark: DraftPoint? = null
             val run = when (val shape = edge.shape) {
                 EdgeShape.Line -> listOf(start)
                 is EdgeShape.Concave -> {
-                    evaluator.point(shape.control) ?: return null
-                    listOf(start)
+                    val control = evaluator.point(shape.control) ?: return null
+                    if (drawn) drawnRun = drawnConcave(start, control, end) ?: return null
+                    drawnRun?.solver ?: listOf(start)
                 }
                 is EdgeShape.Convex -> {
                     val peak = evaluator.point(shape.controls.singleOrNull() ?: return null) ?: return null
@@ -121,12 +127,20 @@ class TemplateDrafter(private val template: Template) : Drafter {
                     ) {
                         return null
                     }
-                    val sample = points.entries.firstOrNull { it.value == peak && marks.any { m -> m.id == it.key } }
-                    if (sample != null) {
-                        val index = marks.indexOfFirst { it.id == sample.key }
-                        marks[index] = marks[index].copy(edges = setOf(edge.id))
+                    if (drawn) {
+                        val namedPeak = namedMarks.values.firstOrNull { it.at == peak.mm() && it.edges.isEmpty() }
+                        if (namedPeak != null) namedMarks.remove(namedPeak.id)
+                        peakMark = DraftPoint(
+                            namedPeak?.id ?: "curve:${edge.id}:peak", peak.mm(), setOf(edge.id), "mark.curve_point",
+                        )
+                        drawnRun = drawnCap(start, peak, end) ?: return null
+                        drawnRun.solver
+                    } else {
+                        points.entries.firstOrNull { it.value == peak }?.let { (id, _) ->
+                            namedMarks[id] = namedMarks.getValue(id).copy(edges = setOf(edge.id))
+                        }
+                        listOf(start, PointUm(start.x, peak.y), PointUm(end.x, peak.y))
                     }
-                    listOf(start, PointUm(start.x, peak.y), PointUm(end.x, peak.y))
                 }
             }
             val distance = if (edge.allowanceClass in zeroAllowances) {
@@ -134,8 +148,25 @@ class TemplateDrafter(private val template: Template) : Drafter {
             } else {
                 order.allowances.byClass.getValue(edge.allowanceClass).value
             }
+            if (drawn) {
+                marks += namedMarks.remove(edge.from) ?: return null
+                // The template identifier grammar excludes ':', so generated IDs cannot shadow named points.
+                drawnRun?.nominalInterior?.filter {
+                    it != start && it != end
+                }?.distinct()?.forEachIndexed { index, at ->
+                    marks += peakMark?.takeIf { it.at == at.mm() }
+                        ?: DraftPoint("curve:${edge.id}:$index", at.mm(), setOf(edge.id), "mark.curve_point")
+                }
+            }
             ring += run
             widths += List(run.size) { Um((distance * 1000).roundToLong()) }
+        }
+        marks += namedMarks.values
+        if (drawn && ring.any {
+                abs(it.x.value) > LIMIT_UM || abs(it.y.value) > LIMIT_UM || (fold != null && it.x.value < 0)
+            }
+        ) {
+            return null
         }
         if (ring.toSet().size != ring.size || ring.area() <= 0) return null
         val seam = PolygonRegionUm(PolygonUm(ring))
