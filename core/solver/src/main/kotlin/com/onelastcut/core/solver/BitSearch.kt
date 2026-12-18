@@ -41,6 +41,33 @@ internal class AnchorBits(size: Int, full: Boolean = false) {
         for (i in first / 64..last / 64) words[i] = words[i] or rangeMask(i, first, last)
     }
 
+    fun clearRange(first: Int, end: Int) {
+        if (first >= end) return
+        for (i in first / 64..(end - 1) / 64) words[i] = words[i] and rangeMask(i, first, end - 1).inv()
+    }
+
+    fun clearShifted(first: Int, source: AnchorBits, sourceFirst: Int, length: Int, limit: Limit) {
+        var dest = first
+        val end = first + length
+        while (dest < end) {
+            limit.poll()
+            val word = dest / 64
+            val shift = dest % 64
+            val count = minOf(64 - shift, end - dest)
+            if (words[word] != 0L) {
+                val start = sourceFirst + dest - first
+                val sourceWord = start / 64
+                val offset = start % 64
+                var slice = source.words[sourceWord] ushr offset
+                if (count > 64 - offset) slice = slice or (source.words[sourceWord + 1] shl (64 - offset))
+                // Only bits in the clipped span belong to this row and turn in both arrays.
+                val mask = (slice and (-1L ushr (64 - count))) shl shift
+                words[word] = words[word] and mask.inv()
+            }
+            dest += count
+        }
+    }
+
     fun covers(first: Int, last: Int): Boolean = (first / 64..last / 64).all { i ->
         val mask = rangeMask(i, first, last)
         words[i] and mask == mask
@@ -54,6 +81,57 @@ internal class AnchorBits(size: Int, full: Boolean = false) {
 }
 
 internal class Domain(val anchors: List<Anchor>, val area: BigInteger) {
+    private data class Span(val first: Int, val end: Int)
+
+    private var spans: List<Span>? = null
+
+    fun clearCollisions(bits: AnchorBits, x: Int, y: Int, limit: Limit, maskFor: (Shape) -> CollisionMask?) {
+        var live = bits.next(0)
+        if (live < 0) return
+        val ranges = spans ?: buildSpans(limit).also { spans = it }
+        var shape: Shape? = null
+        var mask: CollisionMask? = null
+        var i = 0
+        while (live >= 0) {
+            limit.poll()
+            if (live >= ranges[i].end) {
+                // Stay proportional to live spans when pruning leaves scattered candidates.
+                val pos = ranges.binarySearch(fromIndex = i + 1) { (first, end) ->
+                    when {
+                        live < first -> 1
+                        live >= end -> -1
+                        else -> 0
+                    }
+                }
+                i = pos
+            }
+            val (first, end) = ranges[i++]
+            val anchor = anchors[first]
+            if (shape !== anchor.shape) {
+                shape = anchor.shape
+                mask = maskFor(anchor.shape)
+            }
+            mask?.clearSpan(bits, first, end, anchor.x - x, anchor.y - y, limit)
+            live = bits.next(end)
+        }
+    }
+
+    private fun buildSpans(limit: Limit): List<Span> = buildList {
+        if (anchors.isEmpty()) return@buildList
+        var first = 0
+        for (i in 1 until anchors.size) {
+            limit.poll()
+            val prev = anchors[i - 1]
+            val curr = anchors[i]
+            // A gap changes the mapping from coordinate offsets to packed indices.
+            if (curr.shape !== prev.shape || curr.y != prev.y || curr.x != prev.x + 1) {
+                add(Span(first, i))
+                first = i
+            }
+        }
+        add(Span(first, anchors.size))
+    }
+
     // Sorted by turn, then y, then x. An anchor's index also gives the symmetry order.
     fun has(shape: Shape, x: Int, y: Int): Boolean = anchors.binarySearch {
         when {
@@ -64,7 +142,7 @@ internal class Domain(val anchors: List<Anchor>, val area: BigInteger) {
     } >= 0
 }
 
-private class CollisionMask(a: List<Run>, b: List<Run>, limit: Limit) {
+internal class CollisionMask(a: List<Run>, b: List<Run>, limit: Limit) {
     private val x0 = a.minOf { it.first } - b.maxOf { it.last }
     private val y0 = a.first().y - b.last().y
     private val width = a.maxOf { it.last } - b.minOf { it.first } - x0 + 1
@@ -87,6 +165,15 @@ private class CollisionMask(a: List<Run>, b: List<Run>, limit: Limit) {
         val x = dx - x0
         val y = dy - y0
         return x in 0 until width && y in 0 until height && set[y * width + x]
+    }
+
+    fun clearSpan(bits: AnchorBits, first: Int, end: Int, dx: Int, dy: Int, limit: Limit) {
+        val row = dy - y0
+        if (row !in 0 until height) return
+        val x = dx - x0
+        val left = maxOf(0, -x)
+        val right = minOf(end - first, width - x)
+        if (left < right) bits.clearShifted(first + left, set, row * width + x + left, right - left, limit)
     }
 }
 
@@ -142,17 +229,27 @@ internal class BitSearch(
         for (j in static.indices) {
             if (placed[j] < 0) {
                 next[j].copyFrom(live[j])
-                var k = live[j].next(0)
-                while (k >= 0) {
-                    limit.poll()
-                    val other = static[j].anchors[k]
-                    if ((equivalent[i][j] && (if (i < j) order > k else order < k)) ||
-                        collides(anchor, anchor.x, anchor.y, other)
-                    ) {
-                        next[j].clear(k)
+                val domain = static[j]
+                if (kind == GridKind.EXACT) {
+                    var k = live[j].next(0)
+                    while (k >= 0) {
+                        limit.poll()
+                        if ((equivalent[i][j] && (if (i < j) order > k else order < k)) ||
+                            collides(anchor, anchor.x, anchor.y, domain.anchors[k])
+                        ) {
+                            next[j].clear(k)
+                        }
+                        k = live[j].next(k + 1)
                     }
-                    k = live[j].next(k + 1)
+                } else {
+                    if (equivalent[i][j]) {
+                        if (i < j) next[j].clearRange(0, order) else next[j].clearRange(order + 1, domain.anchors.size)
+                    }
+                    if (anchor.shape.mask.isNotEmpty()) {
+                        domain.clearCollisions(next[j], anchor.x, anchor.y, limit) { collisionMask(anchor.shape, it) }
+                    }
                 }
+                limit.poll()
                 if (next[j].next(0) < 0) return false
             }
         }
@@ -201,15 +298,18 @@ internal class BitSearch(
             // Moving both shapes by -a's translation preserves separation.
             return !separated(a, b, other.x - x, other.y - y)
         }
-        if (a.mask.isEmpty() || b.mask.isEmpty()) return false
+        return collisionMask(a, b)?.get(other.x - x, other.y - y) ?: false
+    }
+
+    private fun collisionMask(a: Shape, b: Shape): CollisionMask? {
+        if (a.mask.isEmpty() || b.mask.isEmpty()) return null
         val key = (a.index.toLong() shl 32) or b.index.toLong()
-        val mask = collisions.getOrPut(key) {
+        return collisions.getOrPut(key) {
             CollisionMask(a.mask, b.mask, limit).also {
                 collisionCells += it.size
                 requireSolver(collisionCells <= 64 * CELL_CAP, "Total collision mask cap")
             }
         }
-        return mask[other.x - x, other.y - y]
     }
 
     private fun separated(a: Shape, b: Shape, dx: Int, dy: Int): Boolean =
