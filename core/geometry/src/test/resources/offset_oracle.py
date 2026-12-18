@@ -32,15 +32,8 @@ def reference(rings, distance):
             shift = (-dy * side * abs(width) / length, dx * side * abs(width) / length)
             shifts.append(shift)
             if width:
-                # Overlap nominally coincident seams/end caps by the documented 2 µm grid overlap
-                # to avoid numerical spurs at the seam.
-                pad = 2 if not outward else 0
-                ax, ay = a[0] - dx * pad / length, a[1] - dy * pad / length
-                bx, by = b[0] + dx * pad / length, b[1] + dy * pad / length
-                bx_back, by_back = dy * side * pad / length, -dx * side * pad / length
                 pieces.append(Polygon([
-                    (ax + bx_back, ay + by_back), (bx + bx_back, by + by_back),
-                    (bx + shift[0], by + shift[1]), (ax + shift[0], ay + shift[1]),
+                    a, b, (b[0] + shift[0], b[1] + shift[1]), (a[0] + shift[0], a[1] + shift[1]),
                 ]))
         for i, b in enumerate(ring):
             a, c = ring[i - 1], ring[(i + 1) % len(ring)]

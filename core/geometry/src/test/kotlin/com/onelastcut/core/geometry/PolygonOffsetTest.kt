@@ -12,6 +12,47 @@ import kotlin.test.assertTrue
 
 class PolygonOffsetTest {
     @Test
+    fun `an inward strip does not remove the untouched arm across a narrow notch`() {
+        val actual = narrowNotch.offsetEdges(notchWidths).regions().single()
+        assertEquals(notchExpected.vertices.toSet(), actual.outer.vertices.toSet())
+    }
+
+    @Test
+    fun `micro erosion retains a representable triangle`() {
+        val actual = microTriangle.offset(Um(-1)).regions().single()
+        assertEquals(ring(1, 1, 3, 1, 1, 3).vertices.toSet(), actual.outer.vertices.toSet())
+    }
+
+    @Test
+    fun `wide regions retain micrometre features in directional erosion`() {
+        fun wide(ring: PolygonUm) = PolygonUm(
+            ring.vertices.map { if (it.x == Um(0)) it.copy(x = Um(-100_000_000)) else it },
+        )
+        val shape = PolygonRegionUm(wide(narrowNotch.outer))
+        val expected = wide(notchExpected)
+        val actual = shape.offsetEdges(notchWidths).regions().single().outer
+        assertEquals(expected.vertices.toSet(), actual.vertices.toSet())
+    }
+
+    @Test
+    fun `micro erosion works near the frame limits`() {
+        for (origin in listOf(-100_000_000L, 99_999_995L)) {
+            val shape = PolygonRegionUm(ring(origin, origin, origin + 5, origin, origin, origin + 5))
+            val actual = shape.offset(Um(-1)).regions().single()
+            val expected = ring(origin + 1, origin + 1, origin + 3, origin + 1, origin + 1, origin + 3)
+            assertEquals(expected.vertices.toSet(), actual.outer.vertices.toSet())
+        }
+    }
+
+    @Test
+    fun `growth beyond the frame is rejected instead of returning unusable geometry`() {
+        val shape = PolygonRegionUm(ring(99_999_990, 0, 100_000_000, 0, 100_000_000, 10, 99_999_990, 10))
+        val range = OffsetResult.Invalid(OffsetResult.Reason.RANGE)
+        assertEquals(range, shape.offset(Um(1)))
+        assertEquals(range, shape.offsetEdges(listOf(Um(0), Um(1), Um(0), Um(0))))
+    }
+
+    @Test
     fun `erosion can split or erase a region`() {
         assertEquals(2, dumbbell.offset(Um(-2_000)).regions().size)
         assertEquals(emptyList(), dumbbell.offset(Um(-12_000)).regions())
@@ -69,14 +110,18 @@ class PolygonOffsetTest {
                     for (sign in listOf(-1, 1)) {
                         val distances = List(count) { if (it == 0) Um(0) else Um(sign * random.nextLong(400, 4_500)) }
                         val json = distances.joinToString(",", "[", "]") { it.value.toString() }
-                        input.println(case(seed, index, shape, json, shape.offsetEdges(distances).regions()))
+                        val actual = shape.offsetEdges(distances).regions("$index $json ${shape.json()}")
+                        input.println(case(seed, index, shape, json, actual))
                     }
                 }
+                val widths = notchWidths.joinToString(",", "[", "]") { it.value.toString() }
+                input.println(case(seed, 63, narrowNotch, widths, narrowNotch.offsetEdges(notchWidths).regions()))
+                input.println(case(seed, 64, microTriangle, "-1", microTriangle.offset(Um(-1)).regions()))
             }
             val process = ProcessBuilder(python, reference.path).redirectInput(batch).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().use { it.readText() }
             assertEquals(0, process.waitFor(), output)
-            assertTrue(output.contains("441 comparisons"), output)
+            assertTrue(output.contains("443 comparisons"), output)
             print(output)
         } finally {
             reference.delete()
@@ -93,6 +138,15 @@ class PolygonOffsetTest {
         ring.vertices.joinToString(",", "[", "]") { "[${it.x.value},${it.y.value}]" }
     }
 
+    private val narrowNotch = PolygonRegionUm(
+        ring(0, 0, 5_003, 0, 5_003, 10_000, 5_002, 10_000, 5_002, 100, 5_001, 100, 5_001, 10_000, 0, 10_000),
+    )
+    private val notchExpected = ring(
+        0, 0, 5_003, 0, 5_003, 10_000, 5_002, 10_000, 5_002, 100, 4_001, 100, 4_001, 10_000, 0, 10_000,
+    )
+    private val notchWidths = List(8) { Um(if (it == 5) -1_000 else 0) }
+    private val microTriangle = PolygonRegionUm(ring(0, 0, 5, 0, 0, 5))
+
     private val dumbbell = PolygonRegionUm(
         ring(
             0, 0, 20_000, 0, 20_000, 9_000, 30_000, 9_000, 30_000, 0, 50_000, 0,
@@ -108,4 +162,4 @@ class PolygonOffsetTest {
 
 private fun ring(vararg xy: Long) = PolygonUm(xy.toList().chunked(2).map { PointUm(Um(it[0]), Um(it[1])) })
 
-private fun OffsetResult.regions() = assertIs<OffsetResult.Offset>(this).regions
+private fun OffsetResult.regions(context: String = "") = assertIs<OffsetResult.Offset>(this, "$context: $this").regions
