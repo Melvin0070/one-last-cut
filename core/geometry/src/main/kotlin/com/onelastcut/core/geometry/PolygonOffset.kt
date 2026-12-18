@@ -18,6 +18,8 @@ import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.Um
 import java.math.BigInteger
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToLong
 
@@ -34,24 +36,27 @@ sealed interface OffsetResult {
  * Round-join offset. Positive grows material and negative erodes it, including around holes.
  * Arcs use a 2 µm chord tolerance before whole-µm quantisation. Offsets are geometric approximations,
  * not a certificate of guard clearance: verify against the original geometry for a cut verdict.
- * Coordinates and distances must each lie within ±100 m of the frame origin.
+ * Input and output coordinates, and distances, must each lie within ±100 m of the frame origin.
  */
 fun PolygonRegionUm.offset(distance: Um): OffsetResult {
     if (!inRange(distance.value)) return invalid(OffsetResult.Reason.RANGE)
     if (!coordinatesInRange()) return invalid(OffsetResult.Reason.RANGE)
     val paths = validatedPaths() ?: return invalidRegion()
     if (distance.value == 0L) return OffsetResult.Offset(listOf(this))
+    val scale = clippingScale(paths, abs(distance.value))
     val tree = PolyTree64()
-    val offset = ClipperOffset(2.0, minOf(2.0, abs(distance.value) / 2.0))
-    offset.addPaths(paths, JoinType.Round, EndType.Polygon)
-    offset.execute(distance.value.toDouble(), tree)
-    return if (distance.value > 0 && tree.count == 0) invalid(OffsetResult.Reason.CLIPPING_FAILED) else tree.result()
+    val offset = ClipperOffset(2.0, minOf(2.0, abs(distance.value) / 2.0) * scale)
+    offset.addPaths(paths.scaled(scale), JoinType.Round, EndType.Polygon)
+    if (!offset.executeChecked((distance.value * scale).toDouble(), tree) || (distance.value > 0 && tree.count == 0)) {
+        return invalid(OffsetResult.Reason.CLIPPING_FAILED)
+    }
+    return tree.result(scale)
 }
 
 /**
  * Signed strip widths in original vertex order, outer first and then each hole. All nonzero widths
  * must have the same sign. Growth unions strips and convex bevels with the material; erosion removes
- * strips and corresponding bevels at reentrant corners. An inward strip overlaps its source edge and ends by 2 µm to avoid uncut slivers.
+ * strips and corresponding bevels at reentrant corners. Strips stop at their original edge endpoints.
  * Overlay runs on a sub-micrometre grid, then its output is rounded to whole µm.
  * Unlike [offset], this uses bevels even when neighbouring widths are equal.
  */
@@ -65,18 +70,19 @@ fun PolygonRegionUm.offsetEdges(distances: List<Um>): OffsetResult {
     val paths = validatedPaths() ?: return invalidRegion()
     if (distances.all { it.value == 0L }) return OffsetResult.Offset(listOf(this))
 
+    val scale = clippingScale(paths, distances.maxOf { abs(it.value) })
     var start = 0
     val strips = Paths64()
     for ((index, ring) in rings.withIndex()) {
         val vertices = ring.vertices.map { Point64(it.x.value, it.y.value) }
         val materialOnLeft = (areaSign(vertices) > 0) == (index == 0)
         val left = if (inward) materialOnLeft else !materialOnLeft
-        addStrips(strips, vertices, distances.subList(start, start + vertices.size), left, inward)
+        addStrips(strips, vertices, distances.subList(start, start + vertices.size), left, scale)
         start += vertices.size
     }
     val clipper = Clipper64()
     clipper.setPreserveCollinear(false)
-    clipper.addSubject(Paths64(paths.map { path -> Path64(path.map { it.scaled() }) }))
+    clipper.addSubject(paths.scaled(scale))
     val type = if (inward) {
         clipper.addClip(strips)
         ClipType.Difference
@@ -86,33 +92,23 @@ fun PolygonRegionUm.offsetEdges(distances: List<Um>): OffsetResult {
     }
     val tree = PolyTree64()
     if (!clipper.execute(type, FillRule.NonZero, tree)) return invalid(OffsetResult.Reason.CLIPPING_FAILED)
-    return tree.result(EDGE_SCALE)
+    return tree.result(scale)
 }
 
-private fun addStrips(result: Paths64, ring: List<Point64>, widths: List<Um>, left: Boolean, inward: Boolean) {
+private fun addStrips(result: Paths64, ring: List<Point64>, widths: List<Um>, left: Boolean, scale: Long) {
     val shifted = ring.indices.map { index ->
         val a = ring[index]
         val b = ring[(index + 1) % ring.size]
         val dx = (b.x - a.x).toDouble()
         val dy = (b.y - a.y).toDouble()
         val normal = (if (left) 1 else -1) / hypot(dx, dy)
-        val width = abs(widths[index].value) * EDGE_SCALE
+        val width = abs(widths[index].value) * scale
         val shiftX = (-dy * normal * width).roundToLong()
         val shiftY = (dx * normal * width).roundToLong()
-        val start = Point64(a.x * EDGE_SCALE + shiftX, a.y * EDGE_SCALE + shiftY)
-        val end = Point64(b.x * EDGE_SCALE + shiftX, b.y * EDGE_SCALE + shiftY)
+        val start = Point64(a.x * scale + shiftX, a.y * scale + shiftY)
+        val end = Point64(b.x * scale + shiftX, b.y * scale + shiftY)
         if (width != 0L) {
-            // Overlap the seam by a quantisation cell so rounding intersections cannot leave a long sliver.
-            val backX = if (!inward) 0 else (dy * normal * 2 * EDGE_SCALE).roundToLong()
-            val backY = if (!inward) 0 else (-dx * normal * 2 * EDGE_SCALE).roundToLong()
-            val alongX = if (!inward) 0 else (2 * EDGE_SCALE * dx / hypot(dx, dy)).roundToLong()
-            val alongY = if (!inward) 0 else (2 * EDGE_SCALE * dy / hypot(dx, dy)).roundToLong()
-            val baseA = Point64(a.x * EDGE_SCALE + backX - alongX, a.y * EDGE_SCALE + backY - alongY)
-            val baseB = Point64(b.x * EDGE_SCALE + backX + alongX, b.y * EDGE_SCALE + backY + alongY)
-            result.addPositive(
-                baseA, baseB,
-                Point64(end.x + alongX, end.y + alongY), Point64(start.x - alongX, start.y - alongY),
-            )
+            result.addPositive(a.scaled(scale), b.scaled(scale), end, start)
         }
         start to end
     }
@@ -121,7 +117,7 @@ private fun addStrips(result: Paths64, ring: List<Point64>, widths: List<Um>, le
         val corner = ring[index]
         val cross = cross(ring[previous], corner, ring[(index + 1) % ring.size])
         if ((left && cross < 0) || (!left && cross > 0)) {
-            result.addPositive(corner.scaled(), shifted[previous].second, shifted[index].first)
+            result.addPositive(corner.scaled(scale), shifted[previous].second, shifted[index].first)
         }
     }
 }
@@ -213,7 +209,7 @@ private fun areaSign(points: List<Point64>): Int = points.indices.fold(BigIntege
     area + BigInteger.valueOf(a.x) * BigInteger.valueOf(b.y) - BigInteger.valueOf(a.y) * BigInteger.valueOf(b.x)
 }.signum()
 
-private fun PolyTree64.result(scale: Long = 1): OffsetResult {
+private fun PolyTree64.result(scale: Long): OffsetResult {
     val regions = mutableListOf<PolygonRegionUm>()
     fun visit(container: PolyPath64) {
         for (i in 0 until container.count) {
@@ -224,22 +220,65 @@ private fun PolyTree64.result(scale: Long = 1): OffsetResult {
         }
     }
     visit(this)
-    if (regions.any { it.validatedPaths() == null }) return invalid(OffsetResult.Reason.QUANTIZATION)
+    if (regions.any { !it.coordinatesInRange() }) return invalid(OffsetResult.Reason.RANGE)
+    val paths = regions.map { it.validatedPaths() ?: return invalid(OffsetResult.Reason.QUANTIZATION) }
+    for ((index, region) in paths.withIndex()) {
+        for (prior in 0 until index) {
+            val other = paths[prior]
+            if (region.any { ring -> other.any { edgesTouch(ring, it) } } ||
+                region.first().first().insideMaterial(other) || other.first().first().insideMaterial(region)
+            ) {
+                return invalid(OffsetResult.Reason.QUANTIZATION)
+            }
+        }
+    }
     return OffsetResult.Offset(regions)
 }
 
+private fun Point64.insideMaterial(paths: Paths64): Boolean =
+    Clipper.pointInPolygon(this, paths.first()) == PointInPolygonResult.IsInside &&
+        paths.drop(1).none { Clipper.pointInPolygon(this, it) == PointInPolygonResult.IsInside }
+
 private fun Path64.toRing(scale: Long): PolygonUm {
-    val quantized = Path64(
-        map {
-            Point64((it.x.toDouble() / scale).roundToLong(), (it.y.toDouble() / scale).roundToLong())
-        },
+    val rounded = Path64(
+        map { Point64((it.x.toDouble() / scale).roundToLong(), (it.y.toDouble() / scale).roundToLong()) },
     )
-    return PolygonUm(Clipper.trimCollinear(quantized).map { PointUm(Um(it.x), Um(it.y)) })
+    var quantized = Clipper.trimCollinear(rounded)
+    // Nearest rounding can turn a shallow but long wedge into a self-intersection. Try an
+    // adjacent lattice point for one vertex, without erasing the wedge or changing topology.
+    if (!isSimple(quantized)) {
+        val winding = areaSign(this)
+        search@ for ((i, point) in withIndex()) {
+            val x = point.x.toDouble() / scale
+            val y = point.y.toDouble() / scale
+            for (xx in listOf(floor(x), ceil(x))) {
+                for (yy in listOf(floor(y), ceil(y))) {
+                    val candidate = Path64(rounded)
+                    candidate[i] = Point64(xx.toLong(), yy.toLong())
+                    val trimmed = Clipper.trimCollinear(candidate)
+                    if (isSimple(trimmed) && areaSign(trimmed) == winding) {
+                        quantized = trimmed
+                        break@search
+                    }
+                }
+            }
+        }
+    }
+    return PolygonUm(quantized.map { PointUm(Um(it.x), Um(it.y)) })
 }
 
-private const val EDGE_SCALE = 1_024L
+private fun clippingScale(paths: Paths64, maxWidth: Long): Long {
+    // Clipper's self-intersection cleanup sums three Long products of coordinate sums/differences.
+    // At this bound 3 * (2 * bound)^2 fits in Long. Round joins and strips stay within maxWidth.
+    val extent = paths.maxOf { path -> path.maxOf { maxOf(abs(it.x), abs(it.y)) } } + maxWidth
+    var scale = 1_024L
+    while (extent * scale > 800_000_000L) scale /= 2
+    return scale
+}
 
-private fun Point64.scaled() = Point64(x * EDGE_SCALE, y * EDGE_SCALE)
+private fun Paths64.scaled(scale: Long) = Paths64(map { path -> Path64(path.map { it.scaled(scale) }) })
+
+private fun Point64.scaled(scale: Long) = Point64(x * scale, y * scale)
 
 private fun inRange(value: Long): Boolean = value in -100_000_000L..100_000_000L
 

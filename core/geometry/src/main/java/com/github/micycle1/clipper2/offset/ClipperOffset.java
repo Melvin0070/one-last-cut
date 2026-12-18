@@ -203,9 +203,9 @@ public class ClipperOffset {
 		return result;
 	}
 
-	private void ExecuteInternal(double delta) {
+	private boolean ExecuteInternal(double delta) {
 		if (groupList.isEmpty()) {
-			return;
+			return true;
 		}
 		solution.ensureCapacity(CalcSolutionCapacity());
 
@@ -216,7 +216,7 @@ public class ClipperOffset {
 					solution.add(path);
 				}
 			}
-			return;
+			return true;
 		}
 		this.delta = delta;
 		this.mitLimSqr = (miterLimit <= 1 ? 2.0 : 2.0 / Clipper.sqr(miterLimit));
@@ -225,7 +225,7 @@ public class ClipperOffset {
 			DoGroupOffset(group);
 		}
 		if (groupList.isEmpty()) {
-			return;
+			return true;
 		}
 
 		boolean pathsReversed = CheckPathsReversed();
@@ -238,9 +238,9 @@ public class ClipperOffset {
 		c.setReverseSolution(reverseSolution != pathsReversed);
 		c.addSubject(this.solution);
 		if (solutionTree != null) {
-			c.execute(ClipType.Union, fillRule, solutionTree);
+			return c.execute(ClipType.Union, fillRule, solutionTree);
 		} else {
-			c.execute(ClipType.Union, fillRule, this.solution);
+			return c.execute(ClipType.Union, fillRule, this.solution);
 		}
 	}
 
@@ -269,10 +269,15 @@ public class ClipperOffset {
 	}
 
 	public void execute(double delta, PolyTree64 solutionTree) {
+		executeChecked(delta, solutionTree);
+	}
+
+	// Expose cleanup failure so callers can distinguish it from a legitimate empty erosion.
+	public boolean executeChecked(double delta, PolyTree64 solutionTree) {
 		solutionTree.clear();
 		this.solutionTree = solutionTree;
 		solution.clear();
-		ExecuteInternal(delta);
+		return ExecuteInternal(delta);
 	}
 
 	public final double getArcTolerance() {
