@@ -94,6 +94,28 @@ class OracleTest(unittest.TestCase):
         self.assertEqual(decide(case(10, 10, [piece("p", 10, 10)],
                                      boundary_guard_um=1)).verdict, "no_fit_on_grid")
 
+    def test_guard_rejects_distance_that_rounds_up_to_threshold(self):
+        n = 2**30
+        # The sole anchor's minimum distance is 2n/sqrt(n²+1), strictly less than 2.
+        problem = case(20, n + 20, [piece("p", 1, 1)], grid_origin_um=[0, 0],
+                       blocked=[[[0, 0], [1, n], [-1, n]]], boundary_guard_um=2)
+        problem["grid_um"] = 2 * n
+        problem["cloth"] = rectangle(-10, -10, 20, n + 20)
+        problem["pieces"][0]["outline"] = rectangle(2, -1, 1, 1)
+        result = decide(problem)
+        self.assertEqual(result.checks, 1)
+        self.assertEqual(result.verdict, "no_fit_on_grid")
+
+    def test_budget_stops_before_feasible_join(self):
+        join = {"id": "split", "replace": "panel",
+                "halves": [piece("left", 10, 10), piece("right", 10, 10)]}
+        problem = case(10, 20, [piece("panel", 20, 10)], joins=[join])
+        result = decide(problem, max_checks=2)
+        self.assertEqual(result.verdict, "unresolved")
+        self.assertEqual(result.checks, 2)
+        self.assertEqual(result.placements, ())
+        self.assertEqual(decide(problem, max_checks=3).verdict, "fits_join")
+
     def test_invalid_and_interrupted_are_not_negative(self):
         problem = case(20, 10, [piece("p", 10, 10)])
         for bad in ({"grid_um": True}, {"grid_um": 0}, {"pieces": []},
