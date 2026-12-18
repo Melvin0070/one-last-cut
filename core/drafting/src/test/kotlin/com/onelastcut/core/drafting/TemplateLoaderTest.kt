@@ -40,18 +40,40 @@ class TemplateLoaderTest {
             ("[10, 40]" to "[40, 10]") to "measurements.W.range",
             ("W / 2" to "UNDECLARED / 2") to "derived.half",
             ("W / 2" to "offset / 2") to "derived.offset",
+            ("W / 2" to "band(W, [10:2, 5:none])") to "derived.half",
             ("max(half, 1/2)" to "external(half)") to "derived.offset",
             ("[\"offset\", 0]" to "[\"offset +\", 0]") to "pieces.panel.points.B[0]",
             ("\"to\": \"B\"" to "\"to\": \"Z\"") to "pieces.panel.edges[0].to",
             ("\"from\": \"B\"" to "\"from\": \"A\"") to "pieces.panel.edges[1].from",
             ("\"fold\": \"fold\"" to "\"fold\": \"side\"") to "pieces.panel.fold",
             ("[\"top\"]" to "[\"missing\"]") to "pieces.panel.border_capable[0]",
+            ("[0, 180]" to "[0, 0]") to "pieces.panel.turns[1]",
+            ("\"required\": true" to "\"required\": \"true\"") to "measurements.W.required",
+            ("\"required\": true" to "\"requred\": true") to "measurements.W.requred",
         )
         for ((replacement, field) in cases) {
             val (old, new) = replacement
             val invalid = assertIs<TemplateLoadResult.Invalid>(TemplateLoader.load(template.replace(old, new)))
             assertEquals(field, invalid.field)
         }
+    }
+
+    @Test
+    fun preservesRulesBandsJoinsAndVariantOrder() {
+        val options = """
+            "rules": [{"warn": "W >= 10 and W < 40", "field": "W", "message": "width.warning"}],
+            "joins": {"centre": {"worn": "join.centre", "split": {"fold": "panel"}}},
+            "variants": {"fold_schemes": ["gate", "flat"], "border": ["none", "panel.top"]},
+        """.trimIndent()
+        val source = template.replace("\"pieces\":", "$options\n\"pieces\":")
+            .replace("max(half, 1/2)", "band(half, [5:1/2, 20:none])")
+        val result = assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(source)).template
+        val band = assertIs<Expr.Band>(result.derived.getValue("offset"))
+        assertEquals(listOf(BandEntry(5.0, 0.5), BandEntry(20.0, null)), band.entries)
+        assertEquals(2, assertIs<Condition.All>(result.rules.single().condition).conditions.size)
+        assertEquals(JoinSplit.Fold("panel"), result.joins.getValue("centre").split)
+        assertEquals(listOf("GATE", "FLAT"), result.variants.foldSchemes.map { it.name })
+        assertEquals(listOf("none", "panel.top"), result.variants.borders.map { it.value })
     }
 
     @Test
