@@ -115,6 +115,26 @@ class TemplateLoaderTest {
     }
 
     @Test
+    fun rejectsLongDerivedChainsRegardlessOfDeclarationOrder() {
+        val definitions = (0..64).map { index ->
+            val expression = if (index == 0) "1" else "d${index - 1}"
+            "\"d$index\": \"$expression\""
+        }
+        for (entries in listOf(definitions, definitions.reversed())) {
+            val source = template.replace("\"derived\": {", "\"derived\": {${entries.joinToString()}, ")
+            val result = assertIs<TemplateLoadResult.Invalid>(TemplateLoader.load(source))
+            assertEquals("derived.d64", result.field)
+        }
+    }
+
+    @Test
+    fun rejectsRawControlCharactersButAcceptsEscapedWhitespace() {
+        val invalid = assertIs<TemplateLoadResult.Invalid>(TemplateLoader.load(template.replace("W / 2", "W\n/ 2")))
+        assertEquals("derived.half", invalid.field)
+        assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(template.replace("W / 2", "W\\n/ 2")))
+    }
+
+    @Test
     fun rejectsAmbiguousAllowanceIdentifiersInJoinConditions() {
         val options = """
             "joins": {"centre": {"worn": "join.centre", "split": {"fold": "panel"}, "requires": "SIDE >= 1"}},
