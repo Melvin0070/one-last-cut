@@ -23,7 +23,7 @@ internal class JsonKeys(private val source: String) {
                 if (!accept('}')) {
                     do {
                         space()
-                        val rawKey = string()
+                        val rawKey = string(path)
                         val key = (Json.parseToJsonElement(rawKey) as JsonPrimitive).content
                         val child = if (path.isEmpty()) key else "$path.$key"
                         if (!seen.add(key)) throw InvalidField(child.ifEmpty { "$" }, "Duplicate field")
@@ -43,7 +43,7 @@ internal class JsonKeys(private val source: String) {
                     expect(']')
                 }
             }
-            '"' -> string()
+            '"' -> string(path)
             else -> {
                 val start = index
                 while (index < source.length && source[index] !in " \t\r\n,]}") index++
@@ -52,17 +52,24 @@ internal class JsonKeys(private val source: String) {
         }
     }
 
-    private fun string(): String {
+    private fun string(path: String): String {
         val start = index
         if (source.getOrNull(index++) != '"') malformed()
         while (index < source.length) {
             when (source[index++]) {
-                '\\' -> index++
+                in '\u0000'..'\u001f' -> rawControl(path)
+                '\\' -> {
+                    if (source.getOrNull(index)?.let { it < ' ' } == true) rawControl(path)
+                    index++
+                }
                 '"' -> return source.substring(start, index)
             }
         }
         malformed()
     }
+
+    private fun rawControl(path: String): Nothing =
+        throw InvalidField(path.ifEmpty { "$" }, "Unescaped control character in JSON string")
 
     private fun space() {
         while (index < source.length && source[index] in " \t\r\n") index++

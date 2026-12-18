@@ -31,6 +31,7 @@ private class Reader {
     private var measurements = emptyMap<String, MeasurementSpec>()
     private var derivedFields = emptyMap<String, Field>()
     private val derived = linkedMapOf<String, Expr>()
+    private val depths = mutableMapOf<String, Int>()
     private val active = mutableSetOf<String>()
 
     fun read(root: Field): Template {
@@ -43,7 +44,7 @@ private class Reader {
         derivedFields = root["derived"].optionalEntries(expressionNames = true)
         for ((key, field) in derivedFields) {
             if (key in measurements) field.fail("Identifier is already a measurement")
-            derive(key, field)
+            derive(key, field, field)
         }
         val rules = root["rules"].optionalItems().map(::rule)
         val pieceFields = root["pieces"].entries()
@@ -77,23 +78,35 @@ private class Reader {
         )
     }
 
-    private fun derive(key: String, reference: Field) {
-        if (key in derived) return
+    private fun derive(key: String, reference: Field, root: Field): Int {
+        depths[key]?.let { return it }
         if (!active.add(key)) reference.fail("Cyclic reference to '$key'")
-        if (active.size > 64) reference.fail("Derived dependency chain is too long")
-        derived[key] = expr(derivedFields.getValue(key))
+        if (active.size > MAX_DERIVED_DEPTH) root.fail("Derived dependency chain is too long")
+        val field = derivedFields.getValue(key)
+        val dependencies = linkedSetOf<String>()
+        val expression = parser(field, condition = false) { dependencies.add(it) }.expression()
+        val depth = 1 + (dependencies.maxOfOrNull { derive(it, field, root) } ?: 0)
+        if (depth > MAX_DERIVED_DEPTH) field.fail("Derived dependency chain is too long")
+        derived[key] = expression
+        depths[key] = depth
         active.remove(key)
+        return depth
     }
 
     private fun expr(field: Field): Expr = parser(field, condition = false).expression()
 
-    private fun parser(field: Field, condition: Boolean, allowances: Boolean = false): ExpressionParser =
+    private fun parser(
+        field: Field,
+        condition: Boolean,
+        allowances: Boolean = false,
+        onDerived: (String) -> Unit = {},
+    ): ExpressionParser =
         ExpressionParser(if (condition) field.text() else field.expressionText(), { key ->
             val allowance = allowances && AllowanceClass.entries.any { it.name == key }
             when {
                 allowance && (key in derivedFields || key in measurements) ->
                     field.fail("Identifier '$key' also names an allowance class")
-                key in derivedFields -> derive(key, field)
+                key in derivedFields -> onDerived(key)
                 measurements[key]?.let { condition || it.use == MeasurementUse.DRAFT } == true -> Unit
                 allowance -> Unit
                 else -> field.fail("Unknown or unavailable identifier '$key'")
@@ -258,6 +271,8 @@ private class Reader {
         return VariantSpec(sleeve, borders, folds, curveMode)
     }
 }
+
+private const val MAX_DERIVED_DEPTH = 64
 
 internal class InvalidField(val path: String, val reason: String) : RuntimeException(null, null, false, false)
 
