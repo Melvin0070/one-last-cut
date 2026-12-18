@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.onelastcut.core.model.OrderEvent
+import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -16,7 +17,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class WalkState(val order: OrderState?, val events: List<OrderEvent>, val next: WalkStep?) {
+data class WalkState(
+    val order: OrderState?,
+    val events: List<OrderEvent>,
+    val next: WalkStep?,
+    val orderId: OrderId? = null,
+) {
     val closed get() = order == OrderState.DONE || order == OrderState.STOPPED
     val canStop get() = next != null && order != null && order != OrderState.INTAKE
 }
@@ -30,6 +36,7 @@ class WalkViewModel(app: Application) : AndroidViewModel(app) {
     private var watching: Job? = null
 
     val state: StateFlow<WalkState> = current
+    internal val runLog = OrderRunLog(graph.runLog)
 
     init {
         restart()
@@ -55,7 +62,7 @@ class WalkViewModel(app: Application) : AndroidViewModel(app) {
         watching = viewModelScope.launch {
             val id = walk.orderId.filterNotNull().first()
             combine(graph.orders.order(id), graph.orders.timeline(id), ::Pair).collect { (order, events) ->
-                current.update { it.copy(order = order.state, events = events) }
+                current.update { it.copy(order = order.state, events = events, orderId = id) }
             }
         }
         running = viewModelScope.launch {

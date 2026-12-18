@@ -1,0 +1,56 @@
+package com.onelastcut.app
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.Flow
+
+@Composable
+internal fun RunLogScreen(rows: Flow<List<RunLogRow>>, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val entries by rows.collectAsState(initial = null)
+    Scaffold { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(onBack) { Text(stringResource(R.string.log_back)) }
+            Text(stringResource(R.string.log_title), style = MaterialTheme.typography.headlineLarge)
+            Text(stringResource(R.string.log_temporary))
+            when (val recorded = entries) {
+                null -> Text(stringResource(R.string.log_loading))
+                else -> if (recorded.isEmpty()) {
+                    Text(stringResource(R.string.log_empty))
+                } else {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(recorded) { row ->
+                            Column {
+                                Text(stringResource(row.kind), style = MaterialTheme.typography.titleMedium)
+                                Text(row.time.toString())
+                                if (row.status != null) {
+                                    Text(stringResource(row.status, *row.details.toTypedArray()))
+                                } else if (row.details.isNotEmpty()) {
+                                    Text(row.details.joinToString(" · "))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

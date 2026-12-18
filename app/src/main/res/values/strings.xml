@@ -17,4 +17,22 @@
     <string name="step_approve">customer approves</string>
     <string name="step_cut">mark and cut</string>
     <string name="step_finish">finish</string>
+
+    <string name="log_title">Order run log</string>
+    <string name="log_back">Back to order</string>
+    <string name="log_temporary">Prototype: entries are held only while the app process runs. This is not saved order history.</string>
+    <string name="log_loading">Loading run log…</string>
+    <string name="log_empty">No run-log entries recorded for this order.</string>
+    <string name="log_capture_gate">Capture gate</string>
+    <string name="log_rectify">Rectification</string>
+    <string name="log_passed">Passed</string>
+    <string name="log_refused">Refused</string>
+    <string name="log_reading">Cloth reading</string>
+    <string name="log_inference">Model inference</string>
+    <string name="log_inference_details">%1$s · Requested: %2$s · Ran: %3$s</string>
+    <string name="log_inference_fallback_details">%1$s · Requested: %2$s · Ran: %3$s · Fallback reason: %4$s</string>
+    <string name="log_solve">Layout solve</string>
+    <string name="log_stale_check">Stale-plan check</string>
+    <string name="log_backend_self_test">Backend self-test</string>
+    <string name="log_session">Session</string>
 </resources>

@@ -21,6 +21,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -34,14 +39,38 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 val state by viewModel.state.collectAsState()
-                WalkScreen(state, onNext = viewModel::next, onStop = viewModel::stop, onRestart = viewModel::restart)
+                val orderId = state.orderId
+                var openLogFor by rememberSaveable { mutableStateOf<String?>(null) }
+                if (orderId != null && openLogFor == orderId.value) {
+                    key(orderId) {
+                        val rows = remember(orderId) { viewModel.runLog.rows(orderId) }
+                        RunLogScreen(rows) { openLogFor = null }
+                    }
+                } else {
+                    WalkScreen(
+                        state,
+                        onNext = viewModel::next,
+                        onStop = viewModel::stop,
+                        onRestart = {
+                            openLogFor = null
+                            viewModel.restart()
+                        },
+                        onShowLog = { openLogFor = orderId?.value },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun WalkScreen(state: WalkState, onNext: () -> Unit, onStop: () -> Unit, onRestart: () -> Unit) {
+private fun WalkScreen(
+    state: WalkState,
+    onNext: () -> Unit,
+    onStop: () -> Unit,
+    onRestart: () -> Unit,
+    onShowLog: () -> Unit,
+) {
     Scaffold { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).padding(24.dp),
@@ -56,6 +85,7 @@ private fun WalkScreen(state: WalkState, onNext: () -> Unit, onStop: () -> Unit,
                 items(state.events) { Text(stringResource(R.string.walk_event, it.seq, it.type.name)) }
             }
             val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            if (state.orderId != null) OutlinedButton(onShowLog, button) { Text(stringResource(R.string.log_title)) }
             state.next?.let { step ->
                 Button(onNext, button) { Text(stringResource(R.string.walk_next, stringResource(step.label()))) }
             }
