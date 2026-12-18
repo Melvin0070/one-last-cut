@@ -198,6 +198,11 @@ class CellBits internal constructor(
     /** Outside the stored window no cells are marked. */
     operator fun get(x: Int, y: Int): Boolean = x in 0 until width && y in 0 until height && chunk(x, y, 1) != 0L
 
+    internal fun hasValidStorage(): Boolean {
+        val cells = width.toLong() * height
+        return width >= 0 && height >= 0 && cells <= Int.MAX_VALUE && words.size.toLong() == (cells + WORD - 1) / WORD
+    }
+
     internal fun chunk(x: Int, y: Int, size: Int): Long {
         val index = y * width + x
         val word = index / WORD
