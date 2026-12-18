@@ -14,16 +14,25 @@ activity = "1.13.0"
 spotless = "8.9.0"
 ktlint = "1.8.0"   # 2.0 moved its coordinates; move with composeRules 0.7 once Spotless runs it
 composeRules = "0.6.10"   # the last release built on ktlint 1.x
+room = "3.0.3"
+ksp = "2.3.16"
+robolectric = "4.18.1"
+junitVintage = "6.1.3"
+junit4 = "4.13.2"
 
 # Placeholders: no library entry uses these yet. The ticket that first needs the library adds its
 # [libraries] entry, its THIRD_PARTY.md row and the dependency in one commit.
 camerax = "1.7.0"   # T-403. 1.7.0 is the newest stable on Google Maven, checked 17 Dec 2026; not 1.8.0-alpha
 opencv = "4.14.0"   # T-406. org.opencv:opencv on Maven Central; stay on 4.x
 litert = "2.5.0"   # T-5xx. com.google.ai.edge.litert:litert; newest stable on Google Maven, checked 18 Dec 2026
-room = "3.0.3"   # Order store. androidx.room3; Room 2.x is in maintenance
 kotest = "6.2.7"   # T-101. io.kotest:kotest-property only, not its runner (decision 0021)
 
 [libraries]
+room-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+junit-vintage = { module = "org.junit.vintage:junit-vintage-engine", version.ref = "junitVintage" }
+junit4 = { module = "junit:junit", version.ref = "junit4" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
@@ -39,6 +48,8 @@ ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint
 compose-rules-ktlint = { module = "io.nlopez.compose.rules:ktlint", version.ref = "composeRules" }
 
 [plugins]
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+room = { id = "androidx.room3", version.ref = "room" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
