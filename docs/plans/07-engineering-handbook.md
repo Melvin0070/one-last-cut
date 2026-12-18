@@ -31,7 +31,7 @@ one-last-cut/
     rectify/               fiducial detection, homography, measurement audit
     reading/               cloth outline, border, cut-outs, repeat; AI and classic paths
   ml/                      model runtime wrapper, backend selection and logging
-  speech/                  text-to-speech, speech input
+  speech/                  recorded clips (system text-to-speech as fallback), speech input
   orders/                  order store, approval records, export
   kit/                     printable marker sheets and their generator
   testdata/                synthetic cloth scenes, golden cases, the paper answer key
@@ -80,6 +80,15 @@ GitHub Actions on every pull request: the module graph check, then `./gradlew bu
 - Each session is given: the module's contract from the architecture doc, its tickets, its tests' acceptance criteria and the definition of done above. It is not given freedom to change contracts; contract changes come back to the humans as an ADR proposal.
 - Agents write the tests first for `core/*` modules, from the acceptance criteria.
 - Physical checks cannot be delegated: the steel-rule error test, real-cloth cases and tailor trials are done by people, and their numbers are entered in `testdata/field/`.
+
+## Agent tooling still to evaluate
+
+Not adopted yet. Each is tried once and kept only if it saves time.
+
+| Tool | What it would add | Check |
+|---|---|---|
+| Google's Android CLI with Android skills (preview) | Device streaming and SDK setup that agents can drive; official skills for AGP 9, R8 and edge-to-edge | Whether streamed devices include a vivo or Snapdragon 8-series phone, and whether it adds anything over `adb` |
+| Screenshot tests on the JVM (Roborazzi, or Google's Compose screenshot plugin) | An agent can see a screen without a phone, and a changed screen shows up in review | Which is more mature with AGP 9.5; that it runs under `scripts/verify.sh` in seconds |
 
 ## Development environment (checked on the build Mac, 17 Dec 2026)
 

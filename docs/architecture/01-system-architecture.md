@@ -61,9 +61,9 @@ flowchart TB
 | `vision:rectify` | Tag detection, homography, residual audit, metric raster | Yes (OpenCV) | A |
 | `vision:reading` | Outline, border, cut-outs, flaws, repeat; AI, classic and manual implementations; edge snap and uncertainty | Yes (OpenCV) | V |
 | `ml` | Model loading, backend chain, self-test; reports the facts of each run (the caller writes the inference log entry) | Yes (LiteRT) | A |
-| `speech` | Templated sentences, text-to-speech, optional speech input | Yes | A |
+| `speech` | Templated sentences spoken from recorded clips, system text-to-speech as fallback (0022), optional speech input | Yes | A |
 | `orders` | Order store, event chain, approval signing, card and PDF export | Yes (Room, Keystore) | A |
-| `app` | Compose screens, navigation, composition root, probe and log screens | Yes | A |
+| `app` | Compose screens, Navigation 3 back stack derived from the order state (0023), composition root, probe and log screens | Yes | A |
 | `kit`, `tools`, `testdata` | Marker PDFs; Python oracle and scene generator; golden cases | Dev only | A (kit), V |
 
 Dependency rule: arrows point inward only. `core:*` never imports `vision`, `ml` or `app`.
