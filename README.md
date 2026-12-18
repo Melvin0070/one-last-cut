@@ -15,7 +15,7 @@ You need Android Studio, with SDK platform 37.1 and build-tools 36.0.0 from its 
 scripts/verify.sh             # every check a change must pass
 ```
 
-No Java on the PATH? Run `. scripts/java-home.sh` first to use Android Studio's JDK.
+No Java on the PATH? Run `. scripts/java-home.sh` first to use Android Studio's JDK and SDK.
 
 Coding agents read [AGENTS.md](AGENTS.md); it is also the shortest summary of the rules for people.
 
