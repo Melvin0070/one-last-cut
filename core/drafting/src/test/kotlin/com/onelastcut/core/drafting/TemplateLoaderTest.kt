@@ -87,6 +87,34 @@ class TemplateLoaderTest {
     }
 
     @Test
+    fun loadsTwoFoldHalvesAndMirroredSleeve() {
+        val panel = template.substringAfter("\"panel\": ").substringBeforeLast("\n  }").trim()
+        val source = """
+            {
+              "template": "test.three_pieces", "version": 1, "units": "inch",
+              "measurements": {"W": {"label": "width", "range": [10, 40], "step": 0.25, "required": true}},
+              "derived": {"half": "W/2", "offset": "half"},
+              "pieces": {
+                "front": $panel,
+                "back": $panel,
+                "sleeve": {
+                  "name": "sleeve", "grain": "warp", "turns": [0, 90, 180, 270], "pair_of": "sleeve_r",
+                  "rect": {"w": "half", "h": 8, "class": "NONE"}, "border_capable": ["bottom"]
+                }
+              },
+              "variants": {
+                "sleeve_length": "from_order", "border": ["none", "sleeve_hem"], "fold_schemes": ["gate", "flat"]
+              }
+            }
+        """.trimIndent()
+        val loaded = assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(source)).template
+        assertEquals("fold", loaded.pieces.getValue("front").fold)
+        assertEquals("fold", loaded.pieces.getValue("back").fold)
+        assertEquals("sleeve_r", loaded.pieces.getValue("sleeve").pairOf)
+        assertEquals(true, loaded.variants.sleeveLengthFromOrder)
+    }
+
+    @Test
     fun rejectsAmbiguousAllowanceIdentifiersInJoinConditions() {
         val options = """
             "joins": {"centre": {"worn": "join.centre", "split": {"fold": "panel"}, "requires": "SIDE >= 1"}},

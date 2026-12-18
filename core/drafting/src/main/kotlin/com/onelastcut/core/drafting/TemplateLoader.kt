@@ -17,6 +17,7 @@ object TemplateLoader {
     fun load(source: String): TemplateLoadResult {
         if (source.length > 262_144) return TemplateLoadResult.Invalid("$", "Template is too large")
         return try {
+            JsonKeys(source).check()
             TemplateLoadResult.Loaded(Reader().read(Field("", Json.parseToJsonElement(source))))
         } catch (error: InvalidField) {
             TemplateLoadResult.Invalid(error.path, error.reason)
@@ -63,9 +64,13 @@ private class Reader {
     private fun measurement(field: Field): MeasurementSpec {
         field.keys("label", "range", "step", "required", "use")
         val range = field["range"].items(2).map { it.number() }
-        if (range[0] < 0 || range[0] >= range[1]) field["range"].fail("Expected an increasing nonnegative range")
+        if (range[0] < 0 || range[0] >= range[1] || range[1] > 1_000) {
+            field["range"].fail("Expected an increasing range within 0 to 1000 inches")
+        }
         val step = field["step"].number()
-        if (step <= 0 || step > range[1] - range[0]) field["step"].fail("Step must be positive and within the range")
+        if (step < 1.0 / 64 || step > range[1] - range[0]) {
+            field["step"].fail("Step must be at least 1/64 inch and no wider than the range")
+        }
         return MeasurementSpec(
             field["label"].id(), range[0]..range[1], step, field["required"].boolean(),
             field["use"].optional { enum<MeasurementUse>() } ?: MeasurementUse.DRAFT,
@@ -84,10 +89,13 @@ private class Reader {
 
     private fun parser(field: Field, condition: Boolean, allowances: Boolean = false): ExpressionParser =
         ExpressionParser(if (condition) field.text() else field.expressionText(), { key ->
+            val allowance = allowances && AllowanceClass.entries.any { it.name == key }
             when {
+                allowance && (key in derivedFields || key in measurements) ->
+                    field.fail("Identifier '$key' also names an allowance class")
                 key in derivedFields -> derive(key, field)
                 measurements[key]?.let { condition || it.use == MeasurementUse.DRAFT } == true -> Unit
-                allowances && AllowanceClass.entries.any { it.name == key } -> Unit
+                allowance -> Unit
                 else -> field.fail("Unknown or unavailable identifier '$key'")
             }
         }, field::fail)
@@ -133,7 +141,7 @@ private class Reader {
         val pair = field["pair_of"].optional { id() }
         if (pair != null && fold != null) field["pair_of"].fail("A folded half cannot also have a mirrored twin")
         val copies = field["copies"].optional { integer() } ?: 1
-        if (copies < 1) field["copies"].fail("Expected a positive copy count")
+        if (copies !in 1..64) field["copies"].fail("Expected 1 to 64 copies")
         val border = field["border_capable"].unique { edge ->
             val id = edge.id()
             if (id !in byId || id == fold) edge.fail("Expected an existing non-fold edge")
@@ -251,7 +259,7 @@ private class Reader {
     }
 }
 
-private class InvalidField(val path: String, val reason: String) : RuntimeException(null, null, false, false)
+internal class InvalidField(val path: String, val reason: String) : RuntimeException(null, null, false, false)
 
 private data class Field(val path: String, val value: JsonElement?) {
     val present: Boolean get() = value != null
