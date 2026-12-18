@@ -30,6 +30,9 @@ class ExactPredicatesTest {
         assertFalse(notch.isSeparatedFrom(touches, Um(1)))
         assertTrue(notch.overlapsInterior(straddles))
         assertFalse(notch.coversWithClearance(straddles))
+        val sharedReflexEdges = region(4, 4, 8, 8, 6, 3, 2, 3, 0, 8)
+        assertTrue(notch.overlapsInterior(sharedReflexEdges))
+        assertTrue(notch.coversWithClearance(sharedReflexEdges))
         val chord = region(0, 0, 8, 0, 8, 8, 0, 8)
         assertFalse(notch.coversWithClearance(chord))
         assertTrue(chord.coversWithClearance(notch))
@@ -92,6 +95,18 @@ class ExactPredicatesTest {
         val left = box(Long.MIN_VALUE, 0, Long.MIN_VALUE + 1, 1)
         val right = box(Long.MAX_VALUE - 1, 0, Long.MAX_VALUE, 1)
         assertTrue(left.isSeparatedFrom(right, Um(Long.MAX_VALUE)))
+    }
+
+    @Test
+    fun `large parallel edges remain just below clearance even when binary64 rounds up`() {
+        val offset = 489_133_282_872_437_279L
+        val gap = 345_869_461_223_138_161L
+        val length = 1_000_000_000_000_000_000L
+        val a = region(-length, -length, length, length, length, length - 1, -length, -length - 1)
+        val b = region(0, offset, length, length + offset, length, length + offset + 1, 0, offset + 1)
+        // The perpendicular foot lies on a. Pell's equation gives offset² = 2 * gap² - 1.
+        assertFalse(a.isSeparatedFrom(b, Um(gap)))
+        assertTrue(a.isSeparatedFrom(b, Um(gap - 1)))
     }
 
     @Test
