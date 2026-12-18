@@ -13,3 +13,8 @@ val offsetOraclePython = providers.environmentVariable("OLC_OFFSET_ORACLE_PYTHON
 tasks.test {
     inputs.property("offsetOraclePython", offsetOraclePython.orElse(""))
 }
+
+val predicateOraclePython = providers.environmentVariable("OLC_PREDICATE_ORACLE_PYTHON")
+tasks.test {
+    inputs.property("predicateOraclePython", predicateOraclePython.orElse(""))
+}
