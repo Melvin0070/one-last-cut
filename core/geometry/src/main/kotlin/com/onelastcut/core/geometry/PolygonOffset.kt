@@ -211,15 +211,18 @@ private fun areaSign(points: List<Point64>): Int = points.indices.fold(BigIntege
 
 private fun PolyTree64.result(scale: Long): OffsetResult {
     val regions = mutableListOf<PolygonRegionUm>()
-    fun visit(container: PolyPath64) {
+    fun visit(container: PolyPath64): Boolean {
         for (i in 0 until container.count) {
             val outer = container[i]
             val holes = List(outer.count) { outer[it] }
-            regions.add(PolygonRegionUm(outer.polygon.toRing(scale), holes.map { it.polygon.toRing(scale) }))
-            holes.forEach(::visit)
+            val outerRing = outer.polygon.toRing(scale) ?: return false
+            val holeRings = holes.map { it.polygon.toRing(scale) ?: return false }
+            regions.add(PolygonRegionUm(outerRing, holeRings))
+            if (!holes.all(::visit)) return false
         }
+        return true
     }
-    visit(this)
+    if (!visit(this)) return invalid(OffsetResult.Reason.QUANTIZATION)
     if (regions.any { !it.coordinatesInRange() }) return invalid(OffsetResult.Reason.RANGE)
     val paths = regions.map { it.validatedPaths() ?: return invalid(OffsetResult.Reason.QUANTIZATION) }
     for ((index, region) in paths.withIndex()) {
@@ -239,15 +242,34 @@ private fun Point64.insideMaterial(paths: Paths64): Boolean =
     Clipper.pointInPolygon(this, paths.first()) == PointInPolygonResult.IsInside &&
         paths.drop(1).none { Clipper.pointInPolygon(this, it) == PointInPolygonResult.IsInside }
 
-private fun Path64.toRing(scale: Long): PolygonUm {
+private fun Path64.trimStraightRuns(): Path64 {
+    val path = Path64(this)
+    var index = 0
+    while (path.size >= 3 && index < path.size) {
+        val a = path[(index + path.size - 1) % path.size]
+        val b = path[index]
+        val c = path[(index + 1) % path.size]
+        // Only remove a vertex if its two segments cover exactly the replacement segment.
+        // A collinear backtrack can represent a long narrow arm, not a redundant vertex.
+        if (cross(a, b, c) == 0L && inBounds(b, a, c)) {
+            path.removeAt(index)
+            index = if (index == 0 || index == path.size) 0 else index - 1
+        } else {
+            index++
+        }
+    }
+    return path
+}
+
+private fun Path64.toRing(scale: Long): PolygonUm? {
     val rounded = Path64(
         map { Point64((it.x.toDouble() / scale).roundToLong(), (it.y.toDouble() / scale).roundToLong()) },
     )
-    var quantized = Clipper.trimCollinear(rounded)
+    var quantized = rounded.trimStraightRuns()
     // Nearest rounding can turn a shallow but long wedge into a self-intersection. Try an
     // adjacent lattice point for one vertex, without erasing the wedge or changing topology.
-    if (!isSimple(quantized)) {
-        val winding = areaSign(this)
+    val winding = areaSign(this)
+    if (!isSimple(quantized) || areaSign(quantized) != winding) {
         search@ for ((i, point) in withIndex()) {
             val x = point.x.toDouble() / scale
             val y = point.y.toDouble() / scale
@@ -255,7 +277,7 @@ private fun Path64.toRing(scale: Long): PolygonUm {
                 for (yy in listOf(floor(y), ceil(y))) {
                     val candidate = Path64(rounded)
                     candidate[i] = Point64(xx.toLong(), yy.toLong())
-                    val trimmed = Clipper.trimCollinear(candidate)
+                    val trimmed = candidate.trimStraightRuns()
                     if (isSimple(trimmed) && areaSign(trimmed) == winding) {
                         quantized = trimmed
                         break@search
@@ -264,6 +286,7 @@ private fun Path64.toRing(scale: Long): PolygonUm {
             }
         }
     }
+    if (!isSimple(quantized) || areaSign(quantized) != winding) return null
     return PolygonUm(quantized.map { PointUm(Um(it.x), Um(it.y)) })
 }
 
