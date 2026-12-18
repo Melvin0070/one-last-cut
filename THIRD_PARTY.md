@@ -43,4 +43,9 @@ None yet.
 | Name | Id | Version | Licence | URL | Used for |
 |---|---|---|---|---|---|
 | NumPy | `numpy` | 2.4.6 | BSD-3-Clause; bundled terms: 0BSD, MIT, Zlib, CC0-1.0 | https://pypi.org/project/numpy/2.4.6/ | Synthetic scene arrays, seeded cloth texture and projection tests |
-| OpenCV (headless Python wheel) | `opencv-python-headless` | 4.14.0.94 | MIT (wheel packaging), Apache-2.0 (OpenCV), LGPL-2.1 (bundled FFmpeg per wheel notice) | https://pypi.org/project/opencv-python-headless/4.14.0.94/ | Synthetic AprilTag rendering, perspective warping, effects, PNG and marker validation |
+| OpenCV (headless Python wheel) | `opencv-python-headless` | 4.14.0.94 | MIT (wheel packaging), Apache-2.0 (OpenCV), and bundled licenses per the complete notice below | https://pypi.org/project/opencv-python-headless/4.14.0.94/ | Synthetic AprilTag rendering, perspective warping, effects, PNG and marker validation |
+
+The OpenCV 4.14.0.94 wheel bundles third-party components that vary by platform,
+including FFmpeg (LGPL-2.1 per wheel notice), libavif, WebP, and OpenSSL. This
+list is not exhaustive. See the complete `cv2/LICENSE-3RD-PARTY.txt` in the
+installed wheel or its [release-pinned copy](https://github.com/opencv/opencv-python/blob/2ba8bf62f2f1215ab620416b041c9659005fa25c/LICENSE-3RD-PARTY.txt).

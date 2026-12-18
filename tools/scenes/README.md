@@ -38,8 +38,11 @@ part of the Android build.
   pixels, with x right and y down from the top-left pixel centre. Invert H
   for image-to-table mapping. This is exact continuous scene geometry, not
   a homography fit to detected or rounded pixels. The tag texel edges
-  align to the metric square before interpolation. Cloth masks are sampled
-  on the 1 mm paint raster.
+  align to the metric square before interpolation. OpenCV's inclusive
+  `fillPoly` can paint a terminal row or column of cloth, border band, or
+  tag paper up to one 1 mm paint-raster texel beyond its analytic polygon.
+  Those rasterized contours are not a subpixel reference. Black tag squares
+  are painted separately and their edges do not have this fill bias.
 - `effects` gives the Gaussian blur sigma and the elliptical glare centre
   and sigmas in image pixels. Glare blends toward white with the given
   peak alpha and is applied after blur. Neither effect changes the truth
