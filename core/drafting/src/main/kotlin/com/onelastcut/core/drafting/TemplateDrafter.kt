@@ -5,6 +5,7 @@ import com.onelastcut.core.geometry.PolygonRegionUm
 import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.geometry.offsetEdges
 import com.onelastcut.core.model.AllowanceClass
+import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.DraftPoint
 import com.onelastcut.core.model.DraftResult
 import com.onelastcut.core.model.Drafter
@@ -44,7 +45,9 @@ class TemplateDrafter(private val template: Template) : Drafter {
             errors +=
                 error("foldSchemes", "unsupported")
         }
-        if (options.curveMode != template.variants.curveMode) errors += error("curveMode", "unsupported")
+        if (options.curveMode != CurveMode.ENVELOPE || template.variants.curveMode != CurveMode.ENVELOPE) {
+            errors += error("curveMode", "unsupported")
+        }
         if (options.boxMode) errors += error("boxMode", "unsupported")
         if (options.nudges.isNotEmpty()) errors += error("nudges", "unsupported")
         if (options.allowedJoins.any { it.value !in template.joins }) errors += error("allowedJoins", "unsupported")
@@ -55,14 +58,18 @@ class TemplateDrafter(private val template: Template) : Drafter {
         ) {
             errors += error("allowances", "range")
         }
+        val activePieces = template.pieces.filter { (id, spec) -> !spec.optional || id in options.optionalPieces }
+        val requiredAllowances = activePieces.values.flatMap { spec -> spec.edges.map { it.allowanceClass } }.toSet()
+        for (missing in requiredAllowances - zeroAllowances - order.allowances.byClass.keys) {
+            errors += error("allowances.${missing.name}", "allowance_required")
+        }
         if (errors.isNotEmpty()) return DraftResult.Invalid(errors)
         val values = template.measurements.keys.associateWith<String, Evaluation> {
             measurements[it]?.let { mm -> Evaluation.Number(mm.value / MM_PER_INCH) } ?: Evaluation.Unavailable
         }.toMutableMap()
         val evaluator = Evaluator(template.derived, values)
         val pieces = mutableListOf<Piece>()
-        for ((id, spec) in template.pieces) {
-            if (spec.optional && id !in options.optionalPieces) continue
+        for ((id, spec) in activePieces) {
             val geometry = construct(spec, evaluator, order)
             if (geometry == null) {
                 errors += error(id, "geometry")
@@ -122,7 +129,11 @@ class TemplateDrafter(private val template: Template) : Drafter {
                     listOf(start, PointUm(start.x, peak.y), PointUm(end.x, peak.y))
                 }
             }
-            val distance = order.allowances.byClass[edge.allowanceClass]?.value ?: 0.0
+            val distance = if (edge.allowanceClass in zeroAllowances) {
+                0.0
+            } else {
+                order.allowances.byClass.getValue(edge.allowanceClass).value
+            }
             ring += run
             widths += List(run.size) { Um((distance * 1000).roundToLong()) }
         }

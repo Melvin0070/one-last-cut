@@ -76,7 +76,10 @@ half-back, half-front, mirrored sleeves and optional patti. Draft the selected
 sleeve length, not every acceptable alternative. Border-capable edges are
 identified on the pieces, and selecting the sleeve-hem border permits quarter
 turns for the sleeve pair. Fold layouts, joins, allowance defaults and box mode
-are outside this change. Drawn-curve mode is not implemented. The front dart
+are outside this change. Callers must supply each allowance class used by an
+active piece; explicit zero is accepted, and `FOLD` and `NONE` may be omitted.
+The drafter rejects drawn-curve mode even if the loaded template declares it.
+The front dart
 has no sourced length; its exact strict intake transitions also do not map to
 v1 inclusive `band` lower bounds for arbitrary measurements. Neck binding and
 piping are omitted because v1 expressions cannot read the drafted neck length.
