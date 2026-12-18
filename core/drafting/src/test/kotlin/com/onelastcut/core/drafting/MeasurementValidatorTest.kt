@@ -92,6 +92,22 @@ class MeasurementValidatorTest {
         assertEquals("AH", validate(broken, baseline + ("AH" to 4.25)).errors.single().field)
     }
 
+    @Test
+    fun acceptsLiteralMetricEndpointsButNotTheirNextRepresentableOutsideValues() {
+        val fixture = fixture().copy(rules = emptyList())
+        val endpoints = listOf(48.0 to 1219.2, 46.0 to 1168.4, 24.0 to 609.6, 48.125 to 1222.375)
+        for ((inches, mm) in endpoints) {
+            val measurement = fixture.measurements.getValue("B").copy(range = 24.0..inches)
+            val template = fixture.copy(measurements = mapOf("B" to measurement))
+            for (endpoint in listOf(609.6, mm)) {
+                assertTrue(MeasurementValidator.validate(template, mapOf("B" to Mm(endpoint))).errors.isEmpty())
+            }
+            for (outside in listOf(Math.nextDown(609.6), Math.nextUp(mm))) {
+                assertEquals("B", MeasurementValidator.validate(template, mapOf("B" to Mm(outside))).errors.single().field)
+            }
+        }
+    }
+
     private fun validate(template: Template, inches: Map<String, Double>) =
         MeasurementValidator.validate(template, inches.mapValues { Mm(it.value * 25.4) })
 
