@@ -1,5 +1,8 @@
 package com.onelastcut.core.drafting
 
+import com.onelastcut.core.geometry.OffsetResult
+import com.onelastcut.core.geometry.PolygonRegionUm
+import com.onelastcut.core.geometry.offsetEdges
 import com.onelastcut.core.model.AllowanceClass
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.BorderChoice
@@ -12,8 +15,12 @@ import com.onelastcut.core.model.Order
 import com.onelastcut.core.model.OrderOptions
 import com.onelastcut.core.model.Piece
 import com.onelastcut.core.model.PointMm
+import com.onelastcut.core.model.PointUm
+import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.Turn
+import com.onelastcut.core.model.Um
 import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -22,53 +29,108 @@ import kotlin.test.assertTrue
 
 class BlouseDraftTest {
     @Test
-    fun referenceTableUsesIndependentExplicitValues() {
-        for (row in REFERENCE) {
-            val pieces = draft(row.order()).associateBy { it.id.value }
-            assertEquals(setOf("back", "front", "sleeve", "sleeve_r"), pieces.keys)
-            for ((id, width, height) in listOf(
-                Triple("back", row.bodyWidth, row.backHeight),
-                Triple("front", row.bodyWidth, row.frontHeight),
-                Triple("sleeve", row.sleeveWidth, row.sleeveHeight),
-                Triple("sleeve_r", row.sleeveWidth, row.sleeveHeight),
-            )) {
-                val vertices = pieces.getValue(id).cutLine.vertices
-                near(row, "$id width", vertices.width(), width)
-                near(row, "$id height", vertices.height(), height)
-            }
-            near(row, "back armhole", pieces.getValue("back").point("CP").y.value, row.armhole)
-            near(row, "sleeve cap", pieces.getValue("sleeve").point("UL").y.value, row.cap)
-            for (piece in pieces.values) {
-                assertEquals(Axis.Y, piece.grain)
-                assertEquals(setOf(Turn.DEG_0, Turn.DEG_180), piece.turns)
-                assertTrue(piece.seamLine.vertices.winding() > 0, "${piece.id} seam winding")
-                assertTrue(piece.cutLine.vertices.winding() > 0, "${piece.id} cut winding")
-            }
-            for ((id, edge) in listOf("back" to "cb", "front" to "cf")) {
-                val piece = pieces.getValue(id)
-                assertEquals(edge, piece.foldEdge?.edgeId)
-                assertEquals(piece.id, piece.foldEdge?.pieceId)
-                assertEquals(0.0, piece.cutLine.vertices.minOf { it.x.value })
-                assertEquals(2, piece.draftPoints.count { edge in it.edges && it.at.x == Mm(0.0) })
-            }
-            val left = pieces.getValue("sleeve")
-            val right = pieces.getValue("sleeve_r")
-            assertEquals(left.id, right.mirrorOf)
-            near(row, "mirrored underarm point", left.point("UL").x.value + right.point("UL").x.value,
-                left.seamLine.vertices.width() / 25.4)
-            assertEquals(left.point("UL").y, right.point("UL").y)
+    fun specifiedPerpendicularInlayMeetsStrictSmallSleeveReference() {
+        val row = REFERENCE.first()
+        val half = row.bust / 6 + 1
+        val cap = row.bust / 8 - 0.5
+        val hem = row.round / 2
+        fun um(inches: Double) = Um((inches * 25_400).roundToLong())
+        fun point(x: Double, y: Double) = PointUm(um(x), um(y))
+
+        // Architecture 05 §§3.1/3.3: envelope cap plus original underarm and hem edges.
+        val seam = PolygonRegionUm(
+            PolygonUm(
+                listOf(
+                    point(0.0, 0.0), point(2 * half, 0.0), point(2 * half, cap),
+                    point(half + hem, row.sleeve), point(half - hem, row.sleeve), point(0.0, cap),
+                ),
+            ),
+        )
+        val cut = assertIs<OffsetResult.Offset>(seam.offsetEdges(listOf(0.5, 0.5, 1.5, 1.5, 1.5, 0.5).map(::um)))
+        val vertices = cut.regions.single().outer.vertices
+        val widthMm = (vertices.maxOf { it.x.value } - vertices.minOf { it.x.value }) / 1000.0
+        near(row, "sleeve width from perpendicular allowances", widthMm, row.sleeveWidth)
+    }
+
+    @Test
+    fun smallReferenceHeightsBodiesFoldGrainAndWinding() = checkReference(REFERENCE[0])
+
+    @Test
+    fun mediumReferenceHeightsBodiesFoldGrainAndWinding() = checkReference(REFERENCE[1])
+
+    @Test
+    fun largeReferenceHeightsBodiesFoldGrainAndWinding() = checkReference(REFERENCE[2])
+
+    @Test
+    fun smallMirroredSleeveWidths() = checkSleeveWidths(REFERENCE[0])
+
+    @Test
+    fun mediumMirroredSleeveWidths() = checkSleeveWidths(REFERENCE[1])
+
+    @Test
+    fun largeMirroredSleeveWidths() = checkSleeveWidths(REFERENCE[2])
+
+    private fun checkReference(row: Reference) {
+        val pieces = draft(row.order()).associateBy { it.id.value }
+        assertEquals(setOf("back", "front", "sleeve", "sleeve_r"), pieces.keys)
+        for ((id, height) in listOf(
+            "back" to row.backHeight,
+            "front" to row.frontHeight,
+            "sleeve" to row.sleeveHeight,
+            "sleeve_r" to row.sleeveHeight,
+        )) {
+            val vertices = pieces.getValue(id).cutLine.vertices
+            near(row, "$id height", vertices.height(), height)
         }
+        near(row, "back armhole", pieces.getValue("back").point("CP").y.value, row.armhole)
+        near(row, "sleeve cap", pieces.getValue("sleeve").point("UL").y.value, row.cap)
+        for (piece in pieces.values) {
+            assertEquals(Axis.Y, piece.grain)
+            assertEquals(setOf(Turn.DEG_0, Turn.DEG_180), piece.turns)
+            assertTrue(piece.seamLine.vertices.winding() > 0, "${piece.id} seam winding")
+            assertTrue(piece.cutLine.vertices.winding() > 0, "${piece.id} cut winding")
+        }
+        for ((id, edge) in listOf("back" to "cb", "front" to "cf")) {
+            val piece = pieces.getValue(id)
+            assertEquals(edge, piece.foldEdge?.edgeId)
+            assertEquals(piece.id, piece.foldEdge?.pieceId)
+            assertEquals(0.0, piece.cutLine.vertices.minOf { it.x.value })
+            assertEquals(2, piece.draftPoints.count { edge in it.edges && it.at.x == Mm(0.0) })
+        }
+        val left = pieces.getValue("sleeve")
+        val right = pieces.getValue("sleeve_r")
+        assertEquals(left.id, right.mirrorOf)
+        near(
+            row, "mirrored underarm point", left.point("UL").x.value + right.point("UL").x.value,
+            left.seamLine.vertices.width() / 25.4,
+        )
+        assertEquals(left.point("UL").y, right.point("UL").y)
+        for (id in listOf("back", "front")) {
+            near(row, "$id width", pieces.getValue(id).cutLine.vertices.width(), row.bodyWidth)
+        }
+    }
+
+    private fun checkSleeveWidths(row: Reference) {
+        val sleeves = draft(row.order()).filter { it.id.value in setOf("sleeve", "sleeve_r") }
+        assertEquals(2, sleeves.size)
+        val widths = sleeves.map { it.cutLine.vertices.width() }
+        assertEquals(widths[0], widths[1], 0.001)
+        near(row, "mirrored sleeve width", widths.first(), row.sleeveWidth)
     }
 
     @Test
     fun sleeveAndBorderVariantsAndOptionalPattiChangeOnlyRelevantPieces() {
         val order = REFERENCE[1].order()
         val original = draft(order).associateBy { it.id }
-        val changed = draft(order.copy(options = order.options.copy(
-            sleeveLength = inch(7.0),
-            borderEdges = setOf(BorderChoice("sleeve_hem")),
-            optionalPieces = setOf("patti"),
-        )))
+        val changed = draft(
+            order.copy(
+                options = order.options.copy(
+                    sleeveLength = inch(7.0),
+                    borderEdges = setOf(BorderChoice("sleeve_hem")),
+                    optionalPieces = setOf("patti"),
+                ),
+            ),
+        )
         val patti = changed.filterNot { it.id in original }
         assertEquals(4, patti.size)
         assertEquals(4, patti.map { it.id }.toSet().size)
@@ -95,11 +157,15 @@ class BlouseDraftTest {
         val missing = order.copy(measurements = order.measurements - "B" + ("W" to Mm(Double.NaN)))
         assertTrue(invalid(missing).containsAll(setOf("B", "W")))
         assertTrue("SL" in invalid(order.copy(options = order.options.copy(sleeveLength = inch(3.0)))))
-        assertTrue("optionalPieces" in invalid(order.copy(options = order.options.copy(optionalPieces = setOf("binding")))))
+        val binding = order.copy(options = order.options.copy(optionalPieces = setOf("binding")))
+        assertTrue("optionalPieces" in invalid(binding))
         assertTrue("templateId" in invalid(order.copy(templateId = "unknown")))
     }
 
-    private fun draft(order: Order): List<Piece> = assertIs<DraftResult.Drafted>(drafter().draft(order)).pieces
+    private fun draft(order: Order): List<Piece> {
+        val result = drafter().draft(order)
+        return assertIs<DraftResult.Drafted>(result, result.toString()).pieces
+    }
 
     private fun invalid(order: Order): Set<String> =
         assertIs<DraftResult.Invalid>(drafter().draft(order)).errors.map { it.field }.toSet()
@@ -107,8 +173,7 @@ class BlouseDraftTest {
     private fun drafter(): com.onelastcut.core.model.Drafter {
         val entry = assertNotNull(javaClass.getResource("/templates/blouse.plain_darted.v1.json"))
         val template = assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(entry.readText())).template
-        val type = Class.forName("com.onelastcut.core.drafting.TemplateDrafter")
-        return assertIs<com.onelastcut.core.model.Drafter>(type.getConstructor(Template::class.java).newInstance(template))
+        return TemplateDrafter(template)
     }
 
     private fun Piece.point(id: String): PointMm = draftPoints.single { it.id == id }.at
@@ -125,7 +190,10 @@ class BlouseDraftTest {
 
     private fun near(row: Reference, dimension: String, actualMm: Double, expectedInches: Double) {
         val expectedMm = inch(expectedInches).value
-        assertTrue(abs(actualMm - expectedMm) <= 5.0, "${row.size} $dimension: $actualMm mm, expected $expectedMm ± 5 mm")
+        assertTrue(
+            abs(actualMm - expectedMm) <= 5.0,
+            "${row.size} $dimension: $actualMm mm, expected $expectedMm ± 5 mm",
+        )
     }
 
     private data class Reference(
@@ -146,13 +214,21 @@ class BlouseDraftTest {
     ) {
         fun order(): Order = Order(
             "blouse.plain_darted",
-            mapOf("B" to bust, "W" to waist, "SH" to shoulder, "BL" to length,
-                "SL" to sleeve, "SG" to round, "FND" to 7.0, "BND" to 5.5).mapValues { inch(it.value) },
-            OrderOptions(inch(sleeve), emptyList(), emptySet(), emptySet(), setOf(FoldScheme.LENGTHWISE),
-                false, CurveMode.ENVELOPE, emptySet(), emptyList()),
-            EdgeAllowances(mapOf(AllowanceClass.SIDE to inch(1.5), AllowanceClass.HEM to inch(1.5),
-                AllowanceClass.SHOULDER to inch(0.5), AllowanceClass.ARMHOLE to inch(0.5),
-                AllowanceClass.NECK to inch(0.25))),
+            mapOf(
+                "B" to bust, "W" to waist, "SH" to shoulder, "BL" to length,
+                "SL" to sleeve, "SG" to round, "FND" to 7.0, "BND" to 5.5,
+            ).mapValues { inch(it.value) },
+            OrderOptions(
+                inch(sleeve), emptyList(), emptySet(), emptySet(), setOf(FoldScheme.LENGTHWISE),
+                false, CurveMode.ENVELOPE, emptySet(), emptyList(),
+            ),
+            EdgeAllowances(
+                mapOf(
+                    AllowanceClass.SIDE to inch(1.5), AllowanceClass.HEM to inch(1.5),
+                    AllowanceClass.SHOULDER to inch(0.5), AllowanceClass.ARMHOLE to inch(0.5),
+                    AllowanceClass.NECK to inch(0.25),
+                ),
+            ),
             emptySet(),
         )
     }

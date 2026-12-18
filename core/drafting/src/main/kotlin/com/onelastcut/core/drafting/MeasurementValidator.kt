@@ -48,7 +48,7 @@ object MeasurementValidator {
 
 data class MeasurementValidation(val errors: List<FieldError>, val warnings: List<DraftWarning>)
 
-private const val MM_PER_INCH = 25.4
+internal const val MM_PER_INCH = 25.4
 private val DECIMAL_MM_PER_INCH = BigDecimal("25.4")
 
 // Round once to the representation of the metric input, not once before multiplication as well.
@@ -57,15 +57,15 @@ private fun metricEndpoint(inches: Double): Mm = Mm(BigDecimal.valueOf(inches).m
 private fun MeasurementSpec.contains(value: Mm): Boolean =
     value.value in metricEndpoint(range.start).value..metricEndpoint(range.endInclusive).value
 
-private enum class Check { PASS, FAIL, UNAVAILABLE, INVALID }
+internal enum class Check { PASS, FAIL, UNAVAILABLE, INVALID }
 
-private sealed interface Evaluation {
+internal sealed interface Evaluation {
     data class Number(val value: Double) : Evaluation
     data object Unavailable : Evaluation
     data object Invalid : Evaluation
 }
 
-private class Evaluator(private val derived: Map<String, Expr>, private val values: MutableMap<String, Evaluation>) {
+internal class Evaluator(private val derived: Map<String, Expr>, private val values: MutableMap<String, Evaluation>) {
     private val active = mutableSetOf<String>()
 
     init {
@@ -103,7 +103,7 @@ private class Evaluator(private val derived: Map<String, Expr>, private val valu
         return if (passes) Check.PASS else Check.FAIL
     }
 
-    private fun evaluate(expression: Expr): Evaluation = when (expression) {
+    fun evaluate(expression: Expr): Evaluation = when (expression) {
         is Expr.Number -> number(expression.value)
         is Expr.Ref -> reference(expression.key)
         is Expr.Negate -> when (val argument = evaluate(expression.argument)) {
@@ -112,8 +112,10 @@ private class Evaluator(private val derived: Map<String, Expr>, private val valu
         }
         is Expr.Binary -> binary(expression)
         is Expr.Band -> when (val input = evaluate(expression.input)) {
-            is Evaluation.Number -> expression.entries.lastOrNull { compareNumbers(input.value, it.lowerBound) >= 0 }
-                ?.value?.let(::number) ?: Evaluation.Invalid
+            is Evaluation.Number -> {
+                val entry = expression.entries.lastOrNull { compareNumbers(input.value, it.lowerBound) >= 0 }
+                if (entry == null) Evaluation.Invalid else entry.value?.let(::number) ?: Evaluation.Unavailable
+            }
             else -> input
         }
     }

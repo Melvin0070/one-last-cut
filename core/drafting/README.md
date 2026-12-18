@@ -68,3 +68,23 @@ skipped, and invalid arithmetic needed by a predicate produces a field error.
 The template's step describes entry increments, not rounding or quantization of
 supplied measurements. This pass does not need a drafted piece; any checks on
 seam lengths, nudges, and generated geometry belong to the drafting pass.
+
+## T-302 plain darted blouse (partial)
+
+`templates/blouse.plain_darted.v1.json` supplies the envelope outline for the
+half-back, half-front, mirrored sleeves and optional patti. Draft the selected
+sleeve length, not every acceptable alternative. Border-capable edges are
+identified on the pieces, and selecting the sleeve-hem border permits quarter
+turns for the sleeve pair. Fold layouts, joins, allowance defaults and box mode
+are outside this change. Drawn-curve mode is not implemented. The front dart
+has no sourced length; its exact strict intake transitions also do not map to
+v1 inclusive `band` lower bounds for arbitrary measurements. Neck binding and
+piping are omitted because v1 expressions cannot read the drafted neck length.
+
+The acceptance values are from architecture 05 §5.1, not physical measurements.
+The 5 mm test remains strict. For S, §4's perpendicular strips and bevel produce
+392.941 mm versus the table's 398.780 mm, a 5.839 mm difference. The reference
+formula adds the full 3 in of inlay horizontally, whereas the underarm strips
+are perpendicular to a sloping edge. Section 5.1 explicitly treats adopted
+sleeve width as a warning with ±25 mm pending V5. Neither the edge geometry nor
+the test table has been adjusted to eliminate this discrepancy.
