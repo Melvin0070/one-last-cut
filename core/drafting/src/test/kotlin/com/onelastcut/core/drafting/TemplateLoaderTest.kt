@@ -37,7 +37,12 @@ class TemplateLoaderTest {
     fun reportsTheInvalidField() {
         val cases = listOf(
             ("\"version\": 1" to "\"version\": 2") to "version",
+            ("\"version\": 1" to "\"vers\\u0069on\": 2, \"version\": 1") to "version",
             ("[10, 40]" to "[40, 10]") to "measurements.W.range",
+            ("[10, 40]" to "[10, 1e308]") to "measurements.W.range",
+            ("0.25" to "1e-300") to "measurements.W.step",
+            ("\"name\": \"panel\"" to "\"name\": \"panel\", \"copies\": 2147483647") to "pieces.panel.copies",
+            ("\"name\": \"panel\"" to "\"name\": \"first\", \"name\": \"panel\"") to "pieces.panel.name",
             ("W / 2" to "UNDECLARED / 2") to "derived.half",
             ("W / 2" to "offset / 2") to "derived.offset",
             ("W / 2" to "band(W, [10:2, 5:none])") to "derived.half",
@@ -79,5 +84,16 @@ class TemplateLoaderTest {
     @Test
     fun rejectsMalformedDocument() {
         assertEquals("$", assertIs<TemplateLoadResult.Invalid>(TemplateLoader.load("{")).field)
+    }
+
+    @Test
+    fun rejectsAmbiguousAllowanceIdentifiersInJoinConditions() {
+        val options = """
+            "joins": {"centre": {"worn": "join.centre", "split": {"fold": "panel"}, "requires": "SIDE >= 1"}},
+        """.trimIndent()
+        val source = template.replace("\"pieces\":", "$options\n\"pieces\":")
+            .replace("\"derived\": {", "\"derived\": {\"SIDE\": 1,")
+        val result = assertIs<TemplateLoadResult.Invalid>(TemplateLoader.load(source))
+        assertEquals("joins.centre.requires", result.field)
     }
 }
