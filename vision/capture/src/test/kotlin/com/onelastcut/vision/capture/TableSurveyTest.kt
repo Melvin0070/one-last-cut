@@ -19,10 +19,10 @@ class TableSurveyTest {
     private val bars = (0..5).associate { TagId(it) to Mm(100.0) }
     private val wrong = TagPair.T0_T4
 
-    private fun input(extra: Boolean = false) = SurveyInput(
+    private fun input(extra: Boolean = false, centres: List<Pair<Double, Double>> = xy) = SurveyInput(
         TagPair.entries.filter { extra || !it.optional }.associateWith { pair ->
-            val (ax, ay) = xy[pair.first.value]
-            val (bx, by) = xy[pair.second.value]
+            val (ax, ay) = centres[pair.first.value]
+            val (bx, by) = centres[pair.second.value]
             Mm(hypot(ax - bx, ay - by))
         },
         bars,
@@ -38,6 +38,40 @@ class TableSurveyTest {
         val result = assertIs<SurveyResult.Refused>(solveSurvey(wrongReading(false)))
         assertEquals(SurveyGroup.LEFT, assertIs<SurveyCause.InconsistentDistances>(result.cause).group)
         assertEquals(SurveyAction.ReMeasure(SurveyGroup.LEFT), result.action)
+    }
+
+    @Test
+    fun `ten mm error on first baseline refuses despite passing overall rms`() {
+        val input = input()
+        val broken = input.copy(distances = input.distances + (TagPair.T0_T1 to Mm(610.0)))
+        val result = assertIs<SurveyResult.Refused>(solveSurvey(broken))
+        val cause = assertIs<SurveyCause.InconsistentDistances>(result.cause)
+        assertTrue(cause.rms.value < 1.0)
+        assertEquals(SurveyAction.ReMeasure(SurveyGroup.LEFT), result.action)
+    }
+
+    @Test
+    fun `exact distances do not excuse necessarily overlapping marker squares`() {
+        val centres = listOf(0.0 to 0.0, 10.0 to 0.0, 20.0 to 0.0, 0.0 to 10.0, 10.0 to 10.0, 20.0 to 10.0)
+        val result = assertIs<SurveyResult.Refused>(solveSurvey(input(centres = centres)))
+        assertEquals(SurveyAction.CheckLayout, result.action)
+    }
+
+    @Test
+    fun `anchor checks actual square rotations before writing without excluding a feasible draft`() {
+        val centres = listOf(0.0 to 0.0, 140.0 to 0.0, 740.0 to 0.0, 0.0 to 800.0, 140.0 to 800.0, 740.0 to 800.0)
+        val draft = assertIs<SurveyResult.Solved>(solveSurvey(input(centres = centres)))
+        val id = SurveyId("synthetic-table")
+        val hash = Sha256("a".repeat(64))
+        val aligned = bars.keys.associateWith { 0.0 }
+        val overlapping = AcceptedSurveyAnchor(draft, hash, aligned + (TagId(1) to Math.PI / 4))
+        assertIs<SurveySave.InvalidAnchor>(
+            saveSurvey(id, "Table", 123L, draft, overlapping) {
+                error("An overlapping anchor must not write")
+            },
+        )
+        val separated = AcceptedSurveyAnchor(draft, hash, aligned)
+        assertIs<SurveySave.Saved>(saveSurvey(id, "Table", 123L, draft, separated) { SurveyWrite.Stored })
     }
 
     @Test
