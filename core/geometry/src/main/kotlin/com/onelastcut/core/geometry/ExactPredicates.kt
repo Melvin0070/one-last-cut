@@ -191,8 +191,9 @@ fun minimumLayoutClearance(
         if (minimum?.numerator == BigInteger.ZERO) return zero
     }
     val distance = checkNotNull(minimum)
-    val limit = BigInteger.valueOf(Long.MAX_VALUE)
-    if (distance.numerator > limit * limit * distance.denominator) return ClearanceResult.OutOfRange
+    // A distance above Long.MAX_VALUE can still have a representable integer floor.
+    val firstUnrepresentable = BigInteger.ONE.shiftLeft(Long.SIZE_BITS - 1)
+    if (distance.numerator >= firstUnrepresentable.pow(2) * distance.denominator) return ClearanceResult.OutOfRange
     return ClearanceResult.Measured(Um(integerSquareRoot(distance.numerator / distance.denominator)))
 }
 
