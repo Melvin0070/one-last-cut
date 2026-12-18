@@ -1,6 +1,7 @@
 package com.onelastcut.core.drafting
 
 import com.onelastcut.core.model.Mm
+import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -62,7 +63,7 @@ class MeasurementValidatorTest {
                 "B" to template.measurements.getValue("B").copy(range = 28.0..48.0)
                 ),
         )
-        val input = baseline.mapValues { Mm(it.value * 25.4) }
+        val input = baseline.mapValues { metric(it.value) }
         val report = MeasurementValidator.validate(narrowed, input - "W" + ("B" to Mm(Double.NaN)) + ("AH" to Mm(-1.0)))
         assertEquals(listOf("B", "W", "AH"), report.errors.map { it.field })
         for (endpoint in listOf(28.0, 48.0, 28.0625)) {
@@ -103,13 +104,16 @@ class MeasurementValidatorTest {
                 assertTrue(MeasurementValidator.validate(template, mapOf("B" to Mm(endpoint))).errors.isEmpty())
             }
             for (outside in listOf(Math.nextDown(609.6), Math.nextUp(mm))) {
-                assertEquals("B", MeasurementValidator.validate(template, mapOf("B" to Mm(outside))).errors.single().field)
+                val report = MeasurementValidator.validate(template, mapOf("B" to Mm(outside)))
+                assertEquals("B", report.errors.single().field)
             }
         }
     }
 
     private fun validate(template: Template, inches: Map<String, Double>) =
-        MeasurementValidator.validate(template, inches.mapValues { Mm(it.value * 25.4) })
+        MeasurementValidator.validate(template, inches.mapValues { metric(it.value) })
+
+    private fun metric(inches: Double) = Mm(BigDecimal.valueOf(inches).multiply(BigDecimal("25.4")).toDouble())
 
     private fun fixture(derived: String = ""): Template {
         val fields = (baseline.keys + "AH").joinToString { key ->

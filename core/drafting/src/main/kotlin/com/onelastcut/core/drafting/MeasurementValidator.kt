@@ -4,6 +4,7 @@ import com.onelastcut.core.model.DraftWarning
 import com.onelastcut.core.model.FieldError
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.SpokenText
+import java.math.BigDecimal
 import kotlin.math.abs
 
 /** Measurement-only checks. Checks that require drafted geometry happen after this pass. */
@@ -23,7 +24,7 @@ object MeasurementValidator {
                     errors += FieldError(key, SpokenText("draft.measurement.non_finite"))
                     Evaluation.Unavailable
                 }
-                value < spec.range.start * MM_PER_INCH || value > spec.range.endInclusive * MM_PER_INCH -> {
+                !spec.contains(Mm(value)) -> {
                     errors += FieldError(key, SpokenText("draft.measurement.range"))
                     Evaluation.Unavailable
                 }
@@ -48,6 +49,13 @@ object MeasurementValidator {
 data class MeasurementValidation(val errors: List<FieldError>, val warnings: List<DraftWarning>)
 
 private const val MM_PER_INCH = 25.4
+private val DECIMAL_MM_PER_INCH = BigDecimal("25.4")
+
+// Round once to the representation of the metric input, not once before multiplication as well.
+private fun metricEndpoint(inches: Double): Mm = Mm(BigDecimal.valueOf(inches).multiply(DECIMAL_MM_PER_INCH).toDouble())
+
+private fun MeasurementSpec.contains(value: Mm): Boolean =
+    value.value in metricEndpoint(range.start).value..metricEndpoint(range.endInclusive).value
 
 private enum class Check { PASS, FAIL, UNAVAILABLE, INVALID }
 
