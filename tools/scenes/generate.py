@@ -10,7 +10,7 @@ import numpy as np
 
 
 TABLE = [(-180, -180), (1380, -180), (1380, 1220), (-180, 1220)]
-TABLE_IMAGE = [(93, 40), (1181, 76), (1240, 901), (47, 923)]
+TABLE_IMAGE = [(47, 923), (1240, 901), (1181, 76), (93, 40)]
 WIDTH, HEIGHT = 1280, 960
 CLOTH = [(105, 100), (1060, 100), (1100, 285), (1090, 940), (170, 940), (100, 810)]
 HOLES = [[(560, 350), (640, 340), (660, 410), (585, 430)],
@@ -25,10 +25,10 @@ def box(cx, cy, width, height):
 
 
 def render(seed, blur, glare):
-    # The paint raster is one sample per mm, translated to fit negative table coordinates.
+    # Raster texel edges are on integer mm and centres are at half-integer mm.
     origin = np.array(TABLE[0])
     xmax, ymax = np.array(TABLE[2]) - origin
-    scene = np.full((ymax + 1, xmax + 1, 3), (64, 93, 126), dtype=np.uint8)
+    scene = np.full((ymax, xmax, 3), (64, 93, 126), dtype=np.uint8)
 
     def fill(rings, target, color):
         for ring in rings:
@@ -48,12 +48,14 @@ def render(seed, blur, glare):
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     tags = []
     for tag_id, (cx, cy) in enumerate((x, y) for y in (0, 1040) for x in (0, 600, 1200)):
-        corners = box(cx, cy, TAG_SIZE, TAG_SIZE)
+        square = box(cx, cy, TAG_SIZE, TAG_SIZE)
+        corners = [square[i] for i in (3, 2, 1, 0)]
         sheet = box(cx, cy, 210, 297)
         fill([sheet], scene, (245, 245, 245))
         marker = cv2.aruco.generateImageMarker(dictionary, tag_id, TAG_SIZE)
-        x0, y0 = np.array(corners[0]) - origin
-        scene[y0 : y0 + TAG_SIZE, x0 : x0 + TAG_SIZE] = marker[:, :, None]
+        x0, y0 = np.array(square[0]) - origin
+        # Paint the canonical top row on the far side so photo tags are not mirrored.
+        scene[y0 : y0 + TAG_SIZE, x0 : x0 + TAG_SIZE] = marker[::-1, :, None]
         tags.append({"id": tag_id, "center_mm": (cx, cy), "corners_mm": corners, "sheet_mm": sheet})
 
     # The A4 margins can sit beneath the cloth, but the black tag squares stay clear.
@@ -63,7 +65,7 @@ def render(seed, blur, glare):
     table_to_image = cv2.getPerspectiveTransform(
         np.array(TABLE, dtype=np.float32), np.array(TABLE_IMAGE, dtype=np.float32)
     )
-    raster_to_table = np.array([[1, 0, origin[0]], [0, 1, origin[1]], [0, 0, 1]])
+    raster_to_table = np.array([[1, 0, origin[0] + 0.5], [0, 1, origin[1] + 0.5], [0, 0, 1]])
     photo = cv2.warpPerspective(
         scene, table_to_image @ raster_to_table, (WIDTH, HEIGHT), borderValue=(26, 26, 26)
     )

@@ -23,7 +23,8 @@ part of the Android build.
 
 - `table.outer_mm` is the tabletop boundary, including the tag areas.
   Each point is `[x, y]` in millimetres. T0 is the origin, +x points toward
-  T1, and +y points toward the far edge, as in the capture survey.
+  T1, and +y points toward the far edge, as in the capture survey. The far
+  edge projects toward the top, consistent with viewing the table from above.
 - `tags` lists 36h11 IDs 0–5 in survey order. IDs 0–2 are near, IDs 3–5 far.
   `center_mm` is the tag centre and `corners_mm` describe the 120 mm black
   square in canonical order (top left, top right, bottom right, bottom left
@@ -36,12 +37,15 @@ part of the Android build.
   `[u, v, w]ᵀ = H × [x_mm, y_mm, 1]ᵀ` and divide to obtain `(u/w, v/w)` in
   pixels, with x right and y down from the top-left pixel centre. Invert H
   for image-to-table mapping. This is exact continuous scene geometry, not
-  a homography fit to detected or rounded pixels.
+  a homography fit to detected or rounded pixels. The tag texel edges
+  align to the metric square before interpolation. Cloth masks are sampled
+  on the 1 mm paint raster.
 - `effects` gives the Gaussian blur sigma and the elliptical glare centre
   and sigmas in image pixels. Glare blends toward white with the given
   peak alpha and is applied after blur. Neither effect changes the truth
   geometry.
 
-This fixture models a flat table and cloth. It does not model optical
-calibration, lifted or occluded tags, or field conditions. Rectification and
+This fixture models a flat table and cloth. Its homography is a chosen
+planar mapping, not a calibrated physical camera pose. It does not model
+optical calibration, lifted or occluded tags, or field conditions. Rectification and
 reading golden tests are separate work (T-802).
