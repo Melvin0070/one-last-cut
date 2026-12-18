@@ -31,6 +31,8 @@ The Kotlin standard library (Apache-2.0) comes with the compiler at the Kotlin v
 | Spotless | `com.diffplug.spotless` | 8.9.0 | Apache-2.0 | https://github.com/diffplug/spotless | Runs the formatter; build machine only |
 | ktlint | `com.pinterest.ktlint:ktlint-cli` | 1.8.0 | MIT | https://github.com/pinterest/ktlint | Kotlin format and lint rules |
 | Compose rules for ktlint | `io.nlopez.compose.rules:ktlint` | 0.6.10 | Apache-2.0 | https://github.com/mrmans0n/compose-rules | Compose lint rules |
+| NumPy | `numpy` | 2.4.6 | BSD-3-Clause; bundled terms: 0BSD, MIT, Zlib, CC0-1.0 | https://pypi.org/project/numpy/2.4.6/ | Synthetic scene arrays, seeded cloth texture and projection tests |
+| OpenCV (headless Python wheel) | `opencv-python-headless` | 4.14.0.94 | Apache-2.0 | https://pypi.org/project/opencv-python-headless/4.14.0.94/ | Synthetic AprilTag rendering, perspective warping, effects, PNG and marker validation |
 
 Gradle 9.7.1 (Apache-2.0, https://gradle.org) runs the build; its wrapper is checked in.
 
