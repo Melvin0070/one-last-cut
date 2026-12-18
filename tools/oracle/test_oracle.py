@@ -1,0 +1,131 @@
+"""Hand-derived examples only. None are Round 1 evidence."""
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tools.oracle.oracle import decide, replay
+
+
+def rectangle(x, y, w, h):
+    return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+
+
+def piece(name, w, h, turns=None):
+    return {"id": name, "outline": rectangle(0, 0, w, h),
+            "turns": [0] if turns is None else turns}
+
+
+def case(w, h, pieces, **options):
+    return {"version": 1, "grid_um": 10, "cloth": rectangle(0, 0, w, h),
+            "pieces": pieces, **options}
+
+
+class OracleTest(unittest.TestCase):
+    def test_intact_precedes_working_join(self):
+        join = {"id": "split", "replace": "panel",
+                "halves": [piece("left", 10, 10), piece("right", 10, 10)]}
+        result = decide(case(20, 10, [piece("panel", 20, 10)], joins=[join]))
+        self.assertEqual(result.verdict, "fits_intact")
+        self.assertIsNone(result.join_id)
+
+    def test_explicit_join_and_exhaustive_negative(self):
+        # The 20x10 panel cannot fit on 10x20 cloth, but two 10x10 halves can stack.
+        problem = case(10, 20, [piece("panel", 20, 10)])
+        self.assertEqual(decide(problem).verdict, "no_fit_on_grid")
+        problem["joins"] = [
+            {"id": "bad", "replace": "panel",
+             "halves": [piece("a", 15, 10), piece("b", 5, 10)]},
+            {"id": "split", "replace": "panel",
+             "halves": [piece("left", 10, 10), piece("right", 10, 10)]},
+        ]
+        result = decide(problem)
+        self.assertEqual((result.verdict, result.join_id), ("fits_join", "split"))
+        self.assertEqual([(p.x_um, p.y_um) for p in result.placements], [(0, 0), (0, 10)])
+        self.assertEqual(result, decide(copy.deepcopy(problem)))
+        problem["joins"].pop()
+        self.assertEqual(decide(problem).verdict, "no_fit_on_grid")
+
+    def test_off_grid_fit_is_not_a_continuous_negative(self):
+        problem = case(10, 10, [piece("p", 10, 10)])
+        problem["cloth"] = rectangle(1, 0, 10, 10)
+        self.assertEqual(decide(problem).verdict, "no_fit_on_grid")
+        problem["grid_origin_um"] = [1, 0]
+        self.assertEqual(decide(problem).placements[0].x_um, 1)
+
+    def test_turns_use_local_origin_not_normalized_bounds(self):
+        result = decide(case(10, 20, [piece("p", 20, 10, [0, 90])]))
+        p, = result.placements
+        self.assertEqual((p.turn, p.x_um, p.y_um), (90, 10, 0))
+
+    def test_concave_cloth_and_blocker_check_whole_polygon(self):
+        problem = case(20, 20, [piece("p", 20, 20)])
+        problem["cloth"] = [[0, 0], [20, 0], [20, 20], [12, 20],
+                            [12, 12], [8, 12], [8, 20], [0, 20]]
+        self.assertEqual(decide(problem).verdict, "no_fit_on_grid")
+        problem["cloth"] = rectangle(0, 0, 20, 20)
+        problem["blocked"] = [rectangle(4, 4, 1, 1)]
+        self.assertEqual(decide(problem).verdict, "no_fit_on_grid")
+
+    def test_clearance_and_backtracking(self):
+        pieces = [piece("small", 10, 10), piece("large", 20, 10)]
+        result = decide(case(30, 10, pieces))
+        self.assertEqual([p.x_um for p in result.placements], [20, 0])
+        self.assertEqual(decide(case(30, 10, pieces, piece_gap_um=1)).verdict,
+                         "no_fit_on_grid")
+        self.assertEqual(decide(case(40, 10, pieces, piece_gap_um=10)).verdict,
+                         "fits_intact")
+        self.assertEqual(decide(case(10, 10, [piece("p", 10, 10)],
+                                     boundary_guard_um=1)).verdict, "no_fit_on_grid")
+
+    def test_invalid_and_interrupted_are_not_negative(self):
+        problem = case(20, 10, [piece("p", 10, 10)])
+        for bad in ({"grid_um": True}, {"grid_um": 0}, {"pieces": []},
+                    {"cloth": [[0, 0], [10, 10], [10, 0], [0, 10]]},
+                    {"joins": [{"id": "bad", "replace": "missing", "halves": []}]},
+                    {"unsupported_rule": []}):
+            with self.subTest(bad=bad):
+                self.assertEqual(decide({**problem, **bad}).verdict, "unresolved")
+        self.assertEqual(decide(problem, max_checks=0).verdict, "unresolved")
+
+        def interrupt():
+            raise KeyboardInterrupt
+
+        self.assertEqual(decide(problem, cancelled=interrupt).verdict, "unresolved")
+        self.assertEqual(decide(case(10, 10, [piece("a", 10, 10), piece("b", 10, 10)]),
+                                max_checks=1).verdict, "unresolved")
+
+    def test_replay_checks_per_case_not_just_totals(self):
+        records = [
+            {"id": "tiny-fit", "problem": case(10, 10, [piece("p", 10, 10)]),
+             "expected": "fits_intact"},
+            {"id": "tiny-miss", "problem": case(10, 10, [piece("p", 20, 20)]),
+             "expected": "no_fit_on_grid"},
+        ]
+        self.assertTrue(replay(records)["ok"])
+        self.assertFalse(replay(records, round1=True)["ok"])
+        records[0]["expected"], records[1]["expected"] = (
+            records[1]["expected"], records[0]["expected"])
+        self.assertFalse(replay(records)["ok"])
+
+    def test_cli_reports_missing_replay_and_accepts_tiny_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            command = [sys.executable, "-m", "tools.oracle.oracle", "replay", str(path)]
+            missing = subprocess.run(command + ["--round1"], capture_output=True, text=True)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertEqual(json.loads(missing.stdout)["verdict"], "unresolved")
+            path.write_text(json.dumps([
+                {"id": "only", "problem": case(10, 10, [piece("p", 10, 10)]),
+                 "expected": "fits_intact"},
+            ]), encoding="utf-8")
+            completed = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            self.assertTrue(json.loads(completed.stdout)["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()
