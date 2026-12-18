@@ -15,6 +15,8 @@ Every library, build plugin and model this repository uses. Add the row in the c
 | Compose Material 3 | `androidx.compose.material3:material3` | from the BOM | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/compose-material3 | User interface |
 | AndroidX Activity Compose | `androidx.activity:activity-compose` | 1.13.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/activity | Single activity hosting Compose; brings AndroidX Lifecycle |
 
+| Clipper2-java | `com.github.micycle:clipper2` | 2.0.1b | BSL-1.0 | https://github.com/micycle1/Clipper2-java | Vendored Java sources for polygon offsets and booleans |
+
 The Kotlin standard library (Apache-2.0) comes with the compiler at the Kotlin version below.
 
 ## Build and test only
