@@ -12,6 +12,12 @@ import kotlin.test.assertTrue
 
 class PolygonOffsetTest {
     @Test
+    fun `rounding keeps a long diagonal arm when its nearest vertices backtrack`() {
+        val actual = diagonalArm.offsetEdges(armWidths).regions().single()
+        assertTrue(actual.outer.vertices.any { it.x.value >= 4_999 && it.y.value >= 4_999 })
+    }
+
+    @Test
     fun `an inward strip does not remove the untouched arm across a narrow notch`() {
         val actual = narrowNotch.offsetEdges(notchWidths).regions().single()
         assertEquals(notchExpected.vertices.toSet(), actual.outer.vertices.toSet())
@@ -117,11 +123,13 @@ class PolygonOffsetTest {
                 val widths = notchWidths.joinToString(",", "[", "]") { it.value.toString() }
                 input.println(case(seed, 63, narrowNotch, widths, narrowNotch.offsetEdges(notchWidths).regions()))
                 input.println(case(seed, 64, microTriangle, "-1", microTriangle.offset(Um(-1)).regions()))
+                val arm = armWidths.joinToString(",", "[", "]") { it.value.toString() }
+                input.println(case(seed, 65, diagonalArm, arm, diagonalArm.offsetEdges(armWidths).regions()))
             }
             val process = ProcessBuilder(python, reference.path).redirectInput(batch).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().use { it.readText() }
             assertEquals(0, process.waitFor(), output)
-            assertTrue(output.contains("443 comparisons"), output)
+            assertTrue(output.contains("444 comparisons"), output)
             print(output)
         } finally {
             reference.delete()
@@ -137,6 +145,11 @@ class PolygonOffsetTest {
     private fun PolygonRegionUm.json() = (listOf(outer) + holes).joinToString(",", "[", "]") { ring ->
         ring.vertices.joinToString(",", "[", "]") { "[${it.x.value},${it.y.value}]" }
     }
+
+    private val diagonalArm = PolygonRegionUm(
+        ring(0, 0, 5_000, 5_000, 5_000, 5_002, 1_000, 1_002, 1_000, 2_000, 0, 1_000),
+    )
+    private val armWidths = List(6) { Um(if (it == 2) -1 else 0) }
 
     private val narrowNotch = PolygonRegionUm(
         ring(0, 0, 5_003, 0, 5_003, 10_000, 5_002, 10_000, 5_002, 100, 5_001, 100, 5_001, 10_000, 0, 10_000),
