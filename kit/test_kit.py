@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -48,22 +47,41 @@ class MarkerKitTest(unittest.TestCase):
             self.assertRegex(page['text'], rf'\bT{i}\b')
             self.assertIn('Print at 100 %. This bar must measure 100 mm.', page['text'])
 
-    def test_full_pages_decode_with_120mm_centred_outer_border(self):
-        detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(
-            cv2.aruco.DICT_APRILTAG_36h11,
-        ))
+    def test_sampled_full_pages_decode_all_ids(self):
+        dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
         expected = np.array([[45, 88.5], [165, 88.5], [165, 208.5], [45, 208.5]])
+        for i in range(6):
+            image = self.image(i)
+            # Cover the native raster and multiple finite-pixel samplings. An
+            # uninterrupted crosshair fails at some, but not all, resolutions.
+            for divisor in (1, 2, 3, 4, 5, 10, 20):
+                size = (2100 // divisor, 2970 // divisor)
+                sampled = (image if divisor == 1 else
+                           cv2.resize(image, size, interpolation=cv2.INTER_AREA))
+                for mode in (cv2.aruco.CORNER_REFINE_APRILTAG, cv2.aruco.CORNER_REFINE_SUBPIX):
+                    with self.subTest(tag=i, width=size[0], refinement=mode):
+                        params = cv2.aruco.DetectorParameters()
+                        params.cornerRefinementMethod = mode
+                        detector = cv2.aruco.ArucoDetector(dictionary, params)
+                        corners, ids, _ = detector.detectMarkers(sampled)
+                        self.assertIsNotNone(ids)
+                        self.assertEqual(ids.flatten().tolist(), [i])
+                        np.testing.assert_allclose(
+                            corners[0][0] * [210 / size[0], 297 / size[1]],
+                            expected, atol=max(0.3, 0.1 * divisor),
+                        )
+
+    def test_120mm_centred_outer_border(self):
         for i in range(6):
             with self.subTest(tag=i):
                 image = self.image(i)
-                corners, ids, _ = detector.detectMarkers(image)
-                self.assertIsNotNone(ids)
-                self.assertEqual(ids.flatten().tolist(), [i])
-                np.testing.assert_allclose(corners[0][0] / 10, expected, atol=0.2)
-                # Confirm the outer 15 mm cells along an interior sampling line.
+                # Check each border through its middle, excluding the crosshair.
                 for y in (960, 2010):
                     self.assertTrue(np.all(image[y, 451:1048] < 5))
                     self.assertTrue(np.all(image[y, 1052:1649] < 5))
+                for x in (525, 1575):
+                    self.assertTrue(np.all(image[886:1483, x] < 5))
+                    self.assertTrue(np.all(image[1487:2084, x] < 5))
 
     def test_quiet_zone_and_crosshair(self):
         for i in range(6):
@@ -75,8 +93,16 @@ class MarkerKitTest(unittest.TestCase):
                 quiet[885:2085, 450:1650] = False
                 quiet[1483:1487] = quiet[:, 1048:1052] = False
                 self.assertTrue(np.all(image[quiet] > 250))
-                for axis in (image[:, 1049], image[1484, :]):
-                    self.assertLess(np.max(axis), 180)
+                for axis, start, end in ((image[:, 1049], 885, 2085),
+                                         (image[1484, :], 450, 1650)):
+                    self.assertTrue(np.all(axis[:start-10] < 5))
+                    self.assertTrue(np.all(axis[end+10:] < 5))
+                    self.assertTrue(np.all(axis[start-10:start] > 250))
+                    self.assertTrue(np.all(axis[end:end+10] > 250))
+                    self.assertTrue(np.all(axis[start:start+10] < 5))
+                    self.assertTrue(np.all(axis[end-10:end] < 5))
+                    self.assertTrue(np.all((100 < axis[start+10:end-10]) &
+                                           (axis[start+10:end-10] < 180)))
                 for line in (image[960, :], image[:, 460]):
                     centre = len(line) // 2
                     self.assertTrue(np.all((100 < line[centre-1:centre+1]) &
@@ -110,7 +136,7 @@ class MarkerKitTest(unittest.TestCase):
                  '02', '35', '05', '23']
         for i, (a, b) in enumerate(pairs, start=1):
             self.assertRegex(text, rf'\bd{i}\s+T{a}\s+to\s+T{b}\b')
-        self.assertRegex(text, re.compile(r'Optional', re.IGNORECASE))
+        self.assertIn('Optional', text)
         self.assertIn('30 to 50 mm', text)
         self.assertIn('0.5 mm', text)
 
