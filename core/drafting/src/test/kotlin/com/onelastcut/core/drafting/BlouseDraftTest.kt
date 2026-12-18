@@ -310,8 +310,13 @@ class BlouseDraftTest {
             for (mark in cap.drop(1).dropLast(1)) {
                 assertEquals(setOf("cap"), mark.edges)
                 val x = minOf(mark.at.x.value, 355.6 - mark.at.x.value)
-                val t = sqrt(x / 177.8)
-                assertEquals(101.6 * (1 - t) * (1 - t), mark.at.y.value, absoluteTolerance = 0.01)
+                fun yAt(at: Double): Double {
+                    val t = sqrt(at.coerceIn(0.0, 177.8) / 177.8)
+                    return 101.6 * (1 - t) * (1 - t)
+                }
+                // At the vertical tangent, rounding X can change the reconstructed Y by more than 1 µm.
+                assertTrue(mark.at.y.value + 0.000501 >= yAt(x + 0.000501))
+                assertTrue(mark.at.y.value - 0.000501 <= yAt(x - 0.000501))
                 assertTrue(mark.at !in sleeve.seamLine.vertices)
             }
         }

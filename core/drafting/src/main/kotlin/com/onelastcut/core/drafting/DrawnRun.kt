@@ -6,8 +6,11 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.roundToLong
 
-internal fun drawnConcave(start: PointUm, control: PointUm, end: PointUm): List<PointUm>? {
+internal data class DrawnRun(val solver: List<PointUm>, val nominalInterior: List<PointUm>)
+
+internal fun drawnConcave(start: PointUm, control: PointUm, end: PointUm): DrawnRun? {
     val dx = end.x.value - start.x.value
     val dy = end.y.value - start.y.value
     val cross = dx * (control.y.value - start.y.value) - dy * (control.x.value - start.x.value)
@@ -15,12 +18,12 @@ internal fun drawnConcave(start: PointUm, control: PointUm, end: PointUm): List<
     if (cross <= 0 || control.x.value !in between(start.x, end.x) || control.y.value !in between(start.y, end.y)) {
         return null
     }
-    val samples = flatten(start, control, end) ?: return null
-    return listOf(start) + samples.drop(1).dropLast(1).map { it.outward(dy > 0, dx < 0) }
+    val interior = (flatten(start, control, end) ?: return null).drop(1).dropLast(1)
+    return DrawnRun(listOf(start) + interior.map { it.outward(dy > 0, dx < 0) }, interior.map { it.nearest() })
 }
 
 /** The v1 cap supports a symmetric single peak and the orthogonal corner construction. */
-internal fun drawnCap(start: PointUm, peak: PointUm, end: PointUm): List<PointUm>? {
+internal fun drawnCap(start: PointUm, peak: PointUm, end: PointUm): DrawnRun? {
     if (abs(2 * peak.x.value - start.x.value - end.x.value) > 1) return null
     // A horizontal tangent at the peak fixes control Y but not control X. This convention
     // puts the controls over the underarms (vertical endpoint tangents), not at a fitted location.
@@ -31,7 +34,8 @@ internal fun drawnCap(start: PointUm, peak: PointUm, end: PointUm): List<PointUm
     // The equal-X chord error is smaller than the shift, and rounding X away from the peak
     // and Y upwards can only extend the conservative region on each monotone half.
     val cap = left.map { it.capVertex(roundXUp = false) } + right.drop(1).map { it.capVertex(roundXUp = true) }
-    return listOf(start) + cap
+    val nominal = (left.drop(1) + right.drop(1).dropLast(1)).map { it.nearest() }
+    return DrawnRun(listOf(start) + cap, nominal)
 }
 
 private fun between(a: Um, b: Um) = minOf(a.value, b.value)..maxOf(a.value, b.value)
@@ -39,6 +43,8 @@ private fun between(a: Um, b: Um) = minOf(a.value, b.value)..maxOf(a.value, b.va
 // Double precision holds sub-micrometre de Casteljau intermediates, not stored seam geometry.
 private data class Sample(val x: Double, val y: Double) {
     fun mid(other: Sample) = Sample((x + other.x) / 2, (y + other.y) / 2)
+
+    fun nearest() = PointUm(Um(x.roundToLong()), Um(y.roundToLong()))
 
     fun outward(roundXUp: Boolean, roundYUp: Boolean) = PointUm(x.quantize(roundXUp), y.quantize(roundYUp))
 
