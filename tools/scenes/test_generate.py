@@ -4,6 +4,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+
+import generate
 
 import cv2
 import numpy as np
@@ -45,6 +48,9 @@ class SceneTest(unittest.TestCase):
         table_image = self.project(table, truth)
         self.assertTrue(np.all(table_image > 0))
         self.assertTrue(np.all(table_image < [image.shape[1], image.shape[0]]))
+        # A view from above the right-handed table must reverse orientation in y-down pixels.
+        right, far = table_image[1] - table_image[0], table_image[3] - table_image[0]
+        self.assertLess(right[0] * far[1] - right[1] * far[0], 0)
         self.assertFalse(np.allclose(truth["table_mm_to_image_px"][2][:2], 0))
         tags = truth["tags"]
         self.assertEqual(truth["tag_family"], "36h11")
@@ -82,6 +88,25 @@ class SceneTest(unittest.TestCase):
             self.assertGreater(np.linalg.norm(border - material), 50)
         for material in interior:
             self.assertGreater(np.linalg.norm(wood - material), 50)
+
+    def test_tag_texel_edges_match_truth_before_photo_resampling(self):
+        with patch.object(cv2, "warpPerspective", side_effect=lambda scene, *_args, **_kw: scene) as warp:
+            plane, truth = generate.render(0, 0, 0)
+        raster_to_image = warp.call_args.args[1]
+        raster_to_table = np.linalg.solve(truth["table_mm_to_image_px"], raster_to_image)
+        black = (plane == 0).all(axis=2).astype(np.uint8)
+        _, _, stats, _ = cv2.connectedComponentsWithStats(black)
+        # The outer black cells form a connected frame enclosing the entire tag.
+        frames = [row[:4] for row in stats[1:] if row[2] == row[3] == 120]
+        self.assertEqual(len(frames), 6)
+        expected = {tuple(np.asarray(tag["corners_mm"]).min(axis=0)) for tag in truth["tags"]}
+        for x, y, width, height in frames:
+            for dx, dy in ((-0.5, -0.5), (width - 0.5, height - 0.5)):
+                mm = raster_to_table @ [x + dx, y + dy, 1]
+                np.testing.assert_allclose(mm, [*np.rint(mm[:2]), 1], atol=1e-9)
+            lower = raster_to_table @ [x - 0.5, y - 0.5, 1]
+            expected.remove(tuple(np.rint(lower[:2])))
+        self.assertFalse(expected)
 
     def test_effects_are_deterministic_and_change_pixels_not_geometry(self):
         png, raw_truth, image, truth = self.render()
