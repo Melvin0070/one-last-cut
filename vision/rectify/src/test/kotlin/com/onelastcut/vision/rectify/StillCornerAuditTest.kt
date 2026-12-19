@@ -13,10 +13,12 @@ class StillCornerAuditTest {
     private val centres = listOf(0 to 0, 600 to 0, 1240 to 45, -25 to 830, 625 to 780, 1260 to 820)
     private val offsets = listOf(-60 to -60, 60 to -60, 60 to 60, -60 to 60)
     private val world = centres.mapIndexed { i, (x, y) ->
-        SurveyedTagCorners(TagId(i), mm(x.toDouble(), y.toDouble()), offsets.map { (dx, dy) ->
+        val corners = offsets.map { (dx, dy) ->
             // T4 is physically turned 90°, so matching corner indices cannot be inferred from screen order.
-            if (i == 4) mm((x - dy).toDouble(), (y + dx).toDouble()) else mm((x + dx).toDouble(), (y + dy).toDouble())
-        })
+            val (u, v) = if (i == 4) -dy to dx else dx to dy
+            mm((x + u).toDouble(), (y + v).toDouble())
+        }
+        SurveyedTagCorners(TagId(i), mm(x.toDouble(), y.toDouble()), corners)
     }
 
     private fun mm(x: Double, y: Double) = PointMm(Mm(x), Mm(y))
@@ -67,9 +69,11 @@ class StillCornerAuditTest {
     @Test
     fun `subpixel corner noise does not require exact projective data`() {
         val observed = pixels().map { tag ->
-            tag.copy(corners = tag.corners.mapIndexed { i, p ->
-                p.copy(x = p.x + if (i % 2 == 0) 0.15 else -0.15)
-            })
+            tag.copy(
+                corners = tag.corners.mapIndexed { i, p ->
+                    p.copy(x = p.x + if (i % 2 == 0) 0.15 else -0.15)
+                },
+            )
         }
         val pass = assertIs<StillCornerAudit.Consistent>(auditStillCorners(observed, world))
         assertEquals(0.15, pass.rmsPx, 0.01)
@@ -111,9 +115,15 @@ class StillCornerAuditTest {
     @Test
     fun `single gross corner is not averaged into the 24-corner RMS`() {
         val observations = pixels().map { tag ->
-            if (tag.id == TagId(1)) tag.copy(corners = tag.corners.mapIndexed { i, p ->
-                if (i == 1) p.copy(x = p.x + 2.2) else p
-            }) else tag
+            if (tag.id == TagId(1)) {
+                tag.copy(
+                    corners = tag.corners.mapIndexed { i, p ->
+                        if (i == 1) p.copy(x = p.x + 2.2) else p
+                    },
+                )
+            } else {
+                tag
+            }
         }
         val result = assertIs<StillCornerAudit.Refused>(auditStillCorners(observations, world))
         assertEquals(TagId(1), assertIs<CornerRefusal.TagOutlier>(result.reason).id)
@@ -123,9 +133,15 @@ class StillCornerAuditTest {
     fun `one undersized tag fails edge audit without a pixel outlier or common print bias`() {
         val small = world.map { tag ->
             val (cx, cy) = tag.centre
-            if (tag.id != TagId(4)) tag else tag.copy(corners = tag.corners.map {
-                mm(cx.value + 0.99 * (it.x.value - cx.value), cy.value + 0.99 * (it.y.value - cy.value))
-            })
+            if (tag.id != TagId(4)) {
+                tag
+            } else {
+                tag.copy(
+                    corners = tag.corners.map {
+                        mm(cx.value + 0.99 * (it.x.value - cx.value), cy.value + 0.99 * (it.y.value - cy.value))
+                    },
+                )
+            }
         }
         val detected = pixels(small) { x, y -> StillPixel(70 + 0.5 * x, 470 - 0.5 * y) }
         val result = assertIs<StillCornerAudit.Refused>(auditStillCorners(detected, world))
@@ -136,8 +152,9 @@ class StillCornerAuditTest {
 
     @Test
     fun `one translated tag fails position audit even when movement is less than a pixel`() {
-        val detected = pixels { x, y -> StillPixel(70 + 0.32 * x, 400 - 0.32 * y) }
-            .change(1) { it.copy(x = it.x + 0.75) }
+        // At 0.20 px/mm this 0.45 px shift is 2.25 mm, clear of the 1.0 mm position threshold.
+        val detected = pixels { x, y -> StillPixel(70 + 0.20 * x, 400 - 0.20 * y) }
+            .change(1) { it.copy(x = it.x + 0.45) }
         val result = assertIs<StillCornerAudit.Refused>(auditStillCorners(detected, world))
         val cause = assertIs<CornerRefusal.TagPosition>(result.reason)
         assertEquals(TagId(1), cause.id)
