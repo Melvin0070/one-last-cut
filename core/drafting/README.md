@@ -168,3 +168,17 @@ have no structured target in the current template format. Boxing with allowed
 joins is refused rather than guessing a split. This does not wire up box
 placement, user-facing instructions or verdicts. A packing miss with the larger
 box is not evidence that the shaped piece cannot fit.
+
+## T-307 princess-cut blouse
+
+`templates/blouse.princess.v1.json` reuses the plain darted back and sleeve outlines and splits the half front along
+the princess line L-A-M into a centre panel (`front_centre`, on the `cf` fold) and a side panel (`front_side`, with a
+generated mirrored twin `front_side_r`). Sourced from R4 set D (S4): apex A at (AD/2 - 1/2, SA + 1/2) from the centre
+front neck line, back dart 4 1/2 from the fold, 1 wide and 4 long, front waist dart intake from B - W (bands as in
+architecture 05 §3.2), and princess seams in the `JOIN` allowance class, which the shop sets to S4's 1/4.
+
+Conventions (ours, not sourced): L sits on the straight armhole chord halfway between SP and CP, and the princess seam
+is two straight lines L-A and A-M. Straight chords hold any scooped seam the tailor chalks inside them on the centre
+panel but not on the side panel, so treat the side-panel princess edge as an open item alongside V1 to V5. The
+`N-A-O` second split, yoke, plackets and lining from S4 are not drafted. `SA` (shoulder to apex) and `AD` (apex
+distance) are required inputs with no defaults; their ranges are placeholders like O1.
