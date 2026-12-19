@@ -42,7 +42,12 @@ class FlatDiagnosticsTest {
         val dimensions = assertNotNull(result.singlePieceDimensions)
         assertEquals(Um(66), dimensions.cutLineBounds.width)
         assertEquals(Um(30), assertNotNull(dimensions.largestClearGridRectangle).width)
-        assertEquals(listOf(Proof.NONE_ANYWHERE, Proof.SAFE_LAYOUT), result.relaxationProbes.map { it.solve.verdict.basis.proof })
+        assertEquals(
+            listOf(Proof.NONE_ANYWHERE, Proof.SAFE_LAYOUT),
+            result.relaxationProbes.map {
+                it.solve.verdict.basis.proof
+            },
+        )
         val found = assertIs<RelaxationSelection.Found>(result.selection)
         assertEquals(Change.ShortenSleeve(Um(25)), found.relaxation.change)
         assertEquals(result.relaxationProbes.last().solve.verdict, found.relaxation.verdict)
