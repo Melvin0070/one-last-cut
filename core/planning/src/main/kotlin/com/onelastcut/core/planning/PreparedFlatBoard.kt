@@ -90,14 +90,16 @@ internal fun preparedFlatBoard(
                 variant.sleeveLength.value <= 0
         }
     ) {
-        emit(PreparedFlatBoard.Unsupported("Variants must be unique approved sleeve redrafts with unchanged flat constraints"))
+        emit(PreparedFlatBoard.Unsupported("Expected unique sleeve redrafts with unchanged constraints"))
         return@flow
     }
 
     val baseline = withContext(Dispatchers.Default) {
         solveBoardRow(original, budget, solver, start)
     }
-    val rows = approved.map { FlatVariantRow(it.variant, FlatBoardRow(it.problem, FlatRowState.Pending)) }.toMutableList()
+    val rows = approved.map {
+        FlatVariantRow(it.variant, FlatBoardRow(it.problem, FlatRowState.Pending))
+    }.toMutableList()
     emit(PreparedFlatBoard.Snapshot(baseline, rows.frozenList()))
     coroutineScope {
         val next = AtomicInteger()
