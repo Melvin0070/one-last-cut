@@ -21,3 +21,17 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s vision/reading/tools -
 ```
 
 The test inputs are synthetic contract checks only, not readings or performance evidence.
+
+## Mode table (`compare_modes.py`)
+
+Builds the section 03.10 table and its mat/bare split from the same run log plus an operator-written reference JSONL. Each reference line has: `order_id`, `capture_id`, `reference` (the second person's trace as `[[x_mm, y_mm], ...]`), `base_guard_mm`, `condition` (`mat` or `bare`), and `modes` with each of `AI`, `CLASSIC` and `MANUAL` set to `{"outline": [...]}` or `"refused"`. `synthetic: true` marks fixtures, and the report then says SYNTHETIC FIXTURE.
+
+```sh
+python3 vision/reading/tools/compare_modes.py --format flat log.jsonl references.jsonl
+```
+
+Columns: photos read, refused (a refusal keeps its time in the medians), median seconds and taps, P95 error (median across photos of each photo's P95 symmetric boundary distance, sampled every 1 mm), max error, within guard (max error at or below `base_guard_mm`) and guard misses. Captures without a complete log triple or a complete reference are listed as skipped, never filled. The log carries no outlines, so outlines come from the reference file. Holes, border width, backend, compute ms and PSS columns are not produced yet.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s vision/reading/tools -p 'test_*.py'
+```
