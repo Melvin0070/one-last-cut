@@ -363,6 +363,13 @@ class BlouseDraftTest {
         assertEquals(listOf("back"), result.errors.map { it.field })
     }
 
+    @Test
+    fun frontWaistDartMarksCentreAndIntakeAtTheWaist() {
+        val front = draft(REFERENCE[1].order()).single { it.id.value == "front" }
+        val marks = front.draftPoints.filter { it.textKey.startsWith("mark.dart") }
+        assertEquals(3, marks.size)
+    }
+
     private fun Order.drawn() = copy(options = options.copy(curveMode = CurveMode.DRAWN))
 
     private fun draft(order: Order): List<Piece> {
