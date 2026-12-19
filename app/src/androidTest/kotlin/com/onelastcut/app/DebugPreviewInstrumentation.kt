@@ -57,7 +57,8 @@ class DebugPreviewInstrumentation : Instrumentation() {
                         putString("olc_reason", result.reason.wireValue)
                     }
                 }
-                putString("stream", if (exited) "Preview invocation ended.\n" else "Timed out waiting for activity exit.\n")
+                val message = if (exited) "Preview invocation ended.\n" else "Timed out waiting for activity exit.\n"
+                putString("stream", message)
             },
         )
     }
