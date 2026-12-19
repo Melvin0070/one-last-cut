@@ -5,6 +5,7 @@ import com.onelastcut.core.model.BorderEdge
 import com.onelastcut.core.model.Budget
 import com.onelastcut.core.model.ClothEdgeId
 import com.onelastcut.core.model.LineUm
+import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
@@ -16,6 +17,34 @@ import kotlinx.coroutines.runBlocking
 
 class RuleTest {
     private val solver = BitLayoutSolver()
+
+    @Test
+    fun `border endpoints inside do not excuse a hem crossing a notch`() = runBlocking<Unit> {
+        val p = problem(rect(-1, -1, 31, 31), listOf(rect(2, 2, 28, 8)))
+        val id = ClothEdgeId("bottom")
+        val notched = PolygonUm(
+            listOf(
+                point(1, -1), point(29, -1), point(29, 20), point(16, 20),
+                point(16, 5), point(14, 5), point(14, 20), point(1, 20),
+            ),
+        )
+        val rule = BorderEdge(LineUm(point(2, 2), point(28, 2)), id, Um(13))
+        val constrained = p.copy(
+            bands = listOf(Band(id, notched)),
+            pieces = listOf(p.pieces.single().copy(borderEdges = listOf(rule))),
+        )
+        assertIs<Verdict.Fits>(solver.decide(p, budget))
+        assertEquals(GridOutcome.Exhausted, exactGrid(constrained, budget))
+        assertIs<Verdict.Tight>(solver.decide(constrained, budget))
+    }
+
+    @Test
+    fun `segment guard compares exact projected distance including equality`() {
+        val sloped = LineUm(point(0, 0), point(12, 16))
+        val parallel = LineUm(point(-1, 7), point(2, 11))
+        assertEquals(true, sloped.clears(parallel, 5))
+        assertEquals(false, sloped.clears(parallel, 6))
+    }
 
     @Test
     fun `one way grain forbids cross grain even when a quarter turn would fit`() = runBlocking<Unit> {
