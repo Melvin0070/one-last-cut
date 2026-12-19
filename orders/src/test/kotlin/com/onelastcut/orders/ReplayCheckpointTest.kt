@@ -97,6 +97,26 @@ class ReplayCheckpointTest {
     }
 
     @Test
+    fun `invalid consent never creates an order and valid intake survives reopen`() = runBlocking {
+        val invalid = listOf(
+            consent.copy(noticeVersion = 0), consent.copy(locale = " "), consent.copy(retentionMonths = 0),
+        )
+        UnauditedReplayCheckpoint(file).use { store ->
+            for (payload in invalid) {
+                assertEquals(
+                    CheckpointResult.Rejected(0, ReplayFault.TRANSITION),
+                    store.append(order, chain(listOf(payload)).single()),
+                )
+                assertEquals(CheckpointResult.Missing, store.read(order))
+            }
+            chain(listOf(consent, capture)).forEach { assertIs<CheckpointResult.Projected>(store.append(order, it)) }
+        }
+        UnauditedReplayCheckpoint(file).use { store ->
+            assertEquals(CONFIRM_CLOTH, assertIs<CheckpointResult.Projected>(store.read(order)).order.resume)
+        }
+    }
+
+    @Test
     fun `illegal transitions are sealed refusals and never committed`() = runBlocking {
         val rows = chain(listOf(consent, completion))
         UnauditedReplayCheckpoint(file).use { store ->

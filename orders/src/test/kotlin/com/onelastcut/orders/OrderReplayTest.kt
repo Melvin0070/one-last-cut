@@ -99,6 +99,49 @@ class OrderReplayTest {
     }
 
     @Test
+    fun `consent and intake photo precede every other event type`() {
+        val flaw = Payload.FlawAdded(
+            FlawId("intake"), FlawPhase.INTAKE, FlawSource.TAILOR,
+            PolygonUm(listOf(PointUm(Um(0), Um(0)), PointUm(Um(1000), Um(0)), PointUm(Um(0), Um(1000)))),
+            "Hole on arrival",
+        )
+        val all = listOf(
+            consent, capture, flaw, cloth, entry, board, choice, shown, approval,
+            Payload.RefusedByCustomer(6, RefusalReason.OTHER, null, key),
+            Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key),
+            card, cut, Payload.Replanned(ReplanReason.OPTION_CHANGED, layout, 7, replanRefs),
+            Payload.StalePlanRefused(Um(3001), Um(3000), clothHash, mapOf(BlobRole.CLOTH_NOW to newCloth)),
+            completion, Payload.OrderStopped(StopReason.ABANDONED, null, null, key),
+        )
+        assertEquals(EventType.entries.toSet(), chain(all).map { it.event.type }.toSet())
+        for (payload in all) {
+            if (payload != consent) refused(emptyList(), payload)
+            if (payload != capture) refused(listOf(consent), payload)
+        }
+        refused(listOf(consent), capture.copy(phase = CapturePhase.RECHECK))
+        refused(intake, capture)
+        assertEquals(CONFIRM_CLOTH, project(intake + flaw).resume)
+        refused(intake + flaw, flaw)
+        refused(intake, flaw.copy(phase = FlawPhase.CUTTING))
+        assertEquals(ENTER_ORDER, project(intake + flaw + cloth).resume)
+    }
+
+    @Test
+    fun `consent records meaningful notice version language retention and exact notice ref`() {
+        val invalid = listOf(
+            consent.copy(noticeVersion = 0), consent.copy(noticeVersion = -1),
+            consent.copy(locale = ""), consent.copy(locale = " \t\n"),
+            consent.copy(retentionMonths = 0), consent.copy(retentionMonths = -1),
+            consent.copy(refs = emptyMap()),
+            consent.copy(refs = consent.refs + (BlobRole.IMAGE to image)),
+        )
+        invalid.forEach { refused(emptyList(), it) }
+        val minimum = consent.copy(noticeVersion = 1, locale = "hi", retentionMonths = 1)
+        assertEquals(CAPTURE_INTAKE, project(listOf(minimum)).resume)
+        assertEquals(CONFIRM_CLOTH, project(listOf(minimum, capture)).resume)
+    }
+
+    @Test
     fun `read staging works in either order but board requires both`() {
         assertEquals(OrderState.READ, project(intake + entry).state)
         assertEquals(CONFIRM_CLOTH, project(intake + entry).resume)
