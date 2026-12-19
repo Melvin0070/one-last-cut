@@ -105,11 +105,8 @@ class SurveyAnchorRotationsTest {
         val tag = tags.last()
         for (bad in listOf(listOf(0.0, PI, 0.0), listOf(-1.0, PI - 1.0, 0.5), listOf(0.0, 2 * PI / 3, -2 * PI / 3))) {
             val stills = bad.mapIndexed { i, angle ->
-                still(
-                    i + 1,
-                    rotations =
-                        zeros.dropLast(1) + TagRotation(tag, angle),
-                )
+                val rotations = zeros.dropLast(1) + TagRotation(tag, angle)
+                still(i + 1, rotations = rotations)
             }
             refuse(AnchorRotationRefusal.Ambiguous(tag), *stills.toTypedArray())
         }
