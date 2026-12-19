@@ -138,7 +138,7 @@ private fun SampleScreen(
             SampleStage.CONSENT -> {
                 Text(stringResource(R.string.sample_notice))
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
                         .toggleable(state.consentChecked, role = Role.Checkbox, onValueChange = model::setConsent),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

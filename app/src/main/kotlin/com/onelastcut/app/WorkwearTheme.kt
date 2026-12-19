@@ -79,7 +79,10 @@ private val WorkwearType = Typography(
     labelMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
 )
 
-private val WorkwearButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+/** UX spec section 9: every touch target is at least 56 dp. */
+internal val MinTouchTarget = 56.dp
+
+private val WorkwearButton = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
 private val WorkwearButtonShape = RoundedCornerShape(8.dp)
 private val WorkwearButtonPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
 

@@ -39,7 +39,7 @@ internal fun StoryScreen(
             Text(stringResource(state.route.description))
             if (state.route == StoryRoute.NOTICE) {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
                         .toggleable(state.consent, role = Role.Checkbox, onValueChange = onConsent),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
