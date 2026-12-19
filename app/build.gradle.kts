@@ -13,6 +13,7 @@ android {
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "com.onelastcut.app.DebugPreviewInstrumentation"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
@@ -41,6 +42,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
+
+    debugImplementation(libs.androidx.camera.compose)
 
     testImplementation(libs.kotlinx.coroutines.test)
 }
