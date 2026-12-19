@@ -14,13 +14,21 @@ On a successful write, storage removes unscoped entries older than 30 days and r
 
 This is not chain verification. It does not parse or canonicalise bytes, recompute hashes, verify signatures or documents, or know whether events are missing from the tail. Integrations must perform the applicable audit checks on the same snapshot. The resume step and recorded cut IDs describe progress, not marking permission, live cloth freshness, or proof that all planned pieces were cut. Board membership, required piece IDs, and document facts require the corresponding records, not just event refs.
 
-Historical cards may be issued after close for earlier eligible events without changing the order's terminal state. New flaws and stale-plan refusals prevent continuing with an old layout. The pure JVM replay tests exercise supplied prefixes and do not simulate Android process death. Room order storage, crash recovery, app wiring, and canonical/signature work remain separate.
+Historical cards may be issued after close for earlier eligible events without changing the order's terminal state. New flaws and stale-plan refusals prevent continuing with an old layout. The pure JVM replay tests exercise supplied prefixes and do not simulate Android process death. The production order store, trusted recovery, app wiring, and canonical/signature work remain separate.
 
 For `ORDER_STOPPED(NO_FIT)`, this event-only slice requires a current, uninvalidated `BOARD_COMPUTED` in `DECIDED` that records `NO_FIT` with `NONE_ANYWHERE` for the order as entered. This does not say that every alternative fails. A `REPLANNED` event only names the new board; a later integration must read the verified board document to support a no-fit stop immediately after replan. It must not borrow proof from an earlier board or infer it from the variant count.
 
 After a stale-plan retake, `CHECK_RETAKE` is still held. A matching retake that found no cut (for example, before the first cut or after a pause) has no v1 event that records a successful check. Replay neither fabricates an empty `CUT_RECORDED` nor unlocks marking. Persisting that resume path needs a contract decision; this slice only resumes from existing legal events.
 
 An ordinary `RECHECK` is also legal during `CUTTING` without a prior stale-plan refusal. While held, a real `CUT_RECORDED` must reference the latest check raster, and a pending flaw still requires replanning. Ordinary rechecks allow normal replan reasons; repeated photos after a stale refusal keep the stale-retake constraints.
+
+## Order journal storage prerequisite (T-601)
+
+The internal `openOrderJournal(file)` is an unwired Room prototype, not an `OrderStore`. It atomically inserts opaque event and payload bytes (and optional opaque signature bytes) together with the declared head. `appendCandidate` accepts genesis only when the order is absent. Later writes require the exact observed sequence/hash pair, next sequence and declared previous link. Rejected or rolled-back writes leave the prior committed head unchanged. SQLite guards reject updates and replacements of event rows. The exported version-1 Room schema does not include callback DDL, so the store checks those guards on reopen and does not repair them. A future migration must preserve or replace them explicitly.
+
+`readCandidate` takes one SQLite snapshot of the requested order. A gap, inconsistent head, orphaned rows or invalid stored metadata refuses that order rather than returning the shorter prefix. Shape checks and the head stored in the same file cannot establish authenticity, freshness or completeness when both data and head are lost or changed together. A `Candidate` is not a resume step. The eventual integration must verify the exact snapshot and applicable documents against its trust inputs before decoding/relying on semantic `replayOrder`, and must still protect live actions against stale state. No canonicalisation, signing, verification, deletion flow or fixture that pretends to pass an audit is included.
+
+Native SQLite tests cover a real file close/reopen, competing appends, scoped damage and rollback after a deliberately failed insert. They do not cover Android process death, a physical device, or power loss. This prototype does not close T-601. The production `olc.db` schema, blob and draft coordination, durability settings, trust and app recovery integration must be designed and exercised before using it for real orders.
 
 ## Table survey storage prerequisite (T-402)
 
