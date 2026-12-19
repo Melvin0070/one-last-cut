@@ -16,7 +16,11 @@ import kotlinx.coroutines.withContext
 /** The opener and backend client must use the same immutable packaged asset. */
 internal data class SelfTestAsset(val model: ModelId, val trustedPin: Sha256?, val open: () -> InputStream?)
 
-internal data class TrialEvidence(val reference: ReferenceMatch?, val delegation: DelegationCounts?)
+internal data class TrialEvidence(
+    val reference: ReferenceMatch?,
+    val delegation: DelegationCounts?,
+    val identity: ProviderIdentity? = null,
+)
 
 internal sealed interface TrialOutcome {
     data object SocUnsupported : TrialOutcome

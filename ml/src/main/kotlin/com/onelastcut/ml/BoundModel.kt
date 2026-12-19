@@ -23,15 +23,28 @@ internal interface InvocationProvider<Handle : Any> {
     fun release(handle: Handle)
 }
 
-internal data class LoadedInvocation<Handle : Any>(val handle: Handle, val actual: Backend)
+/** Observed build identifiers and canonical effective execution options, not requested options. */
+internal data class ProviderIdentity(val runtimeBuild: String, val delegateBuild: String?, val configuration: String) {
+    fun isKnown(backend: Backend): Boolean = runtimeBuild.isNotBlank() && configuration.isNotBlank() &&
+        (if (backend == Backend.CPU) delegateBuild == null else !delegateBuild.isNullOrBlank())
+}
+
+internal data class LoadedInvocation<Handle : Any>(
+    val handle: Handle,
+    val actual: Backend,
+    val identity: ProviderIdentity,
+)
 internal data class ProviderOutput(
     val outputs: Map<String, Tensor>,
     val actual: Backend,
     val delegation: DelegationCounts?,
+    val identity: ProviderIdentity,
 )
 
 internal sealed interface ProviderRefusal {
     data class WrongBackend(val requested: Backend, val observed: Backend) : ProviderRefusal
+    data object RuntimeUnknown : ProviderRefusal
+    data class RuntimeChanged(val qualified: ProviderIdentity, val observed: ProviderIdentity) : ProviderRefusal
     data class Delegation(val observed: DelegationCounts?, val reason: SelfTestEligibility) : ProviderRefusal
     data class InvalidOutput(val issue: TensorIssue) : ProviderRefusal
 }
@@ -113,24 +126,26 @@ internal class ModelBinder<Handle : Any>(
                     override suspend fun load() = client.load()
                     override fun release(model: TimedHandle<Handle>) = client.release(model)
                     override suspend fun run(model: TimedHandle<Handle>, input: Unit): TrialEvidence {
-                        val output = client.runChecked(model, inputs, requireDelegation = false)
-                        return TrialEvidence(contract.compare(expected, output.outputs), output.delegation)
+                        val output = client.runChecked(model, inputs)
+                        val match = contract.compare(expected, output.outputs)
+                        return TrialEvidence(match, output.delegation, output.identity)
                     }
                 }
             }
         if (report !is BackendSelfTest.Completed || report.chosen == null) return BindResult.SelfTestRefused(report)
         val eligible = report.attempts.filter { it.outcome == TrialOutcome.Assessed(SelfTestEligibility.Eligible) }
         val sessions = eligible.associate { trial ->
-            trial.backend to ModelSession(dispatcher, monotonicMillis, candidates.getValue(trial.backend))
+            val client = candidates.getValue(trial.backend)
+            val identity = checkNotNull(trial.evidence?.identity)
+            val capture = object : ModelSessionClient<TimedHandle<Handle>, Map<String, Tensor>, CheckedOutput> {
+                override suspend fun load() = client.load()
+                override fun release(model: TimedHandle<Handle>) = client.release(model)
+                override suspend fun run(model: TimedHandle<Handle>, input: Map<String, Tensor>): CheckedOutput =
+                    client.runChecked(model, input, qualified = identity)
+            }
+            trial.backend to SessionInvoker(ModelSession(dispatcher, monotonicMillis, capture))
         }
-        return BindResult.Ready(
-            BoundModel(
-                report, contract, dispatcher,
-                sessions.mapValues {
-                    SessionInvoker(it.value)
-                },
-            ),
-        )
+        return BindResult.Ready(BoundModel(report, contract, dispatcher, sessions))
     }
 }
 
@@ -144,12 +159,27 @@ internal class BoundModel internal constructor(
     private val departing = AtomicBoolean()
     private var active: Backend? = null
     private var releaseFailed: SessionResult.ReleaseFailed? = null
+    private var unexpectedRelease: Throwable? = null
     private val encoding = report.model == ModelId.MOBILESAM_ENC || report.model == ModelId.EDGETAM_ENC
 
     suspend fun invoke(inputs: Map<String, Tensor>, thermal: EncodeThermal = EncodeThermal.Normal): InvocationResult =
-        withContext(dispatcher) { gate.withLock { invokeLocked(inputs, thermal) } }
+        gate.withLock {
+            // Hold the gate across dispatcher delivery, including prompt cancellation on the caller dispatcher.
+            var used: CaptureSession? = null
+            try {
+                withContext(dispatcher) { invokeLocked(inputs, thermal) { used = it } }
+            } catch (failure: Throwable) {
+                used?.let { withContext(NonCancellable) { discardAfterFailure(it, failure) } }
+                throw failure
+            }
+        }
 
-    private suspend fun invokeLocked(inputs: Map<String, Tensor>, thermal: EncodeThermal): InvocationResult {
+    private suspend fun invokeLocked(
+        inputs: Map<String, Tensor>,
+        thermal: EncodeThermal,
+        onUse: (CaptureSession) -> Unit,
+    ): InvocationResult {
+        unexpectedRelease?.let { throw it }
         releaseFailed?.let { return InvocationResult.SessionFailed(it) }
         if (departing.get()) return InvocationResult.Closed
         val selected = report.selectForEncode(if (encoding) thermal else EncodeThermal.Normal)
@@ -162,6 +192,7 @@ internal class BoundModel internal constructor(
         if (departing.get()) return InvocationResult.Closed
         val invoker = sessions.getValue(selected.backend)
         active = selected.backend
+        onUse(invoker)
         val result = invoker.run(owned, releaseAfter = encoding)
         when (result) {
             is SessionResult.ReleaseFailed -> releaseFailed = result
@@ -189,8 +220,27 @@ internal class BoundModel internal constructor(
         }
     }
 
+    private suspend fun discardAfterFailure(invoker: CaptureSession, failure: Throwable) {
+        val cleanup = try {
+            val discarded = invoker.discard()
+            if (discarded is SessionResult.ReleaseFailed) {
+                releaseFailed = discarded
+                discarded.cause
+            } else {
+                null
+            }
+        } catch (unexpected: Throwable) {
+            unexpectedRelease = unexpected
+            unexpected
+        }
+        if (cleanup != null && cleanup !== failure && failure.suppressed.none { it === cleanup }) {
+            failure.addSuppressed(cleanup)
+        }
+    }
+
     suspend fun expireIdle(): SessionResult<Boolean> = withContext(dispatcher) {
         gate.withLock {
+            unexpectedRelease?.let { throw it }
             releaseFailed?.let { return@withLock it }
             if (departing.get()) return@withLock SessionResult.Closed
             val backend = active ?: return@withLock SessionResult.Ok(false)
@@ -203,6 +253,7 @@ internal class BoundModel internal constructor(
         return withContext(NonCancellable + dispatcher) {
             gate.withLock {
                 // Only a decoder caches a handle and its backend never changes with encode thermal policy.
+                unexpectedRelease?.let { throw it }
                 val closed = active?.let { sessions.getValue(it).close() } ?: SessionResult.Ok(Unit)
                 releaseFailed ?: closed
             }
@@ -215,11 +266,13 @@ internal data class CheckedOutput(
     val delegation: DelegationCounts?,
     val initMs: Long,
     val runMs: Long,
+    val identity: ProviderIdentity,
 )
 
 internal interface CaptureSession {
     suspend fun run(inputs: Map<String, Tensor>, releaseAfter: Boolean): SessionResult<CheckedOutput>
     suspend fun expireIdle(): SessionResult<Boolean>
+    suspend fun discard(): SessionResult<Unit>
     suspend fun close(): SessionResult<Unit>
 }
 
@@ -228,6 +281,7 @@ private class SessionInvoker<Handle : Any>(
 ) : CaptureSession {
     override suspend fun run(inputs: Map<String, Tensor>, releaseAfter: Boolean) = session.run(inputs, releaseAfter)
     override suspend fun expireIdle() = session.expireIdle()
+    override suspend fun discard() = session.discard()
     override suspend fun close() = session.close()
 }
 
@@ -239,43 +293,48 @@ private class ProviderClient<Handle : Any>(
     private val backend: Backend,
     private val provider: InvocationProvider<Handle>,
     private val monotonicMillis: () -> Long,
-) : ModelSessionClient<TimedHandle<Handle>, Map<String, Tensor>, CheckedOutput> {
-    override suspend fun load(): TimedHandle<Handle> {
+) {
+    suspend fun load(): TimedHandle<Handle> {
         val start = monotonicMillis()
         val handle = provider.load(model)
         return TimedHandle(handle, monotonicMillis() - start)
     }
 
-    override fun release(model: TimedHandle<Handle>) = provider.release(model.loaded.handle)
-
-    override suspend fun run(model: TimedHandle<Handle>, input: Map<String, Tensor>): CheckedOutput =
-        runChecked(model, input, requireDelegation = true)
+    fun release(model: TimedHandle<Handle>) = provider.release(model.loaded.handle)
 
     suspend fun runChecked(
         model: TimedHandle<Handle>,
         input: Map<String, Tensor>,
-        requireDelegation: Boolean,
+        qualified: ProviderIdentity? = null,
     ): CheckedOutput {
         checkBackend(model.loaded.actual)
+        val loadedIdentity = model.loaded.identity
+        if (!loadedIdentity.isKnown(backend)) throw RejectedInvocation(ProviderRefusal.RuntimeUnknown)
+        if (qualified != null) checkIdentity(qualified, loadedIdentity)
         val views = input.freshViews()
         val start = monotonicMillis()
         val output = provider.run(model.loaded.handle, views)
         val runMs = monotonicMillis() - start
         currentCoroutineContext().ensureActive()
         checkBackend(output.actual)
+        checkIdentity(loadedIdentity, output.identity)
         val counts = output.delegation
         val delegation = delegationEligibility(backend, counts)
-        if (requireDelegation && delegation != SelfTestEligibility.Eligible) {
+        if (qualified != null && delegation != SelfTestEligibility.Eligible) {
             throw RejectedInvocation(ProviderRefusal.Delegation(counts, delegation))
         }
         val outputs = when (val snapshot = contract.snapshotOutput(output.outputs)) {
             is TensorSnapshot.Invalid -> throw RejectedInvocation(ProviderRefusal.InvalidOutput(snapshot.issue))
             is TensorSnapshot.Ready -> snapshot.tensors
         }
-        return CheckedOutput(outputs, counts, model.initMs, runMs).also { model.initMs = 0 }
+        return CheckedOutput(outputs, counts, model.initMs, runMs, loadedIdentity).also { model.initMs = 0 }
     }
 
     private fun checkBackend(observed: Backend) {
         if (observed != backend) throw RejectedInvocation(ProviderRefusal.WrongBackend(backend, observed))
+    }
+
+    private fun checkIdentity(expected: ProviderIdentity, observed: ProviderIdentity) {
+        if (observed != expected) throw RejectedInvocation(ProviderRefusal.RuntimeChanged(expected, observed))
     }
 }

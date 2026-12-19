@@ -31,7 +31,7 @@ internal class TensorSpec(val type: TensorType, shape: List<Int>) {
 internal sealed interface ReferenceOutputs {
     data class Encoder(val embedding: String) : ReferenceOutputs
 
-    /** Probability masks use [...score dimensions, height, width], in candidate order. */
+    /** Raw mask logits use [...score dimensions, height, width], in candidate order. */
     data class Decoder(val masks: String, val scores: String) : ReferenceOutputs
 }
 
@@ -65,10 +65,12 @@ internal class InferenceContract(
     fun snapshotOutput(tensors: Map<String, Tensor>): TensorSnapshot {
         val result = outputs.snapshot(tensors)
         if (result !is TensorSnapshot.Ready || reference !is ReferenceOutputs.Decoder) return result
-        for (name in listOf(reference.masks, reference.scores)) {
-            val data = result.tensors.getValue(name).data.nativeDuplicate()
-            while (data.hasRemaining()) {
-                if (data.float !in 0f..1f) return TensorSnapshot.Invalid(TensorIssue(name, TensorFault.Probability))
+        val data = result.tensors.getValue(reference.scores).data.nativeDuplicate()
+        while (data.hasRemaining()) {
+            if (data.float !in
+                0f..1f
+            ) {
+                return TensorSnapshot.Invalid(TensorIssue(reference.scores, TensorFault.Probability))
             }
         }
         return result
@@ -80,7 +82,7 @@ internal class InferenceContract(
             // The certified cloth crop must contain at least one positive mask pixel.
             val masks = outputs.getValue(reference.masks).data.nativeDuplicate()
             var foreground = false
-            while (!foreground && masks.hasRemaining()) foreground = masks.float >= 0.5f
+            while (!foreground && masks.hasRemaining()) foreground = masks.float >= 0f
             foreground
         }
     }
@@ -189,8 +191,8 @@ private fun decoderMatch(
         var intersection = 0
         var union = 0
         repeat(pixelsPerMask) {
-            val a = maskA.float >= 0.5f
-            val b = maskB.float >= 0.5f
+            val a = maskA.float >= 0f
+            val b = maskB.float >= 0f
             if (a || b) union++
             if (a && b) intersection++
         }
