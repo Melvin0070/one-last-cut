@@ -1,4 +1,5 @@
 import com.android.build.api.artifact.SingleArtifact
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -63,6 +64,70 @@ abstract class CheckOfflineManifest : DefaultTask() {
         }
         report.get().asFile.writeText("offline\n")
     }
+}
+
+@CacheableTask
+abstract class CheckMarkerKitApk : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val sourcePdf: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apkDirectory: DirectoryProperty
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val source = sourcePdf.get().asFile
+        val expected = source.readBytes()
+        val apk = apkDirectory.get().asFile.walkTopDown().single { it.isFile && it.extension == "apk" }
+        ZipFile(apk).use { zip ->
+            val entry = zip.getEntry("assets/${source.name}")
+                ?: throw GradleException("${apk.name} is missing the marker kit PDF")
+            val actual = zip.getInputStream(entry).use { it.readBytes() }
+            if (!actual.contentEquals(expected)) {
+                throw GradleException("The marker kit in ${apk.name} differs from kit/${source.name}")
+            }
+        }
+        report.get().asFile.writeText("${apk.name} contains an exact copy of kit/${source.name}\n")
+    }
+}
+
+@CacheableTask
+abstract class GenerateMarkerKitAssets : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val sourcePdf: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val source = sourcePdf.get().asFile
+        source.copyTo(outputDirectory.file(source.name).get().asFile, overwrite = true)
+    }
+}
+
+val markerKitPdf = rootProject.layout.projectDirectory.file("kit/marker-kit.pdf")
+
+androidComponents.onVariants { variant ->
+    val variantTitle = variant.name.replaceFirstChar(Char::uppercase)
+    val generateKit = tasks.register<GenerateMarkerKitAssets>(
+        "generate${variantTitle}MarkerKitAssets",
+    ) {
+        sourcePdf.set(markerKitPdf)
+    }
+    variant.sources.assets!!.addGeneratedSourceDirectory(generateKit, GenerateMarkerKitAssets::outputDirectory)
+    val checkKit = tasks.register<CheckMarkerKitApk>("check${variantTitle}MarkerKitApk") {
+        sourcePdf.set(markerKitPdf)
+        apkDirectory.set(variant.artifacts.get(SingleArtifact.APK))
+        report.set(layout.buildDirectory.file("reports/marker-kit/${variant.name}.txt"))
+    }
+    if (variant.buildType == "debug") tasks.named("check") { dependsOn(checkKit) }
 }
 
 // The merged manifest is checked, not the source one, because a library can add the permission too.
