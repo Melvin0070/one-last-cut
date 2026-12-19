@@ -40,7 +40,9 @@ class MetricRulerSceneTest {
         assertEquals(1440, raster.frame.height)
         for (y in listOf(200.0, 600.0)) {
             val row = raster.frame.toRaster(MetricRasterWorldPoint(Mm(100.0), Mm(y))).v.toInt()
-            val ticks = darkRunCentres(raster.frame.width) { col ->
+            // Stop before the vertical ruler so its crossing ticks cannot add a graduation.
+            val scanWidth = raster.frame.toRaster(MetricRasterWorldPoint(Mm(1000.0), Mm(y))).u.toInt()
+            val ticks = darkRunCentres(scanWidth) { col ->
                 raster.rgba[(row * raster.frame.width + col) * 4].toInt() and 255
             }.map { u -> raster.frame.toWorld(MetricRasterPoint(u, row + 0.5)).x.value }
             assertRuler(ticks, (1..9).map { it * 100.0 })
@@ -54,14 +56,16 @@ class MetricRulerSceneTest {
 
     @Test
     fun `image to table overload preserves frame orientation under homogeneous scaling`() {
-        val source = byteArrayOf(10, 20, 30, -1, 40, 50, 60, -1, 70, 80, 90, -1, 100, 110, 120, -1)
+        val source = ByteArray(4 * 4 * 4) { it.toByte() }
+        val expected = source.sliceArray(20..27) + source.sliceArray(36..43)
         val bounds = MetricRasterBounds(Mm(10.0), Mm(20.0), Mm(11.0), Mm(21.0))
-        val imageToTable = listOf(0.5, 0.0, 10.25, 0.0, -0.5, 20.75, 0.0, 0.0, 1.0)
+        // Padding isolates homogeneous-scale rounding from the strict sensor-footprint boundary.
+        val imageToTable = listOf(0.5, 0.0, 9.75, 0.0, -0.5, 21.25, 0.0, 0.0, 1.0)
         for (scale in listOf(1.0, -1e200, 1e-200)) {
             val raster = assertIs<MetricRasterResult.Success>(
-                warpMetricRaster(source, 2, 2, bounds, Homography(imageToTable.map { it * scale })),
+                warpMetricRaster(source, 4, 4, bounds, Homography(imageToTable.map { it * scale })),
             )
-            kotlin.test.assertContentEquals(source, raster.rgba)
+            kotlin.test.assertContentEquals(expected, raster.rgba)
             val centre = MetricRasterPoint(0.5, 0.5)
             assertEquals(MetricRasterWorldPoint(Mm(10.25), Mm(20.75)), raster.frame.toWorld(centre))
             assertEquals(centre, raster.frame.toRaster(raster.frame.toWorld(centre)))
@@ -69,9 +73,14 @@ class MetricRulerSceneTest {
         for (invalid in listOf(emptyList(), List(9) { 0.0 }, List(9) { Double.NaN }, List(9) { 1.0 })) {
             assertEquals(
                 MetricRasterResult.Refused(MetricRasterRefusal.INVALID_TRANSFORM),
-                warpMetricRaster(source, 2, 2, bounds, Homography(invalid)),
+                warpMetricRaster(source, 4, 4, bounds, Homography(invalid)),
             )
         }
+        val beyondEdge = Homography(listOf(0.5, 0.0, Math.nextUp(10.25), 0.0, -0.5, 20.75, 0.0, 0.0, 1.0))
+        assertEquals(
+            MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
+            warpMetricRaster(ByteArray(2 * 2 * 4), 2, 2, bounds, beyondEdge),
+        )
     }
 
     private fun assertRuler(measured: List<Double>, expected: List<Double>) {
