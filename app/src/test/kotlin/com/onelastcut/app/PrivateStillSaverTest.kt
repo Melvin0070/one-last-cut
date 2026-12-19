@@ -113,7 +113,11 @@ class PrivateStillSaverTest {
     fun `out of bounds input and cancelled callers do not create files`() = runBlocking {
         val root = temporary.newFolder().toPath()
         val saver = PrivateStillSaver(root.toFile())
-        val invalidInputs = listOf(camera(byteArrayOf()), camera(ByteArray(24 * 1024 * 1024 + 1)), camera(original(), 6145))
+        val invalidInputs = listOf(
+            camera(byteArrayOf()),
+            camera(ByteArray(24 * 1024 * 1024 + 1)),
+            camera(original(), 6145),
+        )
         for (invalid in invalidInputs) {
             assertEquals(PrivateStillSave.Refused.INPUT_LIMIT, saver.save(order, capture, invalid))
         }
