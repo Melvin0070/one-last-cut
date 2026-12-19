@@ -32,7 +32,8 @@ class SurveyAnchorRotationsTest {
     ) = AuditedAnchorStill(layout, exposureId, photoHash, rotations)
 
     private fun refuse(expected: AnchorRotationRefusal, vararg stills: AuditedAnchorStill) {
-        assertEquals(expected, assertIs<AnchorRotationResult.Refused>(aggregateAnchorRotations(draft, stills.toList())).cause)
+        val result = assertIs<AnchorRotationResult.Refused>(aggregateAnchorRotations(draft, stills.toList()))
+        assertEquals(expected, result.cause)
     }
 
     @Test
