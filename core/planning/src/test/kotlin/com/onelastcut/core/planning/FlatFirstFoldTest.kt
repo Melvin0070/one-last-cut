@@ -1,5 +1,7 @@
 package com.onelastcut.core.planning
 
+import com.onelastcut.core.geometry.PolygonRegionUm
+import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.model.Budget
 import com.onelastcut.core.model.FoldMark
 import com.onelastcut.core.model.FoldScheme
@@ -10,6 +12,7 @@ import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.PrintRepeat
 import com.onelastcut.core.model.Problem
+import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.SolvePiece
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
@@ -99,6 +102,68 @@ class FlatFirstFoldTest {
         val b = SolvePiece(a.pairOf!!, rect(0, -10, 10, 0), a.turns, emptyList(), null, a.id)
         return body().copy(pieces = listOf(a, b), links = listOf(Link.SameTurn(a.id, b.id)))
     }
+
+    fun `fine grid proof and exact flat fallback survive the planner handoff`() = runBlocking<Unit> {
+        val panel = SolvePiece(
+            PieceId("panel"), rect(1, 1, 9, 9), setOf(Turn.DEG_0), emptyList(), null, null,
+        )
+        val input = body().copy(
+            cloth = PolygonUm(listOf(at(4_999, 4_999), at(15_001, 4_999), at(15_001, 15_001), at(4_999, 15_001))),
+            edgeGuard = List(4) { Um(1) },
+            pieces = listOf(panel),
+        )
+        // This synthetic pocket fits only at (5 mm, 5 mm) on either foreground lattice.
+        val result = plan(input, setOf(FoldScheme.LENGTHWISE))
+        assertEquals(2, result.flatStages.size)
+        val (coarse, fine) = result.flatStages
+        assertEquals(Proof.NONE_ON_GRID, assertIs<Verdict.Tight>(coarse).basis.proof)
+        assertEquals(mm(10), coarse.basis.grid)
+        val fit = assertIs<Verdict.Fits>(result.flat)
+        val fineFit = assertIs<Verdict.Fits>(fine)
+        assertEquals(fineFit.layout, fit.layout)
+        assertEquals(fineFit.basis.copy(nodes = fit.basis.nodes, millis = fit.basis.millis), fit.basis)
+        assertEquals(FoldScheme.FLAT, fit.scheme)
+        assertEquals(Proof.SAFE_LAYOUT, fit.basis.proof)
+        assertEquals(mm(5), fit.basis.grid)
+        assertEquals(Um(1), fit.basis.guard)
+        assertEquals(input.pieceGap, fit.basis.pieceGap)
+        val pose = fit.layout.placements.single()
+        assertEquals(panel.id, pose.pieceId)
+        assertEquals(Turn.DEG_0, pose.turn)
+        assertEquals(point(5, 5), pose.at)
+        assertEquals(1, pose.layers)
+        assertTrue(!pose.mirrored)
+        val replayed = PolygonUm(
+            panel.cutLine.vertices.map { at(it.x.value + pose.at.x.value, it.y.value + pose.at.y.value) },
+        )
+        assertEquals(rect(6, 6, 14, 14), replayed)
+        assertTrue(PolygonRegionUm(input.cloth).coversWithClearance(PolygonRegionUm(replayed), Um(1)))
+        assertNull(result.fold)
+        assertEquals(listOf(FoldScheme.LENGTHWISE), result.attempts.map { it.scheme })
+    }
+
+    @Test
+    fun `planner never starts a fold without a safe flat witness`() = runBlocking<Unit> {
+        val panel = SolvePiece(
+            PieceId("panel"), rect(1, 1, 9, 9), setOf(Turn.DEG_0), emptyList(), null, null,
+        )
+        val input = body().copy(pieces = listOf(panel))
+        val allowed = setOf(FoldScheme.LENGTHWISE)
+        // The 10 mm pocket has an off-lattice placement, which cannot be promoted to a verified fit.
+        val tight = plan(input.copy(cloth = rect(2, 2, 12, 12)), allowed)
+        assertEquals(Proof.NONE_ON_GRID, assertIs<Verdict.Tight>(tight.flat).basis.proof)
+        assertEquals(listOf(mm(10), mm(5)), tight.flatStages.map { it.basis.grid })
+        assertNull(tight.fold)
+        assertTrue(tight.attempts.isEmpty())
+
+        val miss = plan(input.copy(cloth = rect(0, 0, 1, 1)), allowed)
+        assertEquals(Proof.NONE_ANYWHERE, assertIs<Verdict.NoFit>(miss.flat).basis.proof)
+        assertEquals(Proof.NONE_ANYWHERE, miss.flatStages.single().basis.proof)
+        assertNull(miss.fold)
+        assertTrue(miss.attempts.isEmpty())
+    }
+
+    private fun at(x: Long, y: Long) = PointUm(Um(x), Um(y))
 
     private suspend fun plan(p: Problem, schemes: Set<FoldScheme>) = planFlatFirstFold(
         p, schemes, Um(0), Budget(10_000, 100_000), Budget(10_000, 100_000),
