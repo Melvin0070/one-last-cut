@@ -378,6 +378,12 @@ class BlouseDraftTest {
                 for (mark in original.draftPoints) {
                     assertEquals(mark, piece.draftPoints.single { it.id == mark.id }, "$label ${mark.id}")
                 }
+                val source = piece.mirrorOf?.let(envelope::getValue) ?: continue
+                for ((left, right) in source.draftPoints.zip(piece.draftPoints)) {
+                    assertEquals(left.copy(at = right.at), right, label)
+                    assertEquals(left.at.y, right.at.y, label)
+                    assertEquals(source.seamLine.vertices.width(), left.at.x.value + right.at.x.value, 0.001, label)
+                }
             }
         }
     }
@@ -490,8 +496,12 @@ class BlouseDraftTest {
                             "front"
                     }
                     val original = draft(input).single { it.id.value == "front" }
+                    val nominal = draft(input.drawn()).single { it.id.value == "front" }.draftPoints
                     val marks = front.draftPoints.filter { it.textKey.startsWith("mark.dart") }
-                    assertEquals(original, front.copy(draftPoints = front.draftPoints - marks.toSet()))
+                    assertEquals(
+                        original.copy(draftPoints = nominal),
+                        front.copy(draftPoints = front.draftPoints - marks.toSet()),
+                    )
                     assertEquals(3, marks.size, "waist $waist, ${input.options.curveMode}")
                     val (left, centre, right) = marks.sortedBy { it.at.x.value }
                     assertEquals("mark.dart_centre", centre.textKey)
