@@ -9,7 +9,6 @@ android {
     if (enableLiteRtCpu.get()) {
         sourceSets.named("debug") {
             kotlin.directories.add("src/litertCpu/kotlin")
-            manifest.srcFile("src/litertCpu/AndroidManifest.xml")
         }
     }
 }

@@ -8,6 +8,9 @@ plugins {
 
 android {
     namespace = "com.onelastcut.app"
+    if (providers.gradleProperty("olc.enableLiteRtCpu").map { it.toBooleanStrict() }.getOrElse(false)) {
+        sourceSets.named("debug") { manifest.srcFile("src/litertCpu/AndroidManifest.xml") }
+    }
     defaultConfig {
         applicationId = "com.onelastcut.app"
         targetSdk = libs.versions.androidTargetSdk.get().toInt()

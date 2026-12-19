@@ -4,7 +4,10 @@
     <!-- The bundled CPU interpreter does not need vendor namespaces or the Android NPU feature. -->
     <uses-feature android:name="android.hardware.npu" tools:node="remove"
         tools:selector="com.google.ai.edge.litert" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application>
+        <activity android:name=".DebugPreviewActivity" android:exported="false" />
         <uses-native-library android:name="libOpenCL.so" tools:node="remove"
             tools:selector="com.google.ai.edge.litert" />
         <uses-native-library android:name="libOpenCL-car.so" tools:node="remove"
