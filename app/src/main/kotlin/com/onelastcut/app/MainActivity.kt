@@ -109,6 +109,11 @@ class MainActivity : ComponentActivity() {
                     else -> FirstRunScreen(
                         setup, firstRun,
                         onDemoOrder = { navigation.act(StoryAction.NEW_ORDER) },
+                        onResumeDemo = if (story.orderStep != null) {
+                            { navigation.act(StoryAction.RESUME) }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
