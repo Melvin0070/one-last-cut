@@ -2,6 +2,7 @@ package com.onelastcut.vision.capture
 
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.Still
 import com.onelastcut.core.model.SurveyId
 import com.onelastcut.core.model.TagId
 import com.onelastcut.core.model.Um
@@ -12,13 +13,25 @@ import kotlin.math.sin
 
 internal val TAG_SIZE = Um(120_000)
 
-/** Evidence supplied by the anchor capture/audit, not by the tape fit. Angles are in radians. */
+/** Read-only anchor data delivered to storage. Angles are in radians. */
+sealed class SurveyAnchorData {
+    internal abstract val surveyedLayout: SurveyResult.Solved
+    abstract val photoHash: Sha256
+    abstract val rotationsRad: Map<TagId, Double>
+}
+
+/** Acquisition-verified handoff. The original is the frozen shutter record for the first exposure. */
+sealed class VerifiedSurveyAnchor : SurveyAnchorData() {
+    abstract val originalStill: Still
+}
+
+/** Legacy candidate with no exposure provenance. Not accepted by [saveVerifiedSurvey]. */
 class AcceptedSurveyAnchor(
-    internal val surveyedLayout: SurveyResult.Solved,
-    val photoHash: Sha256,
+    internal override val surveyedLayout: SurveyResult.Solved,
+    override val photoHash: Sha256,
     rotationsRad: Map<TagId, Double>,
-) {
-    val rotationsRad = snapshot(rotationsRad)
+) : SurveyAnchorData() {
+    override val rotationsRad = snapshot(rotationsRad)
 }
 
 class AnchoredSurvey internal constructor(
@@ -26,7 +39,7 @@ class AnchoredSurvey internal constructor(
     val name: String,
     val createdMs: Long,
     val solution: SurveyResult.Solved,
-    val anchor: AcceptedSurveyAnchor,
+    val anchor: SurveyAnchorData,
 ) {
     val centres: Map<TagId, PointUm> = snapshot(
         solution.centres.mapValues { (_, p) ->
@@ -55,12 +68,31 @@ sealed interface SurveySave {
     data object Unavailable : SurveySave
 }
 
+/** Legacy path pending migration of the app storage adapter. Prefer [saveVerifiedSurvey]. */
 fun saveSurvey(
     id: SurveyId,
     name: String,
     createdMs: Long,
     solution: SurveyResult.Solved,
     anchor: AcceptedSurveyAnchor,
+    store: SurveyStore,
+): SurveySave = insertSurvey(id, name, createdMs, solution, anchor, store)
+
+fun saveVerifiedSurvey(
+    id: SurveyId,
+    name: String,
+    createdMs: Long,
+    solution: SurveyResult.Solved,
+    anchor: VerifiedSurveyAnchor,
+    store: SurveyStore,
+): SurveySave = insertSurvey(id, name, createdMs, solution, anchor, store)
+
+private fun insertSurvey(
+    id: SurveyId,
+    name: String,
+    createdMs: Long,
+    solution: SurveyResult.Solved,
+    anchor: SurveyAnchorData,
     store: SurveyStore,
 ): SurveySave {
     if (id.value.isBlank() || name.isBlank() || createdMs < 0) return SurveySave.InvalidTable

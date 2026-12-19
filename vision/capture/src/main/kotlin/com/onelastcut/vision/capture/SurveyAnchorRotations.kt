@@ -1,5 +1,6 @@
 package com.onelastcut.vision.capture
 
+import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.TagId
 import java.util.Collections
@@ -8,14 +9,14 @@ import kotlin.math.PI
 internal data class TagRotation(val tag: TagId, val radians: Double)
 
 /**
- * Input for a future trusted anchor audit. The producer must independently audit each physical
- * exposure against this exact draft and report canonical marker orientation in its table frame.
- * The exposure ID must identify the original exposure, not the report, file or processing attempt.
- * The photo hash is opaque metadata for the original still. Neither field proves provenance here.
+ * The trusted auditor must independently audit each physical exposure against this exact draft
+ * and report canonical marker orientation in its table frame. The exposure ID, file reference
+ * and digest must describe the original JPEG actually audited, not a derivative or a request.
  */
 internal class AuditedAnchorStill(
     val layout: SurveyResult.Solved,
     val exposureId: String,
+    val imageRef: FileRef,
     val photoHash: Sha256,
     rotations: List<TagRotation>,
 ) {

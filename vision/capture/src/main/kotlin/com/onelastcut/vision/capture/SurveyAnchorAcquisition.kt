@@ -6,6 +6,7 @@ import com.onelastcut.core.model.Gate
 import com.onelastcut.core.model.Refused as StageRefusal
 import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.Still
+import com.onelastcut.core.model.TagId
 import java.util.Collections
 
 internal sealed interface AnchorAuditOutcome {
@@ -23,7 +24,7 @@ internal sealed interface AnchorAcquisitionPhase {
         val photoHash: Sha256,
     ) : AnchorAcquisitionPhase
 
-    class RotationEstimate(val estimate: AnchorRotationResult.Aggregated) : AnchorAcquisitionPhase
+    class Accepted(val anchor: VerifiedSurveyAnchor) : AnchorAcquisitionPhase
     data class Refused(val cause: AnchorAcquisitionRefusal) : AnchorAcquisitionPhase
     data object Cancelled : AnchorAcquisitionPhase
 }
@@ -46,7 +47,16 @@ internal sealed interface AnchorAcquisitionRefusal {
  */
 internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
     private val audited = mutableListOf<AuditedAnchorStill>()
-    private val imageRefs = mutableSetOf<FileRef>()
+    private var firstOriginal: AnchorAcquisitionPhase.AwaitingAudit? = null
+
+    private class Verified(
+        override val originalStill: Still,
+        override val photoHash: Sha256,
+        estimate: AnchorRotationResult.Aggregated,
+    ) : VerifiedSurveyAnchor() {
+        override val surveyedLayout = estimate.layout
+        override val rotationsRad: Map<TagId, Double> = estimate.rotationsRad
+    }
 
     var phase: AnchorAcquisitionPhase = AnchorAcquisitionPhase.AwaitingCapture(1, draft)
         private set
@@ -73,7 +83,7 @@ internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
             is AnchorAuditOutcome.Passed -> {
                 val report = outcome.report
                 if (report.layout !== draft || report.exposureId != request.still.meta.captureId.value ||
-                    report.photoHash != request.photoHash
+                    report.imageRef != request.still.imageRef || report.photoHash != request.photoHash
                 ) {
                     refuse(AnchorAcquisitionRefusal.AuditIdentityMismatch)
                 } else {
@@ -97,7 +107,7 @@ internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
                 photoHash.hex.length != 64 || photoHash.hex.any { it !in "0123456789abcdef" } ->
                 refuse(AnchorAcquisitionRefusal.InvalidStillIdentity)
             !still.hasPassingShutterGates() -> refuse(AnchorAcquisitionRefusal.InvalidShutterGates)
-            still.imageRef in imageRefs || audited.any { it.exposureId == id || it.photoHash == photoHash } ->
+            audited.any { it.imageRef == still.imageRef || it.exposureId == id || it.photoHash == photoHash } ->
                 refuse(AnchorAcquisitionRefusal.RepeatedStill)
             else -> {
                 val gates = still.meta.gatesAtShutter
@@ -114,14 +124,18 @@ internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
 
     private fun recordAudit(request: AnchorAcquisitionPhase.AwaitingAudit, report: AuditedAnchorStill) {
         report.rotationRefusal()?.let { return refuse(AnchorAcquisitionRefusal.Rotations(it)) }
-        imageRefs += request.still.imageRef
+        if (audited.isEmpty()) firstOriginal = request
         audited += report
         if (audited.size < 3) {
             phase = AnchorAcquisitionPhase.AwaitingCapture(audited.size + 1, draft)
         } else {
             when (val result = aggregateAnchorRotations(draft, audited)) {
                 is AnchorRotationResult.Refused -> refuse(AnchorAcquisitionRefusal.Rotations(result.cause))
-                is AnchorRotationResult.Aggregated -> finish(AnchorAcquisitionPhase.RotationEstimate(result))
+                is AnchorRotationResult.Aggregated -> {
+                    // The first gated photo is the anchor (§3); the others contribute only rotations.
+                    val first = checkNotNull(firstOriginal)
+                    finish(AnchorAcquisitionPhase.Accepted(Verified(first.still, first.photoHash, result)))
+                }
             }
         }
     }
@@ -130,7 +144,7 @@ internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
 
     private fun finish(terminal: AnchorAcquisitionPhase) {
         audited.clear()
-        imageRefs.clear()
+        firstOriginal = null
         phase = terminal
     }
 }

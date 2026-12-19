@@ -1,5 +1,6 @@
 package com.onelastcut.vision.capture
 
+import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.TagId
@@ -29,7 +30,7 @@ class SurveyAnchorRotationsTest {
         exposureId: String = "exposure-$n",
         photoHash: Sha256 = Sha256(n.toString().repeat(64)),
         rotations: List<TagRotation> = zeros,
-    ) = AuditedAnchorStill(layout, exposureId, photoHash, rotations)
+    ) = AuditedAnchorStill(layout, exposureId, FileRef("stills/$n.jpg"), photoHash, rotations)
 
     private fun refuse(expected: AnchorRotationRefusal, vararg stills: AuditedAnchorStill) {
         val result = assertIs<AnchorRotationResult.Refused>(aggregateAnchorRotations(draft, stills.toList()))
