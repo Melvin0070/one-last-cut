@@ -81,7 +81,7 @@ class CameraXSession internal constructor(
     private var closed = false
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
         when (event) {
-            Lifecycle.Event.ON_PAUSE -> stop()
+            Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> stop()
             Lifecycle.Event.ON_DESTROY -> close()
             else -> Unit
         }
