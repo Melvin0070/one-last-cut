@@ -64,6 +64,38 @@ fun draftFoldHalf(
 }
 
 /**
+ * Prepares the original and its declared drafted twin, preserving both solve origins and allowed turns.
+ * The caller must declare any active print matching in [Problem.links] and [Problem.repeat]. Drafted
+ * `matchGroup` identifies pieces that can be matched, not a claim that this cloth has a repeat.
+ */
+fun draftFoldPair(
+    twin: Piece,
+    original: Piece,
+    twinTurns: Set<Turn>,
+    originalTurns: Set<Turn>,
+    twinBorders: List<BorderEdge>,
+    originalBorders: List<BorderEdge>,
+): FoldInput<List<SolvePiece>> {
+    val unsupported = FoldInput.Unsupported("Expected a drafted warp-grain mirror pair with no active border rules")
+    if (twin.id == original.id || twin.mirrorOf != original.id || original.mirrorOf != null ||
+        twinBorders.isNotEmpty() || originalBorders.isNotEmpty()
+    ) {
+        return unsupported
+    }
+    fun Piece.prepare(allowed: Set<Turn>, other: Piece): SolvePiece? {
+        if (foldEdge != null || grain != Axis.Y || allowed.isEmpty() || !turns.containsAll(allowed)) {
+            return null
+        }
+        val cut = cutLine.toSolveRing() ?: return null
+        return SolvePiece(id, cut, allowed, emptyList(), null, other.id).foldSnapshot()
+    }
+    val a = original.prepare(originalTurns, twin) ?: return unsupported
+    val b = twin.prepare(twinTurns, original) ?: return unsupported
+    if (prepareFoldPair(a, b) == null) return unsupported
+    return FoldInput.Ready(listOf(a, b).foldFrozenList())
+}
+
+/**
  * Replaces each supported fold half by its exact whole cut ring and keeps every other flat input.
  * Prospective `onto` creases are fold-only. A border rule on a half, a pair, a shared link, or a
  * regular repeat cannot be promoted to a flat solver input by removing the relation.
