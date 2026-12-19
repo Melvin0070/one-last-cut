@@ -5,6 +5,7 @@ import com.onelastcut.core.geometry.TransformUm
 import com.onelastcut.core.geometry.isSeparatedFrom
 import com.onelastcut.core.model.Budget
 import com.onelastcut.core.model.LineUm
+import com.onelastcut.core.model.Link
 import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
@@ -17,7 +18,11 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
 sealed interface LengthwiseFoldLayout {
-    data class Verified(val crease: LineUm, val placements: List<FoldHalfPlacement>) : LengthwiseFoldLayout
+    data class Verified(
+        val crease: LineUm,
+        val placements: List<FoldHalfPlacement>,
+        val pairs: List<FoldPairPlacement> = emptyList(),
+    ) : LengthwiseFoldLayout
     data class Warning(val reason: Reason) : LengthwiseFoldLayout
 
     enum class Reason { UNSUPPORTED_INPUT, BUDGET_EXHAUSTED, NO_WITNESS }
@@ -32,11 +37,11 @@ data class FoldHalfPlacement(
 )
 
 /**
- * Search one caller-confirmed lengthwise crease for an entire set of independent fold halves.
- * All placed halves lie on the same face of the fold. Exact checks use both original cloth layers
- * and the separation of whole unfolded pieces. No links, pairs, borders, or repeats are dropped.
+ * Search one caller-confirmed lengthwise crease for fold halves and reciprocal mirror pairs.
+ * All cuts share one marked face. Only same-turn links within a pair are supported. Borders,
+ * repeats, independent flat pieces and other links are refused, not dropped.
  *
- * Candidate contacts and a one-dimensional grid are hints, not a complete geometry search. A
+ * Candidate contacts and grid points are hints, not a complete geometry search. A
  * warning (including [LengthwiseFoldLayout.Reason.NO_WITNESS]) says nothing about flat feasibility.
  * This function never emits an order verdict. Each proposed placement consumes one budget node.
  */
@@ -54,9 +59,23 @@ suspend fun searchLengthwiseFold(
     ) {
         return unsupported
     }
-    val env = FoldEnvironment.prepare(problem, crease, slipGuard) ?: return unsupported
-    val halves = problem.pieces.sortedBy { it.id.value }.map { piece ->
+    val byId = problem.pieces.associateBy { it.id }
+    val handledLinks = mutableSetOf<Link>()
+    val cuts = mutableListOf<CutToPlace>()
+    val seen = mutableSetOf<PieceId>()
+    for (piece in problem.pieces.sortedBy { it.id.value }) {
         if (!limit.hasTime()) return budgetWarning()
+        if (!seen.add(piece.id)) continue
+        val twinId = piece.pairOf
+        if (twinId != null) {
+            val twin = byId[twinId] ?: return unsupported
+            if (twin.pairOf != piece.id || !seen.add(twin.id)) return unsupported
+            val orientations = prepareFoldPair(piece, twin) ?: return unsupported
+            cuts.add(PairToPlace(orientations))
+            handledLinks.add(Link.SameTurn(piece.id, twin.id))
+            handledLinks.add(Link.SameTurn(twin.id, piece.id))
+            continue
+        }
         val whole = prepareFoldHalf(piece, crease) ?: return unsupported
         val mark = piece.fold ?: return unsupported
         val orientations = listOf(Turn.DEG_0, Turn.DEG_180).filter { it in piece.turns }.map { turn ->
@@ -73,9 +92,10 @@ suspend fun searchLengthwiseFold(
             )
         }
         if (orientations.isEmpty()) return unsupported
-        HalfToPlace(piece, whole, orientations)
+        cuts.add(HalfToPlace(piece, whole, orientations))
     }
-    return FoldSearch(problem, crease, env, slipGuard, halves, limit).run()
+    val env = FoldEnvironment.prepare(problem, crease, slipGuard, handledLinks) ?: return unsupported
+    return FoldSearch(problem, crease, env, slipGuard, cuts, limit).run()
 }
 
 private class FoldSearch(
@@ -83,59 +103,109 @@ private class FoldSearch(
     private val crease: LineUm,
     private val env: FoldEnvironment,
     private val slipGuard: Um,
-    private val halves: List<HalfToPlace>,
+    private val cuts: List<CutToPlace>,
     private val limit: FoldSearchLimit,
 ) {
     private val creaseSpan = XSpan(listOf(crease.from, crease.to))
     private val clothSpan = XSpan(problem.cloth.vertices)
+    private val creaseY = crease.from.y.value
+    private val clothDepth = minOf(
+        creaseY - problem.cloth.vertices.minOf { it.y.value },
+        problem.cloth.vertices.maxOf { it.y.value } - creaseY,
+    ) - env.guard.value
     private val boundaries = (listOf(problem.cloth) + problem.holes).flatMap {
         it.vertices
     }.map { it.x.value }.distinct()
     private val flaws = problem.flaws.flatMap { it.vertices }.map { it.x.value }.distinct()
-    private val placed = ArrayList<PlacedCut>(halves.size)
+    private val placed = ArrayList<PlacedCut>(cuts.size)
 
     fun run(): LengthwiseFoldLayout {
         val found = listOf(true, false).any { below ->
-            halves.all { half -> half.orientations.any { it.below == below } } && placeNext(0, below)
+            cuts.all { it.supportsFace(below) } && placeNext(0, below)
         }
         return when {
-            found && limit.hasTime() -> LengthwiseFoldLayout.Verified(crease, placed.map { it.witness })
+            found && limit.hasTime() -> LengthwiseFoldLayout.Verified(
+                crease, placed.mapNotNull { it.half }, placed.mapNotNull { it.pair },
+            )
             limit.exhausted || !limit.hasTime() -> budgetWarning()
             else -> LengthwiseFoldLayout.Warning(LengthwiseFoldLayout.Reason.NO_WITNESS)
         }
     }
 
     private fun placeNext(index: Int, below: Boolean): Boolean {
-        if (index == halves.size) return true
+        if (index == cuts.size) return true
         if (!limit.hasTime()) return false
-        val (piece, whole, orientations) = halves[index]
+        return when (val cut = cuts[index]) {
+            is HalfToPlace -> placeHalf(cut, index, below)
+            is PairToPlace -> placePair(cut, index, below)
+        }
+    }
+
+    private fun placeHalf(half: HalfToPlace, index: Int, below: Boolean): Boolean {
+        val (piece, whole, orientations) = half
         for (orientation in orientations.filter { it.below == below }) {
-            for (x in origins(orientation)) {
+            for (x in xOrigins(orientation.span, orientation.edge)) {
                 if (!limit.takeNode()) return false
                 val at = PointUm(Um(x), crease.from.y)
                 val cut = env.verify(piece, whole, orientation.turn, at) as? LengthwiseFoldCheck.Verified ?: continue
                 val region = PolygonRegionUm(cut.unfoldedCutLine)
                 val span = XSpan(cut.unfoldedCutLine.vertices)
-                if (placed.any { other ->
-                        !span.separated(other.span, problem.pieceGap.value) &&
-                            !region.isSeparatedFrom(other.region, problem.pieceGap)
-                    }
-                ) {
-                    continue
-                }
-                placed.add(PlacedCut(FoldHalfPlacement(piece.id, orientation.turn, at, cut), region, span))
-                if (placeNext(index + 1, below)) return true
-                placed.removeAt(placed.lastIndex)
+                val witness = FoldHalfPlacement(piece.id, orientation.turn, at, cut)
+                if (accept(PlacedCut(listOf(region), span, half = witness), index, below)) return true
                 if (limit.exhausted) return false
             }
         }
         return false
     }
 
-    private fun origins(orientation: Orientation): Sequence<Long> = sequence {
-        val (left, right) = orientation.span
-        val lo = maxOf(-GEOMETRY_LIMIT, creaseSpan.lo - orientation.edge.lo, clothSpan.lo + env.guard.value - left)
-        val hi = minOf(GEOMETRY_LIMIT, creaseSpan.hi - orientation.edge.hi, clothSpan.hi - env.guard.value - right)
+    private fun placePair(pair: PairToPlace, index: Int, below: Boolean): Boolean {
+        for (orientation in pair.orientations) {
+            val span = XSpan(orientation.rotated.vertices)
+            for (y in yOrigins(orientation.rotated, below)) {
+                if (!limit.hasTime()) return false
+                for (x in xOrigins(span, span)) {
+                    if (!limit.takeNode()) return false
+                    val at = PointUm(Um(x), Um(y))
+                    val witness = orientation.verify(at, crease.from.y, below, env, problem.pieceGap) ?: continue
+                    val regions = listOf(PolygonRegionUm(witness.front.cut), PolygonRegionUm(witness.back.cut))
+                    val placedCut = PlacedCut(regions, XSpan(witness.front.cut.vertices), pair = witness)
+                    if (accept(placedCut, index, below)) return true
+                    if (limit.exhausted) return false
+                }
+            }
+        }
+        return false
+    }
+
+    private fun accept(cut: PlacedCut, index: Int, below: Boolean): Boolean {
+        if (placed.any { prior ->
+                !cut.span.separated(prior.span, problem.pieceGap.value) && cut.regions.any { a ->
+                    prior.regions.any { b -> !a.isSeparatedFrom(b, problem.pieceGap) }
+                }
+            }
+        ) {
+            return false
+        }
+        placed.add(cut)
+        if (placeNext(index + 1, below)) return true
+        placed.removeAt(placed.lastIndex)
+        return false
+    }
+
+    private fun yOrigins(ring: PolygonUm, below: Boolean): Sequence<Long> {
+        val top = ring.vertices.minOf { it.y.value }
+        val bottom = ring.vertices.maxOf { it.y.value }
+        val lo = maxOf(-GEOMETRY_LIMIT, (if (below) creaseY - clothDepth else creaseY) - top)
+        val hi = minOf(GEOMETRY_LIMIT, (if (below) creaseY else creaseY + clothDepth) - bottom)
+        val halfGap = (problem.pieceGap.value + 1) / 2
+        val clearanceContact = if (below) hi - halfGap else lo + halfGap
+        return gridOrigins(lo, hi, setOf(lo, hi, clearanceContact).filter { it in lo..hi }.sorted())
+    }
+
+    private fun xOrigins(span: XSpan, edge: XSpan): Sequence<Long> = sequence {
+        val (left, right) = span
+        val lo = maxOf(-GEOMETRY_LIMIT, creaseSpan.lo - edge.lo, clothSpan.lo + env.guard.value - left)
+        val hi = minOf(GEOMETRY_LIMIT, creaseSpan.hi - edge.hi, clothSpan.hi - env.guard.value - right)
         if (lo > hi) return@sequence
         val hints = sortedSetOf(lo, hi)
         fun contacts(xs: List<Long>, gap: Long) {
@@ -149,6 +219,11 @@ private class FoldSearch(
         contacts(boundaries, env.guard.value)
         contacts(flaws, slipGuard.value)
         contacts(placed.flatMap { listOf(it.span.lo, it.span.hi) }, problem.pieceGap.value)
+        yieldAll(gridOrigins(lo, hi, hints))
+    }
+
+    private fun gridOrigins(lo: Long, hi: Long, hints: Collection<Long>): Sequence<Long> = sequence {
+        if (lo > hi) return@sequence
         yieldAll(hints)
         var x = lo + problem.grid.value
         while (x < hi) {
@@ -158,9 +233,29 @@ private class FoldSearch(
     }
 }
 
-private data class HalfToPlace(val piece: SolvePiece, val whole: PolygonUm, val orientations: List<Orientation>)
+private sealed interface CutToPlace {
+    fun supportsFace(below: Boolean): Boolean
+}
+
+private data class HalfToPlace(
+    val piece: SolvePiece,
+    val whole: PolygonUm,
+    val orientations: List<Orientation>,
+) : CutToPlace {
+    override fun supportsFace(below: Boolean) = orientations.any { it.below == below }
+}
+
+private data class PairToPlace(val orientations: List<FoldPairOrientation>) : CutToPlace {
+    override fun supportsFace(below: Boolean) = orientations.isNotEmpty()
+}
+
 private data class Orientation(val turn: Turn, val below: Boolean, val span: XSpan, val edge: XSpan)
-private data class PlacedCut(val witness: FoldHalfPlacement, val region: PolygonRegionUm, val span: XSpan)
+private data class PlacedCut(
+    val regions: List<PolygonRegionUm>,
+    val span: XSpan,
+    val half: FoldHalfPlacement? = null,
+    val pair: FoldPairPlacement? = null,
+)
 private data class XSpan(val lo: Long, val hi: Long) {
     constructor(vertices: List<PointUm>) : this(vertices.minOf { it.x.value }, vertices.maxOf { it.x.value })
 

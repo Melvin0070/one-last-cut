@@ -5,6 +5,7 @@ import com.onelastcut.core.geometry.TransformUm
 import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.geometry.isSeparatedFrom
 import com.onelastcut.core.model.LineUm
+import com.onelastcut.core.model.Link
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.PrintRepeat
@@ -65,7 +66,10 @@ internal class FoldEnvironment private constructor(
     internal val guard: Um,
     private val slipGuard: Um,
 ) {
-    private val reflection = TransformUm(translation = VecUm(Um(0), Um(2 * crease.from.y.value)), reflected = true)
+    internal val reflection = TransformUm(translation = VecUm(Um(0), Um(2 * crease.from.y.value)), reflected = true)
+
+    fun clearsCloth(cut: PolygonRegionUm): Boolean =
+        cloth.coversWithClearance(cut, guard) && flaws.all { it.isSeparatedFrom(cut, slipGuard) }
 
     fun verify(piece: SolvePiece, whole: PolygonUm, turn: Turn, at: PointUm): LengthwiseFoldCheck {
         val invalid = LengthwiseFoldCheck.Warning(LengthwiseFoldCheck.Reason.INVALID_PLACEMENT)
@@ -80,15 +84,21 @@ internal class FoldEnvironment private constructor(
         // proper turn, and exact reflection). Verify that union directly in the original cloth.
         val unfolded = place.apply(whole).valueOrNull() ?: return invalid
         val cut = PolygonRegionUm(unfolded)
-        if (!cloth.coversWithClearance(cut, guard) || flaws.any { !it.isSeparatedFrom(cut, slipGuard) }) {
+        if (!clearsCloth(cut)) {
             return LengthwiseFoldCheck.Warning(LengthwiseFoldCheck.Reason.BLOCKED_LAYER)
         }
         return LengthwiseFoldCheck.Verified(source, reflected, unfolded)
     }
 
     companion object {
-        fun prepare(problem: Problem, crease: LineUm, slipGuard: Um): FoldEnvironment? {
-            if (problem.links.isNotEmpty() || problem.repeat != PrintRepeat.None || problem.bands.isNotEmpty() ||
+        fun prepare(
+            problem: Problem,
+            crease: LineUm,
+            slipGuard: Um,
+            handledLinks: Set<Link> = emptySet(),
+        ): FoldEnvironment? {
+            if (problem.links.any { it !in handledLinks } || problem.repeat != PrintRepeat.None ||
+                problem.bands.isNotEmpty() ||
                 problem.holes.size + problem.flaws.size > 64 || slipGuard.value !in 0..GEOMETRY_LIMIT ||
                 crease.from == crease.to || crease.from.y != crease.to.y ||
                 !crease.from.isBounded() || !crease.to.isBounded()
@@ -120,7 +130,7 @@ internal class FoldEnvironment private constructor(
     }
 }
 
-private fun PointUm.isBounded(): Boolean =
+internal fun PointUm.isBounded(): Boolean =
     x.value in -GEOMETRY_LIMIT..GEOMETRY_LIMIT && y.value in -GEOMETRY_LIMIT..GEOMETRY_LIMIT
 
 private fun PolygonUm.isRectilinear(): Boolean = vertices.indices.all { i ->
