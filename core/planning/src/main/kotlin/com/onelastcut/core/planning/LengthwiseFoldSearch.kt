@@ -80,7 +80,9 @@ internal data class PreparedFoldCuts(val cuts: List<CutToPlace>, val handledLink
 internal fun prepareFoldCuts(problem: Problem, limit: FoldSearchLimit): PreparedFoldCuts? {
     if (problem.pieces.map { it.id }.toSet().size != problem.pieces.size ||
         problem.grid.value !in 1..GEOMETRY_LIMIT || problem.pieceGap.value !in 0..GEOMETRY_LIMIT
-    ) return null
+    ) {
+        return null
+    }
     val byId = problem.pieces.associateBy { it.id }
     val handledLinks = mutableSetOf<Link>()
     val cuts = mutableListOf<CutToPlace>()
@@ -125,7 +127,7 @@ internal data class FoldZone(
     val excludedPair: Set<PieceId>? = null,
 ) {
     fun allows(cut: CutToPlace): Boolean = cut.allows(approvedCrease) && cut.supportsFace(below) &&
-        (onlyPair == null || cut is PairToPlace && cut.ids == onlyPair) &&
+        (onlyPair == null || (cut is PairToPlace && cut.ids == onlyPair)) &&
         !(cut is PairToPlace && cut.ids == excludedPair)
 }
 
@@ -182,7 +184,9 @@ internal class FoldSearch(
                 if (zone.panelDepth != null && cut.placedHalf.vertices.any {
                         kotlin.math.abs(it.y.value - at.y.value) > zone.panelDepth
                     }
-                ) continue
+                ) {
+                    continue
+                }
                 val region = PolygonRegionUm(cut.unfoldedCutLine)
                 val span = XSpan(cut.unfoldedCutLine.vertices)
                 val witness = FoldHalfPlacement(piece.id, orientation.turn, at, cut)
@@ -220,7 +224,9 @@ internal class FoldSearch(
                     prior.regions.any { b -> !a.isSeparatedFrom(b, problem.pieceGap) }
                 }
             }
-        ) return false
+        ) {
+            return false
+        }
         placed.add(cut)
         if (placeNext(index + 1)) return true
         placed.removeAt(placed.lastIndex)

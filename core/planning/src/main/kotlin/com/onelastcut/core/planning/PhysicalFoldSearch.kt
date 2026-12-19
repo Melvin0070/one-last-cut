@@ -61,7 +61,7 @@ internal fun searchPhysicalFold(
     val prepared = prepareFoldCuts(stable, limit) ?: return if (limit.hasTime()) unsupported else exhausted
     val sleeve = prepared.cuts.filterIsInstance<PairToPlace>().singleOrNull { it.ids == sleevePair }
     if (scheme == FoldScheme.FLAT ||
-        scheme == FoldScheme.STRIP_THEN_FOLD && (sleeve == null || prepared.cuts.size < 2)
+        (scheme == FoldScheme.STRIP_THEN_FOLD && (sleeve == null || prepared.cuts.size < 2))
     ) {
         return unsupported
     }
@@ -74,11 +74,15 @@ internal fun searchPhysicalFold(
     }
 
     fun zones(kind: FoldScheme, x: XSpan): List<List<FoldZone>> = when (kind) {
-        FoldScheme.LENGTHWISE -> if (rectangle.width % 2L != 0L) emptyList() else {
+        FoldScheme.LENGTHWISE -> if (rectangle.width % 2L != 0L) {
+            emptyList()
+        } else {
             val first = zone(middle, x, rectangle.width / 2, true)
             if (first == null) emptyList() else listOf(listOf(first), listOf(first.copy(below = false)))
         }
-        FoldScheme.GATE -> if (rectangle.width % 4L != 0L) emptyList() else {
+        FoldScheme.GATE -> if (rectangle.width % 4L != 0L) {
+            emptyList()
+        } else {
             val depth = rectangle.width / 4
             val left = zone(rectangle.y0 + depth, x, depth, false)
             val right = zone(rectangle.y1 - depth, x, depth, true)
@@ -176,7 +180,9 @@ private fun replayFold(
         for (pair in zone.pairs) {
             if (pieces[pair.front.pieceId]?.pairOf != pair.back.pieceId || pair.front.turn != pair.back.turn ||
                 !replay(pair.front, false) || !replay(pair.back, false)
-            ) return false
+            ) {
+                return false
+            }
         }
     }
     return used.size == pieces.size && limit.hasTime()
@@ -198,7 +204,9 @@ private data class ClothRectangle(val x: XSpan, val y0: Long, val y1: Long) {
                     PointUm(Um(x.lo), Um(top)), PointUm(Um(x.hi), Um(top)),
                     PointUm(Um(x.lo), Um(bottom)), PointUm(Um(x.hi), Um(bottom)),
                 )
-            ) return null
+            ) {
+                return null
+            }
             return ClothRectangle(x, top, bottom)
         }
     }

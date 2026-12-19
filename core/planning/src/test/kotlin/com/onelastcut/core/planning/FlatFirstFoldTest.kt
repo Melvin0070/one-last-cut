@@ -66,8 +66,10 @@ class FlatFirstFoldTest {
             PieceId("body"), rect(0, -10, 20, 0), setOf(Turn.DEG_0), emptyList(),
             FoldMark(LineUm(point(0, 0), point(20, 0)), listOf(crease)), null,
         )
-        return Problem(rect(0, 0, 100, 60), emptyList(), List(4) { Um(0) }, emptyList(), emptyList(), PrintRepeat.None,
-            listOf(piece), Um(0), mm(10), emptyList())
+        return Problem(
+            rect(0, 0, 100, 60), emptyList(), List(4) { Um(0) }, emptyList(), emptyList(), PrintRepeat.None,
+            listOf(piece), Um(0), mm(10), emptyList(),
+        )
     }
 
     private fun rect(x0: Int, y0: Int, x1: Int, y1: Int) =
