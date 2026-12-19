@@ -182,6 +182,7 @@ private class OrderReplay {
     private var cloth: Sha256? = null
     private var board: Sha256? = null
     private var boardDirty = false
+    private var asOrderedNoFit = false
     private var chosen: Payload.OptionChosen? = null
     private var layout: Sha256? = null
     private var shown: Presentation? = null
@@ -246,6 +247,7 @@ private class OrderReplay {
                 orderPayloadHash = event.payloadHash
                 board = null
                 boardDirty = false
+                asOrderedNoFit = false
                 clearChoice()
                 if (cloth != null) state = ORDERED
             }
@@ -254,6 +256,7 @@ private class OrderReplay {
                 if (payload.proof != payload.asOrdered.proof() || payload.variantCount < 0) return false
                 cloth = payload.refs.getValue(CLOTH)
                 board = payload.refs.getValue(BOARD)
+                asOrderedNoFit = payload.asOrdered == VerdictKind.NO_FIT
                 state = DECIDED
             }
             is Payload.OptionChosen -> {
@@ -331,6 +334,8 @@ private class OrderReplay {
                 }
                 cloth = payload.refs.getValue(CLOTH)
                 board = payload.refs.getValue(BOARD)
+                // The replan event names the board but does not carry a verdict or proof.
+                asOrderedNoFit = false
                 clearChoice()
                 approval = null
                 flawPending = false
@@ -359,6 +364,7 @@ private class OrderReplay {
             is Payload.OrderStopped -> {
                 if (state == INTAKE) return false
                 if (payload.reason == StopReason.NO_FIT) {
+                    if (state != DECIDED || boardDirty || !asOrderedNoFit) return false
                     val basis = payload.basis
                     if (basis?.proof != Proof.NONE_ANYWHERE || basis.foldScheme != FoldScheme.FLAT ||
                         (payload.shortfall?.value ?: -1) < 0

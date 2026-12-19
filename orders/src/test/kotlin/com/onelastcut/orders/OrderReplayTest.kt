@@ -215,6 +215,9 @@ class OrderReplayTest {
         refused(locked, cut)
         refused(locked, changed)
         assertEquals(CHECK_RETAKE, project(locked + retake).resume)
+        // A match without a cut has no event in v1. Replaying the prefix must not unlock it.
+        assertEquals(CHECK_RETAKE, project((locked + retake).toList()).resume)
+        refused(locked + retake, cut.copy(pieceIds = emptySet()))
         refused(locked + retake, cut.copy(refs = cut.refs + (BlobRole.RASTER to hash(99))))
         assertEquals(CUTTING, project(locked + retake + cut).resume)
         val replanned = project(locked + retake + changed)
@@ -270,14 +273,29 @@ class OrderReplayTest {
     }
 
     @Test
-    fun `unfinished searches cannot be projected as no fit`() {
+    fun `no fit closure needs a current decided board with recorded no fit evidence`() {
         val ready = intake + cloth + entry
-        val unresolved = board.copy(asOrdered = VerdictKind.UNRESOLVED, proof = Proof.INCOMPLETE)
+        val unresolved = board.copy(asOrdered = VerdictKind.UNRESOLVED, proof = Proof.INCOMPLETE, variantCount = 0)
         val noFit = board.copy(asOrdered = VerdictKind.NO_FIT, proof = Proof.NONE_ANYWHERE)
         val stop = Payload.OrderStopped(StopReason.NO_FIT, basis.copy(proof = Proof.NONE_ANYWHERE), Um(300), key)
+        refused(intake, stop)
+        refused(ready, stop)
+        refused(ready + unresolved, stop)
+        refused(decided, stop)
         refused(ready, noFit.copy(proof = Proof.NONE_ON_GRID))
         refused(ready + unresolved, stop.copy(basis = basis.copy(proof = Proof.INCOMPLETE)))
         assertEquals(OrderState.STOPPED, project(ready + noFit + stop).state)
+        val revised = entry.copy(revision = 2, reason = EntryReason.CHANGED)
+        refused(ready + noFit + revised, stop)
+        val flaw = Payload.FlawAdded(
+            FlawId("weak"), FlawPhase.INTAKE, FlawSource.TAILOR,
+            PolygonUm(listOf(PointUm(Um(0), Um(0)), PointUm(Um(1000), Um(0)), PointUm(Um(0), Um(1000)))), null,
+        )
+        refused(ready + noFit + flaw, stop)
+        val replan = Payload.Replanned(ReplanReason.OPTION_CHANGED, layout, 7, replanRefs)
+        val approvedAlternative = ready + listOf(noFit, choice, shown, approval)
+        refused(approvedAlternative + replan, stop)
+        assertEquals(OrderState.STOPPED, project(approvedAlternative + replan + revised + noFit + stop).state)
     }
 
     @Test
