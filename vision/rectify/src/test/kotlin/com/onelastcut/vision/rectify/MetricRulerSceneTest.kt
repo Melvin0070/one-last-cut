@@ -131,13 +131,3 @@ class MetricRulerSceneTest {
         return photo
     }
 }
-
-// RED-only compiling stand-in for the missing image-to-table entry point.
-@Suppress("UNUSED_PARAMETER")
-private fun warpMetricRaster(
-    source: ByteArray,
-    sourceWidth: Int,
-    sourceHeight: Int,
-    bounds: MetricRasterBounds,
-    imageToTable: Homography,
-): MetricRasterResult = MetricRasterResult.Refused(MetricRasterRefusal.INVALID_TRANSFORM)
