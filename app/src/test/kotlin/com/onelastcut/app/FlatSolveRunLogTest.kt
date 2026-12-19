@@ -105,7 +105,11 @@ class FlatSolveRunLogTest {
                 assertEquals(listOf(otherEntry), reopened.forOrder(other).first())
                 assertEquals(
                     listOf(
-                        RunLogRow(ownEntries[0].time, R.string.log_solve, details = listOf("FITS", "SAFE_LAYOUT", "FLAT")),
+                        RunLogRow(
+                            ownEntries[0].time,
+                            R.string.log_solve,
+                            details = listOf("FITS", "SAFE_LAYOUT", "FLAT"),
+                        ),
                         RunLogRow(
                             ownEntries[1].time,
                             R.string.log_solve,
