@@ -1,5 +1,6 @@
 package com.onelastcut.app
 
+import com.onelastcut.core.model.Appended
 import com.onelastcut.core.model.ApproverMethod
 import com.onelastcut.core.model.BlobRole
 import com.onelastcut.core.model.BlobSource
@@ -26,13 +27,16 @@ import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.ReadEdit
 import com.onelastcut.core.model.ReadHints
 import com.onelastcut.core.model.RectifiedPlan
+import com.onelastcut.core.model.RefusalReason
 import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.RepeatKind
+import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.StaleResult
 import com.onelastcut.core.model.StatedBasis
 import com.onelastcut.core.model.Still
 import com.onelastcut.core.model.StopReason
 import com.onelastcut.core.model.Um
+import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.model.VerdictKind
@@ -46,11 +50,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
 
-enum class WalkStep { CONSENT, CAPTURE, READ, ENTER_ORDER, DECIDE, APPROVE, CUT, FINISH }
+enum class WalkStep {
+    CONSENT,
+    CAPTURE,
+    READ,
+    ENTER_ORDER,
+    DECIDE,
+    APPROVE,
+    CUSTOMER_RESPONSE,
+    NO_APPROVABLE_OPTION,
+    CUT,
+    FINISH,
+}
+
+internal enum class WalkReply { CONTINUE, REFUSE }
 
 /**
- * Takes one canned order through every state using only the interfaces in [AppGraph], to prove the modules meet.
- * T-701 replaces this and its screen with the real navigation.
+ * Exercises the app routes against canned inputs. It does not authorize real marking or cutting.
  */
 class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.System) {
     private val opened = MutableStateFlow<OrderId?>(null)
@@ -59,7 +75,15 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
     val orderId: StateFlow<OrderId?> = opened
 
     /** Suspends in [awaitGo] before each step. */
-    suspend fun run(awaitGo: suspend (WalkStep) -> Unit) {
+    suspend fun run(awaitGo: suspend (WalkStep) -> Unit) = runInteractive {
+        awaitGo(it)
+        WalkReply.CONTINUE
+    }
+
+    internal suspend fun runInteractive(awaitReply: suspend (WalkStep) -> WalkReply) {
+        suspend fun awaitGo(step: WalkStep) {
+            awaitReply(step)
+        }
         graph.orders.recover()
         graph.runLog.record(LogEntry.BackendSelfTest(clock.now(), null, null, graph.models.selfTest()))
 
@@ -68,7 +92,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         val notice = mapOf(BlobRole.NOTICE to BlobSource.InMemory(Bytes("Canned notice".toByteArray())))
         opened.value = graph.orders.open(EventDraft(EventType.CONSENT_TICKED, clock.now(), consent, notice))
 
-        val (still, plan) = photograph(WalkStep.CAPTURE, awaitGo)
+        val (still, plan) = photograph(WalkStep.CAPTURE, ::awaitGo)
         append(EventType.INTAKE_CAPTURED, intake(still, plan))
 
         awaitGo(WalkStep.READ)
@@ -92,35 +116,33 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
             ),
         )
 
-        awaitGo(WalkStep.APPROVE)
-        val (variant, verdict) = board.variants.first { it.verdict is Verdict.Fits }
-        val fit = verdict as Verdict.Fits
-        val chosen = append(
-            EventType.OPTION_CHOSEN,
-            Payload.OptionChosen(
-                variant.id, VerdictKind.FITS, null, fit.minClearance, statedBasis(fit, plan, cloth), null,
-            ),
-            docs = mapOf(BlobRole.LAYOUT to BlobSource.InMemory(Bytes(fit.layout.toString().toByteArray()))),
-        )
-        val layoutHash = chosen.refs.getValue(BlobRole.LAYOUT)
-        val preview = graph.previews.render(plan, fit.layout)
-        val shown = append(
-            EventType.APPROVAL_SHOWN,
-            Payload.ApprovalShown(layoutHash, "en-IN"),
-            docs = mapOf(BlobRole.IMAGE to BlobSource.OnDisk(preview.onCloth)),
-        )
-        val approved = append(
-            EventType.APPROVED,
-            Payload.Approved(
-                shown.event.seq, shown.refs.getValue(BlobRole.IMAGE), layoutHash, ApproverMethod.TAP, false,
-                note = null,
-            ),
-        )
-        issueCard(approved.event)
+        val candidate = board.variants.firstOrNull { it.verdict is Verdict.Fits && it.variant.join == null }
+        if (candidate == null) {
+            awaitGo(WalkStep.NO_APPROVABLE_OPTION)
+            return
+        }
+        val fit = candidate.verdict as Verdict.Fits
+        while (true) {
+            awaitGo(WalkStep.APPROVE)
+            val (shown, layoutHash) = showApproval(candidate.variant.id, fit, plan, cloth)
+            if (awaitReply(WalkStep.CUSTOMER_RESPONSE) == WalkReply.REFUSE) {
+                append(EventType.REFUSED, Payload.RefusedByCustomer(shown.event.seq, RefusalReason.OTHER, null))
+                continue
+            }
+            val approved = append(
+                EventType.APPROVED,
+                Payload.Approved(
+                    shown.event.seq, shown.refs.getValue(BlobRole.IMAGE),
+                    layoutHash, ApproverMethod.TAP, false, note = null,
+                ),
+            )
+            issueCard(approved.event)
+            break
+        }
 
         // Resolve the second fixture photo before simulated marking, so a refusal has no cut side effects.
         // This sequence supplies neither post-cut evidence nor authorization for a real cut.
-        val (_, recheck) = photograph(WalkStep.CUT, awaitGo)
+        val (_, recheck) = photograph(WalkStep.CUT, ::awaitGo)
         val marking = graph.guidance.marking(cloth, fit.layout, pieces)
         marking.steps.forEach { graph.speaker.say(it.text, Locale.ENGLISH) }
         val after = read(recheck, previous = cloth)
@@ -140,6 +162,28 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
 
         awaitGo(WalkStep.FINISH)
         append(EventType.ORDER_COMPLETED, Payload.OrderCompleted(pieces.map { it.id }.toSet(), null))
+    }
+
+    private suspend fun showApproval(
+        variantId: VariantId,
+        fit: Verdict.Fits,
+        plan: RectifiedPlan,
+        cloth: ClothRecord,
+    ): Pair<Appended, Sha256> {
+        val chosen = append(
+            EventType.OPTION_CHOSEN,
+            Payload.OptionChosen(
+                variantId, VerdictKind.FITS, null, fit.minClearance, statedBasis(fit, plan, cloth), null,
+            ),
+            docs = mapOf(BlobRole.LAYOUT to BlobSource.InMemory(Bytes(fit.layout.toString().toByteArray()))),
+        )
+        val layoutHash = chosen.refs.getValue(BlobRole.LAYOUT)
+        val preview = graph.previews.render(plan, fit.layout)
+        return append(
+            EventType.APPROVAL_SHOWN,
+            Payload.ApprovalShown(layoutHash, "en-IN"),
+            docs = mapOf(BlobRole.IMAGE to BlobSource.OnDisk(preview.onCloth)),
+        ) to layoutHash
     }
 
     /** Nothing is drawn: T-606 renders the card and its PDF with the document's hash in the QR. */

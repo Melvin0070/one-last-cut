@@ -1,7 +1,10 @@
 package com.onelastcut.app
 
+import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.ModelId
 import com.onelastcut.core.model.OrderState
+import com.onelastcut.core.model.fakes.Canned
+import com.onelastcut.core.model.fakes.FakeOptionPlanner
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -31,7 +34,7 @@ class OrderWalkTest {
         assertEquals(
             listOf(
                 null, OrderState.INTAKE, OrderState.READ, OrderState.READ, OrderState.ORDERED, OrderState.DECIDED,
-                OrderState.CUTTING, OrderState.CUTTING,
+                OrderState.DECIDED, OrderState.CUTTING, OrderState.CUTTING,
             ),
             seen,
         )
@@ -42,6 +45,32 @@ class OrderWalkTest {
             rows.map { it.kind },
         )
         assertEquals(List(4) { R.string.log_passed }, rows.map { it.status })
+    }
+
+    @Test
+    fun `customer gets a separate response screen before approval and simulated cutting`() = runTest {
+        val awaitingResponse = mutableListOf<WalkStep>()
+        walk.run { step ->
+            val id = walk.orderId.value ?: return@run
+            val events = graph.orders.timeline(id).first().map { it.type }
+            if (EventType.APPROVAL_SHOWN in events && EventType.APPROVED !in events) {
+                assertEquals(OrderState.DECIDED, state())
+                awaitingResponse += step
+            }
+        }
+        assertEquals(1, awaitingResponse.size)
+    }
+
+    @Test
+    fun `board without an eligible option never creates an approval or a cut`() = runTest {
+        val graph = AppGraph(filesDir, planner = FakeOptionPlanner(Canned.board.copy(variants = emptyList())))
+        val walk = OrderWalk(graph)
+        val steps = mutableListOf<WalkStep>()
+        walk.run { steps += it }
+        val id = checkNotNull(walk.orderId.value)
+        assertEquals(WalkStep.NO_APPROVABLE_OPTION, steps.last())
+        assertEquals(EventType.BOARD_COMPUTED, graph.orders.timeline(id).first().last().type)
+        assertEquals(OrderState.DECIDED, graph.orders.order(id).first().state)
     }
 
     @Test
