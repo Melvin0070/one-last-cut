@@ -1,0 +1,99 @@
+package com.onelastcut.core.planning
+
+import com.onelastcut.core.geometry.PolygonRegionUm
+import com.onelastcut.core.geometry.TransformUm
+import com.onelastcut.core.geometry.coversWithClearance
+import com.onelastcut.core.geometry.isSeparatedFrom
+import com.onelastcut.core.model.LineUm
+import com.onelastcut.core.model.PointUm
+import com.onelastcut.core.model.PolygonUm
+import com.onelastcut.core.model.PrintRepeat
+import com.onelastcut.core.model.Problem
+import com.onelastcut.core.model.Turn
+import com.onelastcut.core.model.Um
+import com.onelastcut.core.model.VecUm
+
+/** This geometry check cannot issue an order verdict, even if a particular crease has no usable placement. */
+sealed interface LengthwiseFoldCheck {
+    data class Verified(
+        val placedHalf: PolygonUm,
+        val reflectedHalf: PolygonUm,
+        val unfoldedCutLine: PolygonUm,
+    ) : LengthwiseFoldCheck
+
+    data class Warning(val reason: Reason) : LengthwiseFoldCheck
+
+    enum class Reason { UNSUPPORTED_INPUT, INVALID_PLACEMENT, BLOCKED_LAYER }
+}
+
+/**
+ * Checks one proposed independent half-piece placement on a confirmed lengthwise crease. [at] is the
+ * cloth-frame location of the solve origin. The caller chooses the crease and a nonnegative slip guard.
+ * Checks only geometry, not fold logistics, cut order, or any other placement. A warning means only
+ * this input or this placement could not be verified. The original flat problem remains authoritative.
+ *
+ * The intersection of the two free layers is tested implicitly: the placed half must fit the original
+ * free cloth AND its reflection must fit the same original free cloth. This avoids clipping, rounding,
+ * or replacing a concave region by its bounds. The larger of the read boundary guards is used everywhere
+ * (including holes), plus [slipGuard]. Flaws have already received the base guard and get only slip here.
+ */
+fun verifyLengthwiseFold(
+    problem: Problem,
+    crease: LineUm,
+    turn: Turn,
+    at: PointUm,
+    slipGuard: Um,
+): LengthwiseFoldCheck {
+    val unsupported = LengthwiseFoldCheck.Warning(LengthwiseFoldCheck.Reason.UNSUPPORTED_INPUT)
+    val invalidPlacement = LengthwiseFoldCheck.Warning(LengthwiseFoldCheck.Reason.INVALID_PLACEMENT)
+    val blocked = LengthwiseFoldCheck.Warning(LengthwiseFoldCheck.Reason.BLOCKED_LAYER)
+    val piece = problem.pieces.singleOrNull() ?: return unsupported
+    val mark = piece.fold ?: return unsupported
+    if (problem.links.isNotEmpty() || problem.repeat != PrintRepeat.None || problem.bands.isNotEmpty() ||
+        problem.holes.size + problem.flaws.size > 64 || slipGuard.value !in 0..GEOMETRY_LIMIT ||
+        crease.from == crease.to || crease.from.y != crease.to.y ||
+        !crease.from.isBounded() || !crease.to.isBounded() ||
+        mark.onto.size > 64 || mark.onto.none(crease::sameSegment)
+    ) {
+        return unsupported
+    }
+    val whole = piece.unfolded() ?: return unsupported
+    val cloth = PolygonRegionUm(problem.cloth, problem.holes)
+    val flaws = problem.flaws.map { PolygonRegionUm(it) }
+    val rings = listOf(cloth.outer) + cloth.holes
+    if (problem.edgeGuard.size != rings.sumOf { it.vertices.size } ||
+        problem.edgeGuard.any { it.value !in 0..GEOMETRY_LIMIT } ||
+        !cloth.isSupportedRegion() || !rings.all { it.isRectilinear() } ||
+        flaws.any { !it.isSupportedRegion() || !it.outer.isRectilinear() }
+    ) {
+        return unsupported
+    }
+    if (turn !in piece.turns || (turn != Turn.DEG_0 && turn != Turn.DEG_180) || !at.isBounded()) {
+        return invalidPlacement
+    }
+    val place = TransformUm(turn, VecUm(at.x, at.y))
+    val cutEdge = place.apply(mark.edge).valueOrNull() ?: return invalidPlacement
+    if (!crease.contains(cutEdge)) return invalidPlacement
+    val source = place.apply(piece.cutLine).valueOrNull() ?: return invalidPlacement
+    val reflection = TransformUm(translation = VecUm(Um(0), Um(2 * crease.from.y.value)), reflected = true)
+    val reflected = reflection.apply(source).valueOrNull() ?: return invalidPlacement
+    val maxEdgeGuard = problem.edgeGuard.maxOf { it.value }
+    val guard = Um(maxEdgeGuard + slipGuard.value)
+    for (layer in listOf(source, reflected)) {
+        val region = PolygonRegionUm(layer)
+        if (!cloth.coversWithClearance(region, guard) || flaws.any { !it.isSeparatedFrom(region, slipGuard) }) {
+            return blocked
+        }
+    }
+    val unfolded = place.apply(whole).valueOrNull() ?: return invalidPlacement
+    return LengthwiseFoldCheck.Verified(source, reflected, unfolded)
+}
+
+private fun PointUm.isBounded(): Boolean =
+    x.value in -GEOMETRY_LIMIT..GEOMETRY_LIMIT && y.value in -GEOMETRY_LIMIT..GEOMETRY_LIMIT
+
+private fun PolygonUm.isRectilinear(): Boolean = vertices.indices.all { i ->
+    val a = vertices[i]
+    val b = vertices[(i + 1) % vertices.size]
+    (a.x == b.x) xor (a.y == b.y)
+}
