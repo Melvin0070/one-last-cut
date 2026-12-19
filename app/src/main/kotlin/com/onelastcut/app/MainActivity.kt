@@ -21,10 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,7 +60,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            WorkwearTheme {
                 val state by viewModel.state.collectAsState()
                 BackHandler(enabled = state.route != SampleRoute.HOME, onBack = viewModel::back)
                 when (state.route) {
@@ -89,20 +88,18 @@ private fun SamplePage(title: Int, content: @Composable ColumnScope.() -> Unit) 
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(stringResource(R.string.sample_banner), style = MaterialTheme.typography.labelLarge)
-            Text(stringResource(title), style = MaterialTheme.typography.headlineMedium)
+            StatusLabel(stringResource(R.string.sample_banner))
+            Text(stringResource(title), style = MaterialTheme.typography.headlineLarge)
             content()
         }
     }
 }
 
-private val sampleButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-
 @Composable
 private fun SampleHome(state: SampleState, model: SyntheticSampleViewModel) {
     SamplePage(R.string.app_name) {
         Text(stringResource(R.string.sample_intro))
-        Button(model::openSample, sampleButton) {
+        PrimaryAction(model::openSample) {
             Text(
                 stringResource(
                     if (state.stage ==
@@ -115,7 +112,7 @@ private fun SampleHome(state: SampleState, model: SyntheticSampleViewModel) {
                 ),
             )
         }
-        OutlinedButton(model::openKit, sampleButton) { Text(stringResource(R.string.kit_title)) }
+        SecondaryAction(model::openKit) { Text(stringResource(R.string.kit_title)) }
     }
 }
 
@@ -140,7 +137,7 @@ private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel) {
                     Checkbox(state.consentChecked, onCheckedChange = null)
                     Text(stringResource(R.string.sample_consent_check))
                 }
-                Button(model::acceptConsent, sampleButton, enabled = state.consentChecked) {
+                PrimaryAction(model::acceptConsent, enabled = state.consentChecked) {
                     Text(stringResource(R.string.sample_continue))
                 }
             }
@@ -148,7 +145,7 @@ private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel) {
                 Text(stringResource(R.string.sample_panels, SyntheticSample.PANEL_MM))
                 Text(stringResource(R.string.sample_assumptions))
                 if (state.stage == SampleStage.READY) {
-                    Button(model::runSolver, sampleButton) { Text(stringResource(R.string.sample_run)) }
+                    PrimaryAction(model::runSolver) { Text(stringResource(R.string.sample_run)) }
                 } else {
                     Text(stringResource(R.string.sample_solving))
                 }
@@ -157,27 +154,27 @@ private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel) {
                 Text(stringResource(R.string.sample_results_intro))
                 state.results.forEach { SampleResultRow(it) }
                 state.results.filter { it.canRehearseApproval }.forEach { result ->
-                    Button({ model.openApproval(result.fixture) }, sampleButton) {
+                    PrimaryAction({ model.openApproval(result.fixture) }) {
                         val fixture = stringResource(result.fixture.label())
                         Text(stringResource(R.string.sample_review_button, fixture))
                     }
                 }
-                OutlinedButton(model::restart, sampleButton) { Text(stringResource(R.string.sample_restart)) }
+                SecondaryAction(model::restart) { Text(stringResource(R.string.sample_restart)) }
             }
             SampleStage.FAILED -> {
                 Text(stringResource(R.string.sample_unresolved), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.sample_failed))
-                Button(model::runSolver, sampleButton) { Text(stringResource(R.string.sample_retry)) }
+                PrimaryAction(model::runSolver) { Text(stringResource(R.string.sample_retry)) }
             }
             SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> {
                 state.approvalResult?.let { SampleResultRow(it) }
                 Text(stringResource(R.string.sample_review_notice))
                 when (state.stage) {
                     SampleStage.APPROVAL -> {
-                        Button({ model.respond(approved = true) }, sampleButton) {
+                        PrimaryAction({ model.respond(approved = true) }) {
                             Text(stringResource(R.string.sample_approve))
                         }
-                        OutlinedButton({ model.respond(approved = false) }, sampleButton) {
+                        SecondaryAction({ model.respond(approved = false) }) {
                             Text(stringResource(R.string.sample_decline))
                         }
                     }
@@ -190,13 +187,14 @@ private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel) {
             SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_back_results
             else -> R.string.kit_back
         }
-        OutlinedButton(model::back, sampleButton) { Text(stringResource(backLabel)) }
+        SecondaryAction(model::back) { Text(stringResource(backLabel)) }
     }
 }
 
 @Composable
 private fun SampleResultRow(result: SyntheticResult) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider()
         Text(
             stringResource(
                 R.string.sample_fixture,
@@ -219,7 +217,7 @@ private fun SampleResultRow(result: SyntheticResult) {
             is Verdict.Unresolved -> R.string.sample_unresolved to verdict.reason
             is Verdict.FitsWithJoin -> R.string.sample_unresolved to stringResource(R.string.sample_unverified_reason)
         }
-        Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+        StatusLabel(stringResource(label), isError = label == R.string.sample_no_fit)
         Text(reason)
         if (result.canRehearseApproval) {
             val fit = result.verdict as Verdict.Fits
