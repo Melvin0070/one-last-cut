@@ -4,6 +4,7 @@ import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.PointMm
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class FlawStickerThresholdTest {
@@ -116,6 +117,40 @@ class FlawStickerThresholdTest {
     }
 
     private fun point(x: Double, y: Double) = PointMm(Mm(x), Mm(y))
+
+    @Test
+    fun `refuses origins or endpoints that cannot safely represent half-mm pixels`() {
+        val pixels = IntArray(9) { RED }
+        assertFailsWith<IllegalArgumentException> { FlawStickerRoi(3, 3, pixels, Mm(1e20), Mm(1e20)) }
+        val quarterMmLimit = 2_251_799_813_685_248.0
+        assertFailsWith<IllegalArgumentException> {
+            FlawStickerRoi(3, 3, pixels, Mm(quarterMmLimit - 1.0), Mm(0.0))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            FlawStickerRoi(3, 3, pixels, Mm(0.0), Mm(-quarterMmLimit + 1.0))
+        }
+        val roi = FlawStickerRoi(3, 3, pixels, Mm(quarterMmLimit - 2.0), Mm(-quarterMmLimit + 2.0))
+        val proposal = FlawStickerThreshold { }.propose(roi, red).proposals.single()
+        assertEquals(1.5, proposal.max.x.value - proposal.min.x.value)
+        assertEquals(1.5, proposal.max.y.value - proposal.min.y.value)
+    }
+
+    @Test
+    fun `ROI budgets accept exact caps and reject either axis or total pixels above them`() {
+        val pixels = IntArray(4096 * 2048)
+        assertEquals(4096, FlawStickerRoi(4096, 2048, pixels, Mm(0.0), Mm(0.0)).width)
+        assertEquals(4096, FlawStickerRoi(2048, 4096, pixels, Mm(0.0), Mm(0.0)).height)
+        for ((width, height, reason) in listOf(
+            Triple(4097, 1, "axis"),
+            Triple(1, 4097, "axis"),
+            Triple(4096, 2049, "pixel"),
+        )) {
+            val failure = assertFailsWith<IllegalArgumentException> {
+                FlawStickerRoi(width, height, pixels, Mm(0.0), Mm(0.0))
+            }
+            assertTrue(failure.message.orEmpty().contains(reason))
+        }
+    }
 
     private fun roi(pixels: IntArray, mask: BooleanArray? = null) =
         FlawStickerRoi(WIDTH, HEIGHT, pixels, Mm(100.0), Mm(30.0), mask)

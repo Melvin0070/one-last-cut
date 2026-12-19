@@ -2,6 +2,7 @@ package com.onelastcut.vision.reading
 
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.PointMm
+import kotlin.math.ulp
 import kotlin.time.TimeSource
 
 /** Inclusive bounds selected by the caller. A decreasing hue interval wraps through zero. */
@@ -47,6 +48,7 @@ data class FlawStickerHsvSettings(
  * Borrowed, row-major packed RGB (0xRRGGBB, high byte ignored) from the 0.5 mm/px metric raster.
  * [left] and [top] are the outer corner in table mm, not the first pixel centre. Rows go toward smaller table Y.
  * The optional mask excludes non-cloth pixels. The caller must not mutate either buffer during detection.
+ * The detector accepts up to 4096 pixels per axis and 8,388,608 pixels total.
  */
 class FlawStickerRoi(
     val width: Int,
@@ -57,9 +59,13 @@ class FlawStickerRoi(
     internal val clothMask: BooleanArray? = null,
 ) {
     init {
-        require(width > 0 && height > 0 && width.toLong() * height == rgb.size.toLong())
+        require(width in 1..MAX_ROI_AXIS && height in 1..MAX_ROI_AXIS) { "ROI axis outside 1..$MAX_ROI_AXIS" }
+        val pixelCount = width * height
+        require(pixelCount <= MAX_ROI_PIXELS) { "ROI pixel count above $MAX_ROI_PIXELS" }
+        require(pixelCount == rgb.size)
         require(clothMask == null || clothMask.size == rgb.size)
-        require(left.value.isFinite() && top.value.isFinite())
+        require(axisHasResolution(left.value, width * MM_PER_PIXEL)) { "ROI x cannot resolve half-mm pixels" }
+        require(axisHasResolution(top.value, -height * MM_PER_PIXEL)) { "ROI y cannot resolve half-mm pixels" }
     }
 }
 
@@ -162,5 +168,15 @@ class FlawStickerThreshold(private val record: (FlawStickerThresholdLog) -> Unit
 private fun FlawStickerRoi.tablePoint(x: Int, y: Int): PointMm =
     PointMm(Mm(left.value + x * MM_PER_PIXEL), Mm(top.value - y * MM_PER_PIXEL))
 
+private fun axisHasResolution(origin: Double, span: Double): Boolean {
+    val end = origin + span
+    // Check both extreme magnitudes. Two representable intervals per pixel prevent adjacent boundaries collapsing
+    // even when a fractional crop origin rounds at the far edge.
+    return origin.isFinite() && end.isFinite() && maxOf(origin.ulp, end.ulp) <= MM_PER_PIXEL / 2
+}
+
+// Includes the documented ~2940 x 2740 raster without permitting a 4096-square worklist.
+private const val MAX_ROI_AXIS = 4096
+private const val MAX_ROI_PIXELS = 8_388_608
 private const val MM_PER_PIXEL = 0.5
 private const val THRESHOLD_METHOD = "threshold"
