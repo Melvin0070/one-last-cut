@@ -103,8 +103,12 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         )
 
         awaitGo(WalkStep.ENTER_ORDER)
-        val order = Canned.order
-        val pieces = (graph.drafter.draft(order) as DraftResult.Drafted).pieces
+        // The real drafter does not yet draft the blouse joins, so the canned order is entered without them.
+        val order = Canned.order.copy(options = Canned.order.options.copy(allowedJoins = emptySet()))
+        val pieces = when (val draft = graph.drafter.draft(order)) {
+            is DraftResult.Drafted -> draft.pieces
+            is DraftResult.Invalid -> error("The canned order no longer drafts: ${draft.errors}")
+        }
         append(EventType.ORDER_ENTERED, entered(order))
 
         awaitGo(WalkStep.DECIDE)

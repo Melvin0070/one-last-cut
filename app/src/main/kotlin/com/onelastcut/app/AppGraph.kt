@@ -1,5 +1,7 @@
 package com.onelastcut.app
 
+import com.onelastcut.core.drafting.FlatGuidanceBuilder
+import com.onelastcut.core.drafting.TemplateDrafter
 import com.onelastcut.core.model.CaptureController
 import com.onelastcut.core.model.CaptureMode
 import com.onelastcut.core.model.ClothReader
@@ -16,12 +18,11 @@ import com.onelastcut.core.model.RunLog
 import com.onelastcut.core.model.Speaker
 import com.onelastcut.core.model.StalePlanCheck
 import com.onelastcut.core.model.TableSurvey
+import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.fakes.Canned
 import com.onelastcut.core.model.fakes.FakeCaptureController
 import com.onelastcut.core.model.fakes.FakeClothReader
 import com.onelastcut.core.model.fakes.FakeCutVerifier
-import com.onelastcut.core.model.fakes.FakeDrafter
-import com.onelastcut.core.model.fakes.FakeGuidanceBuilder
 import com.onelastcut.core.model.fakes.FakeLayoutSolver
 import com.onelastcut.core.model.fakes.FakeModelRuntime
 import com.onelastcut.core.model.fakes.FakeOptionPlanner
@@ -43,11 +44,17 @@ class AppGraph(
     val capture: CaptureController = FakeCaptureController(),
     val rectifier: Rectifier = FakeRectifier(),
     val readers: Map<CaptureMode, ClothReader> = CaptureMode.entries.associateWith(::FakeClothReader),
-    val drafter: Drafter = FakeDrafter(),
+    val drafter: Drafter = TemplateDrafter.bundledPlainDartedBlouse(),
     val solver: LayoutSolver = FakeLayoutSolver(),
     val planner: OptionPlanner = FakeOptionPlanner(),
     val previews: PreviewRenderer = FakePreviewRenderer(filesDir),
-    val guidance: GuidanceBuilder = FakeGuidanceBuilder(),
+    // 10 mm is the base guard for a phone and table not yet measured (decision 0007, amended); 3 mm is the
+    // solver spec's default piece gap. The builder re-checks every placement, so it refuses rather than guesses.
+    val guidance: GuidanceBuilder = FlatGuidanceBuilder(
+        baseGuard = Um(UNMEASURED_BASE_GUARD_UM),
+        pieceGap = Um(DEFAULT_PIECE_GAP_UM),
+        grid = Um(GUIDANCE_GRID_UM),
+    ),
     val staleCheck: StalePlanCheck = FakeStalePlanCheck(),
     val cutVerifier: CutVerifier = FakeCutVerifier(),
     val models: ModelRuntime = FakeModelRuntime(),
@@ -55,3 +62,7 @@ class AppGraph(
     val orders: OrderStore = FakeOrderStore(filesDir),
     val runLog: RunLog = FakeRunLog(),
 )
+
+private const val UNMEASURED_BASE_GUARD_UM = 10_000L
+private const val DEFAULT_PIECE_GAP_UM = 3_000L
+private const val GUIDANCE_GRID_UM = 1_000L
