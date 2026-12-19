@@ -54,6 +54,7 @@ class OrderRunLogTest {
                 delegateVersion = null,
                 nodesDelegated = 0,
                 runMs = 37.0,
+                initMs = 41.5,
                 fallback = FallbackReason.DELEGATE_LOAD_FAILED,
             ),
         )
@@ -62,7 +63,7 @@ class OrderRunLogTest {
 
         val rows = OrderRunLog(log).availableRows(order)
         assertEquals(
-            listOf(InferenceBadge(Backend.GPU, 12.75), InferenceBadge(Backend.CPU, 37.0)),
+            listOf(InferenceBadge(Backend.GPU, 12.75, 300.0), InferenceBadge(Backend.CPU, 37.0, 41.5)),
             rows.map { it.inferenceBadge },
         )
         assertEquals(R.string.log_inference_fallback_details, rows[1].status)

@@ -20,5 +20,9 @@ class InferenceBadgeLabelTest {
         val gpu = context.getString(R.string.log_inference_gpu)
 
         assertEquals("GPU · 12.75 ms", context.getString(R.string.log_inference_badge, gpu, 12.75))
+        assertEquals(
+            "GPU · 12.75 ms · load 40.00 ms",
+            context.getString(R.string.log_inference_badge_cold, gpu, 12.75, 40.0),
+        )
     }
 }
