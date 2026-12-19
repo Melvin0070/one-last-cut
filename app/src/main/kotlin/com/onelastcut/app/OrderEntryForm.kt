@@ -25,71 +25,73 @@ import com.onelastcut.core.model.FoldScheme
 @Composable
 internal fun OrderEntryForm(entry: OrderEntryState, onEdit: (OrderEntryState) -> Unit) {
     val checked = entry.checked()
-    Text(stringResource(R.string.order_style), style = MaterialTheme.typography.titleLarge)
-    Text(stringResource(R.string.order_plain_blouse))
-    Text(stringResource(R.string.order_measurements), style = MaterialTheme.typography.titleLarge)
-    Text(stringResource(R.string.order_quarters))
-    for (field in OrderField.entries) {
-        val text = entry.values[field].orEmpty()
-        val error = checked.errors[field]
-        val warning = checked.warnings[field]
-        Column {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { onEdit(entry.copy(values = entry.values + (field to it))) },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.order_field_inches, stringResource(field.label))) },
-                isError = error != null,
-                supportingText = {
-                    when {
-                        error != null -> Text(stringResource(error, stringResource(field.label)))
-                        warning != null -> Text(stringResource(warning))
-                        else -> quarterInput(text)?.let {
-                            Text(stringResource(R.string.order_rounded, it.text))
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(stringResource(R.string.order_style), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.order_plain_blouse))
+        Text(stringResource(R.string.order_measurements), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.order_quarters))
+        for (field in OrderField.entries) {
+            val text = entry.values[field].orEmpty()
+            val error = checked.errors[field]
+            val warning = checked.warnings[field]
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { onEdit(entry.copy(values = entry.values + (field to it))) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.order_field_inches, stringResource(field.label))) },
+                    isError = error != null,
+                    supportingText = {
+                        when {
+                            error != null -> Text(stringResource(error, stringResource(field.label)))
+                            warning != null -> Text(stringResource(warning))
+                            else -> quarterInput(text)?.let {
+                                Text(stringResource(R.string.order_rounded, it.text))
+                            }
                         }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((fraction, label) in listOf(
+                        "¼" to R.string.order_quarter,
+                        "½" to R.string.order_half,
+                        "¾" to R.string.order_three_quarters,
+                    )) {
+                        TextButton(
+                            onClick = {
+                                val whole = text.trim().takeWhile(Char::isDigit)
+                                onEdit(entry.copy(values = entry.values + (field to "$whole$fraction")))
+                            },
+                            modifier = Modifier.heightIn(min = 56.dp),
+                        ) { Text(stringResource(label)) }
                     }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((fraction, label) in listOf(
-                    "¼" to R.string.order_quarter,
-                    "½" to R.string.order_half,
-                    "¾" to R.string.order_three_quarters,
-                )) {
-                    TextButton(
-                        onClick = {
-                            val whole = text.trim().takeWhile(Char::isDigit)
-                            onEdit(entry.copy(values = entry.values + (field to "$whole$fraction")))
-                        },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    ) { Text(stringResource(label)) }
                 }
             }
         }
+        Text(stringResource(R.string.order_choices), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.order_measured_sleeve))
+        Text(stringResource(R.string.order_borders))
+        for ((choice, label) in listOf(
+            "sleeve_hem" to R.string.order_sleeve_hem,
+            "back_hem" to R.string.order_back_hem,
+            "none" to R.string.order_none,
+        )) {
+            OrderChoice(label, BorderChoice(choice) in entry.borders) { onEdit(entry.border(BorderChoice(choice))) }
+        }
+        Text(stringResource(R.string.order_folds))
+        for ((scheme, label) in listOf(
+            FoldScheme.LENGTHWISE to R.string.order_one_fold,
+            FoldScheme.GATE to R.string.order_gate,
+            FoldScheme.STRIP_THEN_FOLD to R.string.order_strip,
+            FoldScheme.FLAT to R.string.order_flat,
+        )) {
+            OrderChoice(label, scheme in entry.folds) { onEdit(entry.fold(scheme)) }
+        }
+        OrderChoice(R.string.order_box, entry.boxMode) { onEdit(entry.copy(boxMode = !entry.boxMode)) }
+        Text(stringResource(R.string.order_unsupported))
     }
-    Text(stringResource(R.string.order_choices), style = MaterialTheme.typography.titleLarge)
-    Text(stringResource(R.string.order_measured_sleeve))
-    Text(stringResource(R.string.order_borders))
-    for ((choice, label) in listOf(
-        "sleeve_hem" to R.string.order_sleeve_hem,
-        "back_hem" to R.string.order_back_hem,
-        "none" to R.string.order_none,
-    )) {
-        OrderChoice(label, BorderChoice(choice) in entry.borders) { onEdit(entry.border(BorderChoice(choice))) }
-    }
-    Text(stringResource(R.string.order_folds))
-    for ((scheme, label) in listOf(
-        FoldScheme.LENGTHWISE to R.string.order_one_fold,
-        FoldScheme.GATE to R.string.order_gate,
-        FoldScheme.STRIP_THEN_FOLD to R.string.order_strip,
-        FoldScheme.FLAT to R.string.order_flat,
-    )) {
-        OrderChoice(label, scheme in entry.folds) { onEdit(entry.fold(scheme)) }
-    }
-    OrderChoice(R.string.order_box, entry.boxMode) { onEdit(entry.copy(boxMode = !entry.boxMode)) }
-    Text(stringResource(R.string.order_unsupported))
 }
 
 @Composable
