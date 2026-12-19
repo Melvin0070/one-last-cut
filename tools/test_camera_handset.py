@@ -42,6 +42,22 @@ class CameraHandsetTest(unittest.TestCase):
         self.assertEqual(camera.summarize([trial, camera.sample(result(), 'exit')])['status'], 'incomplete')
         self.assertEqual(camera.summarize([trial, camera.sample(result(elapsed='300000000'), 'exit')])['status'], 'fail')
 
+    def test_inconclusive_reason_must_match_runner_completion(self):
+        for reason, code, expected in [
+            ('camera_unavailable', '-1', 'camera_unavailable'),
+            ('camera_unavailable', '0', 'invalid_instrumentation_result'),
+            ('camera_unavailable', 'broken', 'invalid_instrumentation_result'),
+            ('runner_timeout', '0', 'runner_timeout'),
+            ('runner_timeout', '-1', 'invalid_instrumentation_result'),
+        ]:
+            with self.subTest(reason=reason, code=code):
+                text = result(status='inconclusive', code=code).replace(
+                    'olc_elapsed_ns=200000000', f'olc_reason={reason}')
+                trial = camera.sample(text, 'exit')
+                self.assertEqual(trial['status'], 'inconclusive')
+                self.assertNotIn('elapsed_ns', trial)
+                self.assertEqual(trial['reason'], expected)
+
     def test_eligible_device_requires_explicit_serial_and_rejects_emulators(self):
         invalid = Mock()
         with self.assertRaises(camera.HandsetError):
