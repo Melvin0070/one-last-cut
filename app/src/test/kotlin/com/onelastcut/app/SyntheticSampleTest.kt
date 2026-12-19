@@ -32,7 +32,7 @@ class SyntheticSampleTest {
         assertFalse(narrow.canRehearseApproval)
 
         // Independent rectangle checks: two fixed 60 mm squares in a 190 × 115 mm rectangle,
-        // with a 5 mm edge guard and a 10 mm gap. The 55 × 115 mm control fails even by raw area.
+        // with a 5 mm edge guard and a 10 mm gap. In the 40 × 115 mm control not even one square fits across.
         val anchors = fit.layout.placements.sortedBy { it.at.x.value }
         assertEquals(setOf("panel-a", "panel-b"), anchors.map { it.pieceId.value }.toSet())
         assertEquals(2, anchors.size)

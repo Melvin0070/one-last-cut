@@ -16,7 +16,7 @@ import com.onelastcut.core.model.Verdict
 
 internal enum class SyntheticFixture(val widthMm: Int, val variantId: VariantId) {
     WIDE(190, VariantId("synthetic-wide")),
-    NARROW(55, VariantId("synthetic-narrow")),
+    NARROW(40, VariantId("synthetic-narrow")),
 }
 
 internal data class SyntheticResult(val fixture: SyntheticFixture, val verdict: Verdict) {
