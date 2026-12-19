@@ -218,6 +218,7 @@ class OrderReplayTest {
         refused(presented, proposal.copy(forSeq = 5))
         refused(presented, proposal.copy(forSeq = 7))
         assertEquals(AWAIT_REMOTE_REPLY, project(presented + proposal).resume)
+        assertNull(project(presented + proposal).approvalProvenance)
         refused(presented + proposal, remote.copy(note = " "))
         refused(presented + proposal, remote.copy(cardHash = hash(90)))
         refused(presented + proposal + shown, remote)
@@ -233,6 +234,8 @@ class OrderReplayTest {
         val localOrder = project(presented + proposal + approval)
         val remoteOrder = project(presented + proposal + remote)
         assertEquals(localOrder.approvalSeq, remoteOrder.approvalSeq)
+        assertEquals(ApprovalProvenance.Local, localOrder.approvalProvenance)
+        assertEquals(ApprovalProvenance.Remote(remote.channel, remote.note), remoteOrder.approvalProvenance)
         assertNotEquals(localOrder, remoteOrder)
     }
 
@@ -241,10 +244,16 @@ class OrderReplayTest {
         val proposal = card.copy(forSeq = 6)
         val remote = Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key)
         val original = project(presented + proposal + remote)
+        assertEquals(ApprovalProvenance.Remote(remote.channel, remote.note), original.approvalProvenance)
         for (channel in RemoteChannel.entries.filter { it != remote.channel }) {
-            assertNotEquals(original, project(presented + proposal + remote.copy(channel = channel)))
+            val changed = project(presented + proposal + remote.copy(channel = channel))
+            assertEquals(ApprovalProvenance.Remote(channel, remote.note), changed.approvalProvenance)
+            assertNotEquals(original, changed)
         }
-        assertNotEquals(original, project(presented + proposal + remote.copy(note = "Customer confirmed by phone")))
+        val note = " Customer confirmed by phone\n"
+        val changed = project(presented + proposal + remote.copy(note = note))
+        assertEquals(ApprovalProvenance.Remote(remote.channel, note), changed.approvalProvenance)
+        assertNotEquals(original, changed)
     }
 
     @Test
@@ -278,6 +287,7 @@ class OrderReplayTest {
         val remoteOrder = project(presented + proposal + remote + replan)
         assertEquals(localOrder, remoteOrder)
         assertNull(remoteOrder.approvalSeq)
+        assertNull(remoteOrder.approvalProvenance)
     }
 
     @Test
