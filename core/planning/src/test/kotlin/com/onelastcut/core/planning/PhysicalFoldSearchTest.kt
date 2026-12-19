@@ -25,6 +25,30 @@ import kotlinx.coroutines.runBlocking
 
 class PhysicalFoldSearchTest {
     @Test
+    fun `lengthwise considers only approved five millimetre crease alternatives`() = runBlocking<Unit> {
+        val source = half("body", 20, 10, 50)
+        fun withCreases(vararg y: Int): Problem {
+            val fold = source.fold!!.copy(onto = y.map { line(0, it, 50) })
+            return problem(50, 40, listOf(source.copy(fold = fold))).copy(grid = mm(5))
+        }
+
+        val offCentre = withCreases(25)
+        val result = assertIs<PhysicalFoldSearch.Verified>(
+            searchPhysicalFold(offCentre, FoldScheme.LENGTHWISE, Um(0), budget),
+        )
+        assertEquals(mm(25), result.zones.single().crease.from.y)
+        replay(offCentre, result)
+
+        val choices = assertIs<PhysicalFoldSearch.Verified>(
+            searchPhysicalFold(withCreases(30, 20, 15), FoldScheme.LENGTHWISE, Um(0), budget),
+        )
+        assertEquals(mm(20), choices.zones.single().crease.from.y)
+        assertIs<PhysicalFoldSearch.Warning>(
+            searchPhysicalFold(withCreases(18), FoldScheme.LENGTHWISE, Um(0), budget),
+        )
+    }
+
+    @Test
     fun `gate uses both distinct folds whereas one full fold has no witness`() = runBlocking<Unit> {
         val p = problem(12, 16, listOf(half("a", 8, 3, 12), half("b", 8, 3, 12)))
         assertIs<PhysicalFoldSearch.Warning>(searchPhysicalFold(p, FoldScheme.LENGTHWISE, Um(0), budget))

@@ -12,6 +12,7 @@ import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VecUm
 import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
 
 sealed interface PhysicalFoldSearch {
     data class Verified(
@@ -73,27 +74,42 @@ internal fun searchPhysicalFold(
         return FoldZone(crease, approval, env, range, depth, below)
     }
 
-    fun zones(kind: FoldScheme, x: XSpan): List<List<FoldZone>> = when (kind) {
-        FoldScheme.LENGTHWISE -> if (rectangle.width % 2L != 0L) {
-            emptyList()
-        } else {
-            val first = zone(middle, x, rectangle.width / 2, true)
-            if (first == null) emptyList() else listOf(listOf(first), listOf(first.copy(below = false)))
+    // A pair has no FoldMark, so alternatives come from the explicit marks on submitted halves.
+    // Keep the ordinary selvedge-to-selvedge midpoint where it is exactly representable.
+    val approvedLengthwise = stable.pieces.asSequence().flatMap { it.fold?.onto.orEmpty().asSequence() }
+        .filter { it.from.y == it.to.y && it.from.isBounded() && it.to.isBounded() }
+        .filter { rectangle.line(it.from.y.value, rectangle.x).sameSegment(it) }
+        .map { it.from.y.value }
+        .filter { it > rectangle.y0 && it < rectangle.y1 && (it - rectangle.y0) % 5_000L == 0L }
+        .toList()
+    val lengthwise = (approvedLengthwise + listOfNotNull(middle.takeIf { rectangle.width % 2L == 0L }))
+        .distinct().sortedWith(compareBy({ abs(2 * (it - rectangle.y0) - rectangle.width) }, { it }))
+
+    fun zones(kind: FoldScheme, x: XSpan): Sequence<List<FoldZone>> = when (kind) {
+        FoldScheme.LENGTHWISE -> lengthwise.asSequence().flatMap { y ->
+            if (!limit.takeNode()) {
+                emptySequence()
+            } else {
+                val depth = minOf(y - rectangle.y0, rectangle.y1 - y)
+                val first = zone(y, x, depth, true)
+                if (first == null) emptySequence() else sequenceOf(listOf(first), listOf(first.copy(below = false)))
+            }
         }
         FoldScheme.GATE -> if (rectangle.width % 4L != 0L) {
-            emptyList()
+            emptySequence()
         } else {
             val depth = rectangle.width / 4
             val left = zone(rectangle.y0 + depth, x, depth, false)
             val right = zone(rectangle.y1 - depth, x, depth, true)
-            if (left == null || right == null) emptyList() else listOf(listOf(left, right))
+            if (left == null || right == null) emptySequence() else sequenceOf(listOf(left, right))
         }
-        else -> emptyList()
+        else -> emptySequence()
     }
 
-    val starter = if (scheme == FoldScheme.STRIP_THEN_FOLD) FoldScheme.LENGTHWISE else scheme
-    val fullWidthCandidates = zones(starter, rectangle.x)
-    if (fullWidthCandidates.isEmpty()) return unsupported
+    val normalLengthwiseAvailable = rectangle.width % 2L == 0L
+    if (scheme == FoldScheme.GATE && rectangle.width % 4L != 0L) return unsupported
+    if (scheme == FoldScheme.LENGTHWISE && lengthwise.isEmpty()) return unsupported
+    if (scheme == FoldScheme.STRIP_THEN_FOLD && !normalLengthwiseAvailable) return unsupported
     fun tryZones(
         candidate: List<FoldZone>,
         split: Long? = null,
@@ -110,8 +126,9 @@ internal fun searchPhysicalFold(
     }
 
     if (scheme != FoldScheme.STRIP_THEN_FOLD) {
-        for (candidate in fullWidthCandidates) {
+        for (candidate in zones(scheme, rectangle.x)) {
             tryZones(candidate)?.let { return it }
+            if (!limit.hasTime()) return exhausted
         }
     } else if (sleeve != null && sleeve.orientations.isNotEmpty()) {
         val smallest = sleeve.orientations.minOf { orientation ->
@@ -131,7 +148,10 @@ internal fun searchPhysicalFold(
                 val sealHi = split + slipGuard.value
                 val stripCutRange = if (fromStart) stripRange.copy(hi = sealLo) else stripRange.copy(lo = sealHi)
                 val restCutRange = if (fromStart) restRange.copy(lo = sealHi) else restRange.copy(hi = sealLo)
-                for (stripZones in zones(FoldScheme.LENGTHWISE, stripRange)) {
+                // Cut off sleeves from the narrow strip folded exactly selvedge to selvedge.
+                val stripMidpoint = zone(middle, stripRange, rectangle.width / 2, true) ?: continue
+                val stripCandidates = listOf(listOf(stripMidpoint), listOf(stripMidpoint.copy(below = false)))
+                for (stripZones in stripCandidates) {
                     val strip = stripZones.single().copy(xLimit = stripCutRange, onlyPair = sleeve.ids)
                     for (remainder in listOf(FoldScheme.LENGTHWISE, FoldScheme.GATE)) {
                         for (rest in zones(remainder, restRange)) {
