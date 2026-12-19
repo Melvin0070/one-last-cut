@@ -103,6 +103,12 @@
     <string name="log_inference">Model inference</string>
     <string name="log_inference_details">%1$s · Requested: %2$s · Ran: %3$s</string>
     <string name="log_inference_fallback_details">%1$s · Requested: %2$s · Ran: %3$s · Fallback reason: %4$s</string>
+    <string name="log_inference_unverified">%1$s · No completed inference evidence · Status: %2$s</string>
+    <string name="log_inference_unverified_fallback">%1$s · No completed inference evidence · Status: %2$s · Fallback reason: %3$s</string>
+    <string name="log_inference_badge">%1$s · %2$.2f ms</string>
+    <string name="log_inference_npu" translatable="false">NPU</string>
+    <string name="log_inference_gpu" translatable="false">GPU</string>
+    <string name="log_inference_cpu" translatable="false">CPU</string>
     <string name="log_solve">Layout solve</string>
     <string name="log_stale_check">Stale-plan check</string>
     <string name="log_backend_self_test">Backend self-test</string>

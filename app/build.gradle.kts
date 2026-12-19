@@ -17,6 +17,7 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     buildTypes {
         release {
             isMinifyEnabled = true
