@@ -249,6 +249,7 @@ internal class BitSearch(
                         domain.clearCollisions(next[j], anchor.x, anchor.y, limit) { collisionMask(anchor.shape, it) }
                     }
                 }
+                if (input.links.hasLink(i, j)) clearUnlinked(i, anchor, j, next[j])
                 limit.poll()
                 if (next[j].next(0) < 0) return false
             }
@@ -256,9 +257,30 @@ internal class BitSearch(
         return true
     }
 
+    private fun clearUnlinked(i: Int, anchor: Anchor, j: Int, bits: AnchorBits) {
+        val h = input.h
+        // The relaxed grid stands for every placement within half a cell of each anchor, on both pieces.
+        val slack = if (kind == GridKind.GENEROUS) 2 * h else 0L
+        val anchors = static[j].anchors
+        var k = bits.next(0)
+        while (k >= 0) {
+            limit.poll()
+            val other = anchors[k]
+            if (!input.links.accepts(
+                    i, anchor.shape.turn, anchor.x * h, anchor.y * h,
+                    j, other.shape.turn, other.x * h, other.y * h, slack,
+                )
+            ) {
+                bits.clear(k)
+            }
+            k = bits.next(k + 1)
+        }
+    }
+
     private fun canPushNormalize(next: Array<AnchorBits>): Boolean {
         for (i in static.indices) {
-            if (placed[i] >= 0) {
+            // A phase-linked piece pushed alone could lose its phase, so it is left where it is (R3 5.3 fallback).
+            if (placed[i] >= 0 && !input.links.phaseLinked[i]) {
                 val anchor = static[i].anchors[placed[i]]
                 if (!canStop(i, anchor, anchor.x - 1, anchor.y, next) ||
                     !canStop(i, anchor, anchor.x, anchor.y - 1, next)
