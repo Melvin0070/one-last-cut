@@ -25,7 +25,16 @@ def check_guard(row, guard):
 
 def compare_rows(cases, runs):
     """Match already preflighted keys against exact run coverage, without checking layout geometry."""
-    keys = {(case["id"], guard): case["key"][label]["verdict"] for case in cases for label, guard in GUARDS}
+    keys = {}
+    for case in cases:
+        name = case["id"]
+        if not isinstance(name, str) or not name:
+            raise ValueError("hand case ID must be a nonempty string")
+        for label, guard in GUARDS:
+            pair = (name, guard)
+            if pair in keys:
+                raise ValueError(f"duplicate hand case: {name}")
+            keys[pair] = case["key"][label]["verdict"]
     if not keys:
         raise ValueError("no hand keys")
     matched = {}
