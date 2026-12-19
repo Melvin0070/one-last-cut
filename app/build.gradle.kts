@@ -46,6 +46,9 @@ dependencies {
     debugImplementation(libs.androidx.camera.compose)
 
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.junit4)
+    testRuntimeOnly(libs.junit.vintage)
 }
 
 @CacheableTask
