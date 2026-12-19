@@ -196,7 +196,11 @@ class CameraXSessionTest {
             session.start()
             fixture.completeProviderOffMain()
             drainMain()
-            val analyzer = (fixture.provider.bound[1] as ImageAnalysis).analyzer!!
+            val analysis = fixture.provider.bound[1] as ImageAnalysis
+            val analyzer = ImageAnalysis::class.java.getDeclaredField("mSubscribedAnalyzer").run {
+                isAccessible = true
+                get(analysis) as ImageAnalysis.Analyzer
+            }
             for (time in listOf(0L, 100L, 200L, 300L, 400L, 499L)) {
                 now = time * 1_000_000
                 analyzer.analyze(JpegProxy())
