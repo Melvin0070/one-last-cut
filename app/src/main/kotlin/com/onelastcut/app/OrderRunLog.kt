@@ -41,7 +41,7 @@ internal class OrderRunLog(private val log: RunLog) {
             RunLogReadState.Unavailable
         } else {
             // Clocks can tie or move backwards. Never render a foreign or session row.
-            RunLogReadState.Available(entries.filter { it.orderId == orderId }.reversed().map { it.toRow() })
+            RunLogReadState.Available(entries.filter { it.orderId == orderId }.map { it.toRow() })
         }
     }
 }
