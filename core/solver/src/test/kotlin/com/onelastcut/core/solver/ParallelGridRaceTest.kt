@@ -24,7 +24,9 @@ class ParallelGridRaceTest {
     @Test
     fun `either decisive branch stops and joins an already running sibling`() = runBlocking<Unit> {
         for (winner in listOf(GridKind.CAUTIOUS, GridKind.GENEROUS)) {
-            val candidate = if (winner == GridKind.CAUTIOUS) input else {
+            val candidate = if (winner == GridKind.CAUTIOUS) {
+                input
+            } else {
                 problem(rect(0, 0, 60_000, 60_000), List(2) { rect(0, 0, 55_000, 55_000) }, 10_000)
             }
             val started = CompletableDeferred<Unit>()
