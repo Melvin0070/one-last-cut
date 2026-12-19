@@ -44,7 +44,7 @@ internal class FirstRunViewModel(private val preferences: SharedPreferences) : V
     fun openOrder() = openSurvey()
 
     fun requestAnchor() {
-        val saved = preferences.edit().putBoolean("anchor_unavailable", true).commit()
+        val saved = preferences.edit().apply { putBoolean("anchor_unavailable", true) }.commit()
         current.value = current.value.copy(anchorUnavailable = true, saveFailed = !saved)
     }
 
@@ -63,8 +63,10 @@ internal class FirstRunViewModel(private val preferences: SharedPreferences) : V
         ) {
             return
         }
-        val saved = preferences.edit().putBoolean("completed", true)
-            .putBoolean("table_survey_saved", false).commit()
+        val saved = preferences.edit().apply {
+            putBoolean("completed", true)
+            putBoolean("table_survey_saved", false)
+        }.commit()
         current.value = if (saved) {
             current.value.copy(route = StoryRoute.HOME, completed = true, saveFailed = false)
         } else {
