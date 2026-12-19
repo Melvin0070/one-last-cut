@@ -35,12 +35,18 @@ internal data class RepeatWindow(val x: Int, val y: Int, val sidePx: Int) {
 }
 
 internal fun MetricRepeatRaster.inputRefusal(): RepeatRefusal? = when {
-    widthPx <= 0 || heightPx <= 0 || !topLeftTable.isFinite() ||
-        Math.ulp(topLeftTable.x.value) > SOURCE_MM_PER_PX || Math.ulp(topLeftTable.y.value) > SOURCE_MM_PER_PX ->
-        RepeatRefusal.INVALID_RASTER
+    widthPx <= 0 || heightPx <= 0 || !axisResolvesCells(topLeftTable.x.value, widthPx) ||
+        !axisResolvesCells(topLeftTable.y.value, -heightPx) -> RepeatRefusal.INVALID_RASTER
     pitch.value != SOURCE_MM_PER_PX -> RepeatRefusal.UNSUPPORTED_PITCH
     widthPx.toLong() * heightPx > MAX_MASK_PIXELS -> RepeatRefusal.RASTER_LIMIT
     else -> null
+}
+
+private fun axisResolvesCells(origin: Double, signedCells: Int): Boolean {
+    val end = origin + signedCells * SOURCE_MM_PER_PX
+    // Half-mm spacing alone can still round adjacent cell boundaries onto the same double.
+    // Check both ends because moving away from zero can cross into a coarser binade.
+    return maxOf(Math.ulp(origin), Math.ulp(end)) <= SOURCE_MM_PER_PX / 2
 }
 
 internal fun PointMm.isFinite() = x.value.isFinite() && y.value.isFinite()

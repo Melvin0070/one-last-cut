@@ -119,6 +119,33 @@ class RepeatEstimatorTest {
         assertEquals(RepeatProposal.NoEstimate(RepeatRefusal.UNSUPPORTED_PITCH), estimator.estimate(wrongPitch))
     }
 
+    @Test
+    fun `half-mm raster rejects unresolvable outer corners before reading pixels`() {
+        val limit = 2_251_799_813_685_248.0 // The spacing between doubles reaches half a millimetre here.
+        val unreadable = raster(usable = { _, _ -> error("mask read") }) { _, _ -> error("luma read") }
+        for (corner in listOf(
+            PointMm(Mm(limit), Mm(0.0)),
+            PointMm(Mm(0.0), Mm(-limit)),
+            PointMm(Mm(limit - 1.0), Mm(0.0)),
+            PointMm(Mm(0.0), Mm(-limit + 1.0)),
+        )) {
+            val input = object : MetricRepeatRaster by unreadable {
+                override val topLeftTable = corner
+            }
+            assertEquals(RepeatProposal.NoEstimate(RepeatRefusal.INVALID_RASTER), estimator.estimate(input))
+        }
+    }
+
+    @Test
+    fun `half-mm raster admits a fully resolvable footprint near the coordinate limit`() {
+        val corner = PointMm(Mm(2_251_799_813_684_767.75), Mm(-2_251_799_813_684_767.75))
+        val plain = raster { _, _ -> 120 }
+        val input = object : MetricRepeatRaster by plain {
+            override val topLeftTable = corner
+        }
+        assertEquals(RepeatProposal.Plain, estimator.estimate(input))
+    }
+
     private fun near(expected: Double, actual: Double) =
         assertTrue(abs(expected - actual) <= 2, "$actual vs $expected mm")
 
