@@ -25,9 +25,15 @@ import com.onelastcut.core.model.Verdict
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.isActive
 
+/** Binds a band used by a piece border rule to one complete outer-ring segment, in either endpoint order. */
+data class BandReferenceSegment(val band: ClothEdgeId, val segment: LineUm)
+
 /** Single-grid flat solver. Unsupported constraints are explicitly unresolved. */
 class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
-    override suspend fun decide(problem: Problem, budget: Budget): Verdict {
+    override suspend fun decide(problem: Problem, budget: Budget): Verdict = decide(problem, budget, emptyList())
+
+    /** Omitted bindings retain the unique-overlap rule. An invalid binding never falls back to inference. */
+    suspend fun decide(problem: Problem, budget: Budget, bandReferences: List<BandReferenceSegment>): Verdict {
         val context = coroutineContext
         val limit = Limit(budget) { !context.isActive }
         fun basis(proof: Proof) = SearchBasis(
@@ -37,7 +43,7 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
         )
         fun unresolved(reason: String) = Verdict.Unresolved(basis(Proof.INCOMPLETE), reason)
         return try {
-            val input = Inputs(problem, limit)
+            val input = Inputs(problem, limit, bandReferences)
             val witness = input.search(GridKind.CAUTIOUS, push)
             if (witness != null) {
                 val pieces = witness.map { it.shape.regionAt(it.x, it.y, input.h) }
@@ -119,7 +125,11 @@ internal class Limit(private val budget: Budget, private val cancelled: () -> Bo
     }
 }
 
-internal class Inputs(val problem: Problem, val limit: Limit) {
+internal class Inputs(
+    val problem: Problem,
+    val limit: Limit,
+    bandReferences: List<BandReferenceSegment> = emptyList(),
+) {
     val h = problem.grid.value
     val cloth = PolygonRegionUm(problem.cloth, problem.holes)
     val flaws = problem.flaws.map { PolygonRegionUm(it) }
@@ -186,9 +196,18 @@ internal class Inputs(val problem: Problem, val limit: Limit) {
                 rule.band
             }
         }.toSet()
+        requireSolver(bandReferences.size <= 64, "Explicit border reference count exceeds cap")
+        val explicitSegments = mutableMapOf<ClothEdgeId, LineUm>()
+        for ((id, segment) in bandReferences) {
+            limit.poll()
+            requireSolver(id in referenced, "Extraneous explicit border reference")
+            requireSolver(explicitSegments.put(id, segment) == null, "Duplicate explicit border reference")
+        }
         bands = referenced.associateWith { id ->
             limit.poll()
-            BorderBandGeometry(problem.cloth, bandRegions[id] ?: throw Refusal("Unknown border band"))
+            BorderBandGeometry(
+                problem.cloth, bandRegions[id] ?: throw Refusal("Unknown border band"), explicitSegments[id],
+            )
         }
     }
 

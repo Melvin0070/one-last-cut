@@ -55,15 +55,9 @@ internal fun LineUm.liesOn(ring: PolygonUm): Boolean {
     return covered >= lengthSquared
 }
 
-internal class BorderBandGeometry(cloth: PolygonUm, band: PolygonUm) {
+internal class BorderBandGeometry(cloth: PolygonUm, band: PolygonUm, explicit: LineUm?) {
     private val edges = band.segments()
-    private val side = cloth.segments().filter { boundary ->
-        edges.any { edge ->
-            boundary.cross(edge.from) == 0L && boundary.cross(edge.to) == 0L &&
-                maxOf(0L, minOf(boundary.project(edge.from), boundary.project(edge.to))) <
-                minOf(boundary.lengthSquared, maxOf(boundary.project(edge.from), boundary.project(edge.to)))
-        }
-    }.singleOrNull() ?: throw Refusal("Border reference segment is missing or ambiguous")
+    private val side = resolveSide(cloth.segments(), explicit)
     private val orientation = cloth.segments().fold(BigInteger.ZERO) { area, edge ->
         area + edge.from.x.value.big() * edge.to.y.value.big() - edge.from.y.value.big() * edge.to.x.value.big()
     }.signum()
@@ -73,6 +67,28 @@ internal class BorderBandGeometry(cloth: PolygonUm, band: PolygonUm) {
             band.vertices.all { side.cross(it) * orientation >= 0 && side.project(it) in 0..side.lengthSquared },
             "Border reference segment does not span the band",
         )
+    }
+
+    private fun resolveSide(boundaries: List<LineUm>, explicit: LineUm?): LineUm {
+        fun sharesBoundary(boundary: LineUm) = edges.any { edge ->
+            boundary.cross(edge.from) == 0L && boundary.cross(edge.to) == 0L &&
+                maxOf(0L, minOf(boundary.project(edge.from), boundary.project(edge.to))) <
+                minOf(boundary.lengthSquared, maxOf(boundary.project(edge.from), boundary.project(edge.to)))
+        }
+        if (explicit == null) {
+            return boundaries.singleOrNull(::sharesBoundary)
+                ?: throw Refusal("Border reference segment is missing or ambiguous")
+        }
+        requireSolver(explicit.isBounded(), "Invalid explicit border reference segment")
+        val reversed = LineUm(explicit.to, explicit.from)
+        // The ring's direction, not the caller's endpoint order, determines inward.
+        val selected = boundaries.singleOrNull { it == explicit || it == reversed }
+            ?: throw Refusal("Explicit border reference must match one exact outer-ring segment")
+        requireSolver(
+            sharesBoundary(selected),
+            "Explicit border reference does not share a positive-length boundary with the band",
+        )
+        return selected
     }
 
     fun matches(rule: BorderEdge, transform: TransformUm): Boolean {

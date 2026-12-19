@@ -19,7 +19,9 @@ Thus every feasible continuous placement produces an O witness, but an O witness
 
 The hem segment must be on the cut-line boundary. Its transformed segment must lie wholly inside or on the named band polygon, at exactly the specified perpendicular inward distance from the reference segment, in whole micrometres. This is a static anchor condition in C and the exact-grid test mode, and is checked again on the final witness. An absent on-grid hem cannot by itself prove `NoFit`.
 
-`ClothEdgeId` is opaque. A referenced band must share a positive-length boundary with exactly one outer cloth segment and lie within that segment's inward perpendicular strip. Bands with no such segment or multiple candidates are `Unresolved`, including full-length bands that meet two end edges. Full #14 support needs a shared convention binding each band ID to its intended reference geometry. No convention is inferred from the ID string or vertex index.
+`ClothEdgeId` is opaque. The two-argument `LayoutSolver.decide` still requires a referenced band to share a positive-length boundary with exactly one outer cloth segment. Zero candidates or multiple candidates yield `Unresolved`.
+
+Call `BitLayoutSolver.decide(problem, budget, bandReferences)` to supply an intentional choice for a corner band. Each `BandReferenceSegment` binds an ID used by a piece border rule to the exact endpoints of one full outer-ring segment. Endpoint order is immaterial because the ring's winding determines inward. The chosen segment must share a positive-length boundary with the band, and the entire band must lie within its inward perpendicular strip. Duplicate, unused or invalid bindings yield `Unresolved` without falling back to a different segment. Unbound bands still use the legacy unique-overlap rule. No convention is inferred from the ID string or vertex index. Both entry points use the same witness checks and generous relaxation.
 
 ## Search and normalization
 
