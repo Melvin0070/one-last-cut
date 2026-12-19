@@ -97,24 +97,26 @@ class MainActivity : ComponentActivity() {
                         onOrderEdit = navigation::editOrder,
                         onBack = navigation::back,
                     )
-                } else when (setup.route) {
-                    StoryRoute.SOLVER -> SampleScreen(
-                        state, viewModel, back, setup.saveFailed,
-                        onComplete = { firstRun.completePractice(state) },
-                    )
-                    StoryRoute.KIT_EXPORT -> {
-                        val save by kitViewModel.save.collectAsState()
-                        MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
+                } else {
+                    when (setup.route) {
+                        StoryRoute.SOLVER -> SampleScreen(
+                            state, viewModel, back, setup.saveFailed,
+                            onComplete = { firstRun.completePractice(state) },
+                        )
+                        StoryRoute.KIT_EXPORT -> {
+                            val save by kitViewModel.save.collectAsState()
+                            MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
+                        }
+                        else -> FirstRunScreen(
+                            setup, firstRun,
+                            onDemoOrder = { navigation.act(StoryAction.NEW_ORDER) },
+                            onResumeDemo = if (story.orderStep != null) {
+                                { navigation.act(StoryAction.RESUME) }
+                            } else {
+                                null
+                            },
+                        )
                     }
-                    else -> FirstRunScreen(
-                        setup, firstRun,
-                        onDemoOrder = { navigation.act(StoryAction.NEW_ORDER) },
-                        onResumeDemo = if (story.orderStep != null) {
-                            { navigation.act(StoryAction.RESUME) }
-                        } else {
-                            null
-                        },
-                    )
                 }
             }
         }
