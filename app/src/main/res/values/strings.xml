@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">One Last Cut</string>
+    <string name="kit_title">Table marker kit</string>
+    <string name="kit_contents">Save the A4 PDF with the setup guide and six marker sheets (T0 to T5). Choose a folder on this device.</string>
+    <string name="kit_print">Print on A4 at Actual Size (100%). Do not use Fit to page.</string>
+    <string name="kit_check_bars">Use a steel rule to check all six 100 mm bars. Reprint any sheet that is off by more than 0.5 mm.</string>
+    <string name="kit_field_limits">Saving the PDF does not validate your print or phone. Before measuring cloth, follow the guide, confirm all markers are detected in 20 stills on your phone, and verify the table survey.</string>
+    <string name="kit_save">Save A4 PDF</string>
+    <string name="kit_saving">Saving the marker kit…</string>
+    <string name="kit_saved">Marker kit PDF saved.</string>
+    <string name="kit_cancelled">Save cancelled.</string>
+    <string name="kit_save_failed">Could not save the marker kit. Do not print or use any file created by this attempt. Try saving as a new file in a local folder.</string>
+    <string name="kit_back">Back to home</string>
 
     <!-- Skeleton walk-through. T-701 removes these with the screen. -->
     <string name="walk_on_fakes">Skeleton build: every result on this screen is canned</string>

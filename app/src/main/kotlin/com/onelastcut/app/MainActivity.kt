@@ -1,9 +1,14 @@
 package com.onelastcut.app
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +37,18 @@ import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     private val viewModel: WalkViewModel by viewModels()
+    private val kitViewModel: MarkerKitViewModel by viewModels()
+    private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
+
+    private fun chooseMarkerKitDestination() {
+        try {
+            createMarkerKit.launch(MARKER_KIT_FILENAME)
+        } catch (_: ActivityNotFoundException) {
+            kitViewModel.pickerUnavailable()
+        } catch (_: SecurityException) {
+            kitViewModel.pickerUnavailable()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -41,7 +58,12 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsState()
                 val orderId = state.orderId
                 var openLogFor by rememberSaveable { mutableStateOf<String?>(null) }
-                if (orderId != null && openLogFor == orderId.value) {
+                var kitOpen by rememberSaveable { mutableStateOf(false) }
+                BackHandler(enabled = kitOpen) { kitOpen = false }
+                if (kitOpen) {
+                    val save by kitViewModel.save.collectAsState()
+                    MarkerKitScreen(save, ::chooseMarkerKitDestination) { kitOpen = false }
+                } else if (orderId != null && openLogFor == orderId.value) {
                     key(orderId) {
                         val states = remember(orderId) { viewModel.runLog.states(orderId) }
                         val writeFailed by viewModel.skeletonLogWriteFailed.collectAsState()
@@ -57,11 +79,17 @@ class MainActivity : ComponentActivity() {
                             viewModel.restart()
                         },
                         onShowLog = { openLogFor = orderId?.value },
+                        onShowKit = { kitOpen = true },
                     )
                 }
             }
         }
     }
+}
+
+private class LocalPdfDocument : ActivityResultContracts.CreateDocument("application/pdf") {
+    override fun createIntent(context: Context, input: String): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
 }
 
 @Composable
@@ -71,6 +99,7 @@ private fun WalkScreen(
     onStop: () -> Unit,
     onRestart: () -> Unit,
     onShowLog: () -> Unit,
+    onShowKit: () -> Unit,
 ) {
     Scaffold { insets ->
         Column(
@@ -86,6 +115,7 @@ private fun WalkScreen(
                 items(state.events) { Text(stringResource(R.string.walk_event, it.seq, it.type.name)) }
             }
             val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            if (state.orderId == null) OutlinedButton(onShowKit, button) { Text(stringResource(R.string.kit_title)) }
             if (state.orderId != null) OutlinedButton(onShowLog, button) { Text(stringResource(R.string.log_title)) }
             state.next?.let { step ->
                 Button(onNext, button) { Text(stringResource(R.string.walk_next, stringResource(step.label()))) }
