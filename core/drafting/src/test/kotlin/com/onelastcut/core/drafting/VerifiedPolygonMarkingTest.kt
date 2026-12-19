@@ -3,6 +3,7 @@ package com.onelastcut.core.drafting
 import com.onelastcut.core.geometry.PolygonRegionUm
 import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.model.AllowanceClass
+import com.onelastcut.core.model.BorderChoice
 import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.DraftResult
 import com.onelastcut.core.model.EdgeAllowances
@@ -59,6 +60,7 @@ class VerifiedPolygonMarkingTest {
             val cut = steps.last()
             assertEquals("cut.flat_polygon", cut.text.textKey)
             assertEquals(StepKind.CUT, cut.kind)
+            assertEquals(cut.from, steps.single { it.text.textKey == "mark.flat_polygon.close_cut" }.from)
             assertTrue(sameRing(f.expectedCut, cut.from.map { marks.getValue(assertIs<Reference.Point>(it)) }))
             assertTrue(seam.from.toSet().intersect(cut.from.toSet()).isEmpty())
         }
@@ -80,10 +82,36 @@ class VerifiedPolygonMarkingTest {
         assertIs<FlatMarkingResult.Ready>(f.marking(f.problem.copy(flaws = listOf(outside))))
         val allowanceOnly = rect(58, 52, 59, 53)
         assertEquals(FlatMarkingRefusal.NOT_VERIFIED, f.reason(f.problem.copy(flaws = listOf(allowanceOnly))))
+        val touches = rect(57, 52, 58, 53)
+        assertEquals(FlatMarkingRefusal.NOT_VERIFIED, f.reason(f.problem.copy(flaws = listOf(touches))))
         assertEquals(
             FlatMarkingRefusal.NOT_VERIFIED,
             f.reason(f.problem.copy(holes = listOf(allowanceOnly), edgeGuard = List(8) { f.guard })),
         )
+    }
+
+    @Test
+    fun `fit beyond a short approved reference cannot be measured from that reference`() {
+        val f = Panel()
+        val lShape = PolygonUm(
+            listOf(point(0, 0), point(30, 0), point(30, 20), point(160, 20), point(160, 120), point(0, 120)),
+        )
+        val problem = f.problem.copy(cloth = lShape, edgeGuard = List(6) { f.guard })
+        val references = f.references.copy(selvedge = LineUm(point(0, 0), point(30, 0)))
+        assertTrue(PolygonRegionUm(lShape).coversWithClearance(PolygonRegionUm(PolygonUm(f.expectedCut)), f.guard))
+        assertEquals(FlatMarkingRefusal.REFERENCES, f.reason(problem = problem, references = references))
+    }
+
+    @Test
+    fun `a hole short of the cut can interrupt the marking setup`() {
+        val f = Panel()
+        val hole = rect(10, 10, 12, 12)
+        val problem = f.problem.copy(holes = listOf(hole), edgeGuard = List(8) { f.guard })
+        assertTrue(
+            PolygonRegionUm(problem.cloth, problem.holes)
+                .coversWithClearance(PolygonRegionUm(PolygonUm(f.expectedCut)), f.guard),
+        )
+        assertEquals(FlatMarkingRefusal.REFERENCES, f.reason(problem = problem))
     }
 
     @Test
@@ -104,13 +132,53 @@ class VerifiedPolygonMarkingTest {
         assertEquals(FlatMarkingRefusal.UNSUPPORTED, curve.reason())
     }
 
-    private class Panel(turn: Turn = Turn.DEG_0, width: String = "1.5", chamfer: String = "\"line\"") {
+    @Test
+    fun `all shaped pieces are marked before any fabric is cut`() {
+        val f = Panel(copies = 2)
+        val twin = f.solve.copy(id = f.pieces.last().id)
+        val problem = f.problem.copy(pieces = listOf(f.solve, twin))
+        val twinPose = f.pose.copy(pieceId = twin.id, at = point(82, 62))
+        val verdict = f.fit.copy(layout = f.fit.layout.copy(placements = listOf(f.pose, twinPose)))
+        val plan = assertIs<FlatMarkingResult.Ready>(f.marking(problem, verdict)).plan
+        assertEquals(listOf(f.piece.id, twin.id), plan.steps.takeLast(2).map { it.pieceId })
+        assertTrue(plan.steps.takeLast(2).all { it.kind == StepKind.CUT })
+        assertTrue(plan.steps.dropLast(2).none { it.kind == StepKind.CUT })
+        val labels = plan.steps.filter { it.kind == StepKind.POINT }.map { it.text.args.getValue("point") }
+        assertEquals(labels.size, labels.toSet().size)
+        assertEquals(plan.steps.indices.toList(), plan.steps.map { it.index })
+    }
+
+    @Test
+    fun `template replay refuses guards and gaps that could admit shared cut lines`() {
+        val f = Panel()
+        val noGuard = f.problem.copy(edgeGuard = List(4) { Um(0) })
+        val noGap = f.problem.copy(pieceGap = Um(0))
+        val noGuardFit = f.fit.copy(basis = f.fit.basis.copy(guard = Um(0)))
+        val noGapFit = f.fit.copy(basis = f.fit.basis.copy(pieceGap = Um(0)))
+        assertEquals(FlatMarkingRefusal.UNSUPPORTED, f.reason(noGuard, noGuardFit))
+        assertEquals(FlatMarkingRefusal.UNSUPPORTED, f.reason(noGap, noGapFit))
+    }
+
+    @Test
+    fun `already cut pieces and an active border order cannot be dropped from the marking facts`() {
+        val f = Panel()
+        assertEquals(FlatMarkingRefusal.UNSUPPORTED, f.reason(order = f.order.copy(done = setOf(f.piece.id))))
+        val border = f.order.options.copy(borderEdges = setOf(BorderChoice("panel.hem")))
+        assertEquals(FlatMarkingRefusal.UNSUPPORTED, f.reason(order = f.order.copy(options = border)))
+    }
+
+    private class Panel(
+        turn: Turn = Turn.DEG_0,
+        width: String = "1.5",
+        chamfer: String = "\"line\"",
+        copies: Int = 1,
+    ) {
         private val template = """
             {
               "template": "test.chamfer_panel", "version": 1, "units": "inch", "measurements": {},
-              "variants": {"fold_schemes": ["flat"]},
+              "variants": {"fold_schemes": ["flat"], "border": ["none", "panel.hem"]},
               "pieces": {"panel": {
-                "name": "panel", "grain": "warp", "turns": [0, 90, 180, 270],
+                "name": "panel", "copies": $copies, "grain": "warp", "turns": [0, 90, 180, 270],
                 "points": {"A": [0, 0], "B": [$width, 0], "C": [$width, 1], "D": [0.5, 1], "E": [0, 0.5]},
                 "edges": [
                   {"id": "top", "from": "A", "to": "B", "shape": "line", "class": "HEM"},
@@ -124,7 +192,7 @@ class VerifiedPolygonMarkingTest {
         """.trimIndent()
         private val loaded = assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(template))
         private val drafter = TemplateDrafter(loaded.template)
-        private val order = Order(
+        val order = Order(
             "test.chamfer_panel", emptyMap(),
             OrderOptions(
                 Mm(0.0), emptyList(), emptySet(), emptySet(), setOf(FoldScheme.FLAT), false,
@@ -132,7 +200,8 @@ class VerifiedPolygonMarkingTest {
             ),
             EdgeAllowances(mapOf(AllowanceClass.HEM to Mm(6.35))), emptySet(),
         )
-        val piece = assertIs<DraftResult.Drafted>(drafter.draft(order)).pieces.single()
+        val pieces = assertIs<DraftResult.Drafted>(drafter.draft(order)).pieces
+        val piece = pieces.first()
         val guard = Um(3175)
         val pose = Placement(piece.id, turn, false, point(60, 62), 1)
         private val cloth = rect(0, 0, 160, 120)
@@ -178,11 +247,21 @@ class VerifiedPolygonMarkingTest {
 
         fun withCut(ring: List<PointUm>) = problem.copy(pieces = listOf(solve.copy(cutLine = PolygonUm(ring))))
 
-        fun marking(problem: Problem = this.problem, verdict: Verdict = fit) =
+        fun marking(
+            problem: Problem = this.problem,
+            verdict: Verdict = fit,
+            order: Order = this.order,
+            references: ApprovedFlatReferences = this.references,
+        ) =
             drafter.buildVerifiedFlatMarking(order, problem, verdict, references)
 
-        fun reason(problem: Problem = this.problem, verdict: Verdict = fit) =
-            assertIs<FlatMarkingResult.Refused>(marking(problem, verdict)).reason
+        fun reason(
+            problem: Problem = this.problem,
+            verdict: Verdict = fit,
+            order: Order = this.order,
+            references: ApprovedFlatReferences = this.references,
+        ) =
+            assertIs<FlatMarkingResult.Refused>(marking(problem, verdict, order, references)).reason
     }
 
     private fun MarkingStep.readFrom(origin: PointUm): PointUm {

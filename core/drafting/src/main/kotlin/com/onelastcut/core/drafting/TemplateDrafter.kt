@@ -52,7 +52,12 @@ class TemplateDrafter private constructor(
     internal class StraightMarkingDraft private constructor(val pieces: List<Piece>) {
         companion object {
             fun from(drafter: TemplateDrafter, order: Order): StraightMarkingDraft? {
-                if (order.options.boxMode || FoldScheme.FLAT !in order.options.foldSchemes) return null
+                val options = order.options
+                if (order.done.isNotEmpty() || options.boxMode || FoldScheme.FLAT !in options.foldSchemes ||
+                    options.borderEdges.any { it.value != "none" }
+                ) {
+                    return null
+                }
                 val active = drafter.template.pieces.filter { (id, spec) ->
                     !spec.optional || id in order.options.optionalPieces
                 }
