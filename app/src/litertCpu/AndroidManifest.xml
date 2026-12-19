@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.npu" tools:node="remove" />
+    <application>
+        <activity android:name=".DebugPreviewActivity" android:exported="false" />
+        <!-- The opt-in CPU build needs no vendor native library namespace. -->
+        <uses-native-library tools:node="removeAll" />
+    </application>
+</manifest>

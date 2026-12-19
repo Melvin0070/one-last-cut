@@ -62,6 +62,9 @@ internal class InferenceContract(
 
     fun snapshotInput(tensors: Map<String, Tensor>): TensorSnapshot = inputs.snapshot(tensors)
 
+    fun matchesRuntimeAbi(runtimeInputs: List<LiteRtCpuTensor>, runtimeOutputs: List<LiteRtCpuTensor>): Boolean =
+        inputs.matchesRuntimeAbi(runtimeInputs) && outputs.matchesRuntimeAbi(runtimeOutputs)
+
     fun snapshotOutput(tensors: Map<String, Tensor>): TensorSnapshot {
         val result = outputs.snapshot(tensors)
         if (result !is TensorSnapshot.Ready || reference !is ReferenceOutputs.Decoder) return result
@@ -122,6 +125,15 @@ private fun Map<String, TensorSpec>.valid(): Boolean {
 }
 
 private fun Map<String, TensorSpec>.isFloat(name: String): Boolean = get(name)?.type == TensorType.FLOAT32
+
+private fun Map<String, TensorSpec>.matchesRuntimeAbi(runtime: List<LiteRtCpuTensor>): Boolean {
+    if (size != runtime.size || runtime.map { it.name }.toSet() != keys) return false
+    return runtime.all { tensor ->
+        val expected = getValue(tensor.name)
+        tensor.type == expected.type && tensor.shape == expected.shape &&
+            tensor.shapeSignature == expected.shape && tensor.byteCount == expected.byteCount
+    }
+}
 
 private fun Map<String, TensorSpec>.snapshot(tensors: Map<String, Tensor>): TensorSnapshot {
     if (keys != tensors.keys) return TensorSnapshot.Invalid(TensorIssue(null, TensorFault.Names))
