@@ -38,7 +38,8 @@ class StillCornerAuditTest {
     @Test
     fun `recovers independent table points under perspective and keeps canonical marker identities`() {
         val detected = pixels().reversed() + DetectedTagCorners(TagId(20), emptyList())
-        val pass = assertIs<StillCornerAudit.Consistent>(auditStillCorners(detected, world.shuffled(kotlin.random.Random(3))))
+        val shuffledWorld = world.shuffled(kotlin.random.Random(3))
+        val pass = assertIs<StillCornerAudit.Consistent>(auditStillCorners(detected, shuffledWorld))
         assertTrue(pass.rmsPx < 1e-6)
         assertEquals((0..5).map(::TagId), pass.perTag.map { it.id })
         for (tag in pass.perTag) {
@@ -80,7 +81,10 @@ class StillCornerAuditTest {
         for (scale in listOf(0.993, 1.007)) {
             val printed = world.map { tag ->
                 val (cx, cy) = tag.centre
-                tag.copy(corners = tag.corners.map { mm(cx.value + scale * (it.x.value - cx.value), cy.value + scale * (it.y.value - cy.value)) })
+                val scaledCorners = tag.corners.map {
+                    mm(cx.value + scale * (it.x.value - cx.value), cy.value + scale * (it.y.value - cy.value))
+                }
+                tag.copy(corners = scaledCorners)
             }
             val refused = assertIs<StillCornerAudit.Refused>(auditStillCorners(pixels(printed), world))
             val reason = assertIs<CornerRefusal.PrintScale>(refused.reason)
@@ -167,11 +171,13 @@ class StillCornerAuditTest {
     fun `mirrored views and degenerate or nonfinite corners are refused`() {
         val all = pixels()
         val mirrored = pixels { x, y -> camera(x, y).let { StillPixel(3500 - it.x, it.y) } }
-        for (invalid in listOf(mirrored, all.change(3) { it.copy(y = 200.0) }, all.change(0) { it.copy(x = Double.NaN) })) {
+        val invalidCases = listOf(mirrored, all.change(3) { it.copy(y = 200.0) }, all.change(0) { it.copy(x = Double.NaN) })
+        for (invalid in invalidCases) {
             assertIs<StillCornerAudit.Refused>(auditStillCorners(invalid, world))
         }
         val crossed = all.first().corners.let { listOf(it[0], it[2], it[1], it[3]) }
-        assertIs<StillCornerAudit.Refused>(auditStillCorners(listOf(all.first().copy(corners = crossed)) + all.drop(1), world))
+        val crossedDetection = listOf(all.first().copy(corners = crossed)) + all.drop(1)
+        assertIs<StillCornerAudit.Refused>(auditStillCorners(crossedDetection, world))
     }
 
     @Test
