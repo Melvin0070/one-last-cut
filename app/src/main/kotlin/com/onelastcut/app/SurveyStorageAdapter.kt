@@ -10,13 +10,13 @@ import com.onelastcut.orders.RoomSurveyStore
 import com.onelastcut.orders.SurveyDocument
 import com.onelastcut.orders.SurveyPut
 import com.onelastcut.orders.SurveyRecord
-import com.onelastcut.vision.capture.AcceptedSurveyAnchor
 import com.onelastcut.vision.capture.AnchoredSurvey
 import com.onelastcut.vision.capture.SurveyResult
 import com.onelastcut.vision.capture.SurveySave
 import com.onelastcut.vision.capture.SurveyWrite
 import com.onelastcut.vision.capture.TagPair
-import com.onelastcut.vision.capture.saveSurvey
+import com.onelastcut.vision.capture.VerifiedSurveyAnchor
+import com.onelastcut.vision.capture.saveVerifiedSurvey
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.round
@@ -32,67 +32,79 @@ internal sealed interface SurveyStorageSave {
     data object Unavailable : SurveyStorageSave
 }
 
-/** Connects accepted capture evidence to the immutable Room insert. Does not select an active survey. */
-internal class SurveyStorageAdapter(private val put: suspend (SurveyRecord) -> SurveyPut) {
-    constructor(store: RoomSurveyStore) : this(store::put)
+/** Inserts only capture-verified surveys. The caller must pass the exact draft used for acquisition. */
+internal class SurveyStorageAdapter(private val store: RoomSurveyStore) {
 
-    suspend fun save(
+    suspend fun saveVerified(
         id: SurveyId,
         name: String,
         createdMs: Long,
         solution: SurveyResult.Solved,
-        anchor: AcceptedSurveyAnchor,
+        anchor: VerifiedSurveyAnchor,
     ): SurveyStorageSave = withContext(Dispatchers.IO) {
         // Acknowledge only in-memory staging at the synchronous capture boundary. The gate's
         // provisional Saved is local until the suspending Room insert confirms the actual write.
-        when (val staged = saveSurvey(id, name, createdMs, solution, anchor) { SurveyWrite.Stored }) {
-            is SurveySave.Saved -> persist(staged.record)
+        when (val staged = saveVerifiedSurvey(id, name, createdMs, solution, anchor) { SurveyWrite.Stored }) {
+            is SurveySave.Saved -> when (val prepared = prepareSurveyRecord(staged.record)) {
+                is PreparedSurveyRecord.Ready -> store.put(prepared.record).toStorageSave(id)
+                PreparedSurveyRecord.InvalidAnchor -> SurveyStorageSave.InvalidAnchor
+                PreparedSurveyRecord.InvalidTable -> SurveyStorageSave.InvalidTable
+            }
             SurveySave.InvalidAnchor -> SurveyStorageSave.InvalidAnchor
             SurveySave.InvalidTable -> SurveyStorageSave.InvalidTable
             SurveySave.DuplicateId -> SurveyStorageSave.DuplicateId
             SurveySave.Unavailable -> SurveyStorageSave.Unavailable
         }
     }
+}
 
-    private suspend fun persist(survey: AnchoredSurvey): SurveyStorageSave {
-        val solution = survey.solution
-        val centres = mutableMapOf<TagId, PointUm>()
-        for ((tag, point) in solution.centres) {
-            val x = point.x.canonicalUm() ?: return SurveyStorageSave.InvalidAnchor
-            val y = point.y.canonicalUm() ?: return SurveyStorageSave.InvalidAnchor
-            centres[tag] = PointUm(x, y)
-        }
-        // The capture gate currently rounds centres with ties toward positive infinity. Never
-        // substitute different centres for the ones that anchor validation actually checked.
-        if (centres != survey.centres) return SurveyStorageSave.InvalidAnchor
-        val rotations = mutableMapOf<TagId, MicroDeg>()
-        for ((tag, radians) in survey.anchor.rotationsRad) {
-            val rounded = canonicalInteger(Math.toDegrees(radians) * MICRO_DEG_PER_DEG)
-                ?: return SurveyStorageSave.InvalidAnchor
-            rotations[tag] = MicroDeg(rounded)
-        }
-        if (!roundedFootprintsSeparate(centres, rotations, survey.tagSize)) return SurveyStorageSave.InvalidAnchor
+internal sealed interface PreparedSurveyRecord {
+    data class Ready(val record: SurveyRecord) : PreparedSurveyRecord
+    data object InvalidAnchor : PreparedSurveyRecord
+    data object InvalidTable : PreparedSurveyRecord
+}
 
-        val checkBars = mutableMapOf<TagId, Um>()
-        for ((tag, checkBar) in solution.input.checkBars) {
-            checkBars[tag] = checkBar.canonicalUm() ?: return SurveyStorageSave.InvalidTable
-        }
-        val document = SurveyDocument(
-            distances = solution.input.distances.canonicalPairs() ?: return SurveyStorageSave.InvalidTable,
-            checkBars = checkBars,
-            centres = centres,
-            rotations = rotations,
-            anchorPhotoHash = survey.anchor.photoHash,
-            rms = solution.rms.canonicalUm() ?: return SurveyStorageSave.InvalidTable,
-            residuals = solution.residuals.canonicalPairs() ?: return SurveyStorageSave.InvalidTable,
-        )
-        return when (put(SurveyRecord(survey.id, survey.name, survey.createdMs, document))) {
-            SurveyPut.Stored -> SurveyStorageSave.Saved(survey.id)
-            SurveyPut.DuplicateId -> SurveyStorageSave.DuplicateId
-            SurveyPut.Invalid -> SurveyStorageSave.InvalidTable
-            SurveyPut.Unavailable -> SurveyStorageSave.Unavailable
-        }
+/** Canonical conversion only. Does not verify acquisition or write to storage. */
+internal fun prepareSurveyRecord(survey: AnchoredSurvey): PreparedSurveyRecord {
+    val solution = survey.solution
+    val centres = mutableMapOf<TagId, PointUm>()
+    for ((tag, point) in solution.centres) {
+        val x = point.x.canonicalUm() ?: return PreparedSurveyRecord.InvalidAnchor
+        val y = point.y.canonicalUm() ?: return PreparedSurveyRecord.InvalidAnchor
+        centres[tag] = PointUm(x, y)
     }
+    // The capture gate currently rounds centres with ties toward positive infinity. Never
+    // substitute different centres for the ones that anchor validation actually checked.
+    if (centres != survey.centres) return PreparedSurveyRecord.InvalidAnchor
+    val rotations = mutableMapOf<TagId, MicroDeg>()
+    for ((tag, radians) in survey.anchor.rotationsRad) {
+        val rounded = canonicalInteger(Math.toDegrees(radians) * MICRO_DEG_PER_DEG)
+            ?: return PreparedSurveyRecord.InvalidAnchor
+        rotations[tag] = MicroDeg(rounded)
+    }
+    if (!roundedFootprintsSeparate(centres, rotations, survey.tagSize)) return PreparedSurveyRecord.InvalidAnchor
+
+    val checkBars = mutableMapOf<TagId, Um>()
+    for ((tag, checkBar) in solution.input.checkBars) {
+        checkBars[tag] = checkBar.canonicalUm() ?: return PreparedSurveyRecord.InvalidTable
+    }
+    val document = SurveyDocument(
+        distances = solution.input.distances.canonicalPairs() ?: return PreparedSurveyRecord.InvalidTable,
+        checkBars = checkBars,
+        centres = centres,
+        rotations = rotations,
+        anchorPhotoHash = survey.anchor.photoHash,
+        rms = solution.rms.canonicalUm() ?: return PreparedSurveyRecord.InvalidTable,
+        residuals = solution.residuals.canonicalPairs() ?: return PreparedSurveyRecord.InvalidTable,
+    )
+    return PreparedSurveyRecord.Ready(SurveyRecord(survey.id, survey.name, survey.createdMs, document))
+}
+
+private fun SurveyPut.toStorageSave(id: SurveyId): SurveyStorageSave = when (this) {
+    SurveyPut.Stored -> SurveyStorageSave.Saved(id)
+    SurveyPut.DuplicateId -> SurveyStorageSave.DuplicateId
+    SurveyPut.Invalid -> SurveyStorageSave.InvalidTable
+    SurveyPut.Unavailable -> SurveyStorageSave.Unavailable
 }
 
 private const val MAX_CANONICAL_INT = 9_007_199_254_740_991.0

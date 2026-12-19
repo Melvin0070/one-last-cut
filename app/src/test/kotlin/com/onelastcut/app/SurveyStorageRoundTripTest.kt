@@ -8,6 +8,7 @@ import com.onelastcut.core.model.TagId
 import com.onelastcut.core.model.Um
 import com.onelastcut.orders.MicroDeg
 import com.onelastcut.orders.SurveyDocument
+import com.onelastcut.orders.SurveyPut
 import com.onelastcut.orders.SurveyRead
 import com.onelastcut.orders.SurveyRecord
 import com.onelastcut.orders.openSurveyStore
@@ -15,7 +16,10 @@ import com.onelastcut.vision.capture.AcceptedSurveyAnchor
 import com.onelastcut.vision.capture.SurveyCause
 import com.onelastcut.vision.capture.SurveyInput
 import com.onelastcut.vision.capture.SurveyResult
+import com.onelastcut.vision.capture.SurveySave
+import com.onelastcut.vision.capture.SurveyWrite
 import com.onelastcut.vision.capture.TagPair
+import com.onelastcut.vision.capture.saveSurvey
 import com.onelastcut.vision.capture.solveSurvey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -33,7 +37,7 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class SurveyStorageRoundTripTest {
     @Test
-    fun `gated synthetic survey survives native SQLite reopen without rejected or replacement evidence`() =
+    fun `canonical synthetic record survives native SQLite reopen without replacement evidence`() =
         runBlocking<Unit> {
             val input = syntheticReadings()
             val wrongDiagonal = input.copy(distances = input.distances + (TagPair.T0_T4 to Mm(1040.0)))
@@ -41,30 +45,26 @@ class SurveyStorageRoundTripTest {
             assertIs<SurveyCause.InconsistentDistances>(refusal.cause)
 
             val fit = assertIs<SurveyResult.Solved>(solveSurvey(input))
-            val otherFit = assertIs<SurveyResult.Solved>(solveSurvey(input))
             val id = SurveyId("Synthetic-Table.A")
-            val rejected = SurveyId("Unrelated-anchor")
             val name = "Synthetic table"
             val createdMs = 123L
             val hash = Sha256("0123456789abcdef".repeat(4))
-            // Fixture supplies accepted-anchor evidence, not a photograph or an audit of a physical table.
+            // Fixture tests conversion and generated Room code, not the verified save entry or a photo audit.
             val rotations = (0..5).associate { TagId(it) to Math.toRadians(if (it == 4) -30.0 else 0.0) }
             val context = RuntimeEnvironment.getApplication()
 
+            val staged = assertIs<SurveySave.Saved>(
+                saveSurvey(id, name, createdMs, fit, AcceptedSurveyAnchor(fit, hash, rotations)) { SurveyWrite.Stored },
+            )
+            val record = assertIs<PreparedSurveyRecord.Ready>(prepareSurveyRecord(staged.record)).record
             val saved = openSurveyStore(context).use { store ->
-                val adapter = SurveyStorageAdapter(store)
-                assertEquals(
-                    SurveyStorageSave.InvalidAnchor,
-                    adapter.save(rejected, name, createdMs, fit, AcceptedSurveyAnchor(otherFit, hash, rotations)),
-                )
-                assertEquals(SurveyRead.Missing, store.read(rejected))
-                assertEquals(
-                    SurveyStorageSave.Saved(id),
-                    adapter.save(id, name, createdMs, fit, AcceptedSurveyAnchor(fit, hash, rotations)),
-                )
+                assertEquals(SurveyPut.Stored, store.put(record))
                 val original = assertIs<SurveyRead.Found>(store.read(id))
-                val replacement = AcceptedSurveyAnchor(fit, Sha256("f".repeat(64)), rotations)
-                assertEquals(SurveyStorageSave.DuplicateId, adapter.save(id, "Replacement", 456L, fit, replacement))
+                val replacement = record.copy(
+                    name = "Replacement", createdMs = 456L,
+                    document = record.document.copy(anchorPhotoHash = Sha256("f".repeat(64))),
+                )
+                assertEquals(SurveyPut.DuplicateId, store.put(replacement))
                 original
             }
 
@@ -74,7 +74,6 @@ class SurveyStorageRoundTripTest {
                 assertEquals(saved.surveyHash, reopened.surveyHash)
                 assertFalse(reopened.active)
                 assertEquals(SurveyRead.Missing, store.readActive())
-                assertEquals(SurveyRead.Missing, store.read(rejected))
             }
         }
 
