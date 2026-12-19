@@ -36,6 +36,12 @@ class OrderWalkTest {
             seen,
         )
         assertEquals(OrderState.DONE, state())
+        val rows = OrderRunLog(graph.runLog).rows(checkNotNull(walk.orderId.value)).first()
+        assertEquals(
+            listOf(R.string.log_capture_gate, R.string.log_rectify, R.string.log_capture_gate, R.string.log_rectify),
+            rows.map { it.kind },
+        )
+        assertEquals(List(4) { R.string.log_passed }, rows.map { it.status })
     }
 
     @Test

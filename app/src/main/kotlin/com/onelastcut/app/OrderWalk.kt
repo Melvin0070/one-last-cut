@@ -118,6 +118,8 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         )
         issueCard(approved.event)
 
+        // Resolve the second fixture photo before simulated marking, so a refusal has no cut side effects.
+        // This sequence supplies neither post-cut evidence nor authorization for a real cut.
         val (_, recheck) = photograph(WalkStep.CUT, awaitGo)
         val marking = graph.guidance.marking(cloth, fit.layout, pieces)
         marking.steps.forEach { graph.speaker.say(it.text, Locale.ENGLISH) }

@@ -1,12 +1,17 @@
 package com.onelastcut.app
 
+import com.onelastcut.core.model.ClothRecord
+import com.onelastcut.core.model.CutVerifier
 import com.onelastcut.core.model.EventType
+import com.onelastcut.core.model.Layout
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.fakes.Canned
 import com.onelastcut.core.model.fakes.FakeCaptureController
+import com.onelastcut.core.model.fakes.FakeCutVerifier
 import com.onelastcut.core.model.fakes.FakeRectifier
+import com.onelastcut.core.model.fakes.FakeSpeaker
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -119,6 +124,52 @@ class WalkRunLogTest {
             }
         } catch (_: ReachedRead) {
         }
+    }
+
+    @Test
+    fun `refused cut retry records its pair without marking or checking a cut`() = runTest {
+        val rectifier = FakeRectifier()
+        val speaker = FakeSpeaker()
+        val cutVerifier = FakeCutVerifier()
+        var cutChecks = 0
+        val graph = AppGraph(
+            filesDir,
+            rectifier = rectifier,
+            speaker = speaker,
+            cutVerifier = object : CutVerifier {
+                override fun check(planned: Layout, before: ClothRecord, after: ClothRecord) =
+                    cutVerifier.check(planned, before, after).also { cutChecks++ }
+            },
+        )
+        val walk = OrderWalk(graph)
+        var cutAttempts = 0
+        walk.run { step ->
+            if (step == WalkStep.CUT) {
+                when (++cutAttempts) {
+                    1 -> rectifier.result = refusal
+                    2 -> {
+                        val id = checkNotNull(walk.orderId.value)
+                        assertEquals(emptyList(), speaker.said)
+                        assertEquals(0, cutChecks)
+                        assertEquals(false, graph.orders.timeline(id).first().any { it.type == EventType.CUT_RECORDED })
+                        rectifier.result = Canned.plan
+                    }
+                    else -> error("Unexpected third cut attempt")
+                }
+            }
+        }
+        val id = checkNotNull(walk.orderId.value)
+        val rows = OrderRunLog(graph.runLog).rows(id).first()
+        assertEquals(
+            List(3) {
+                listOf(R.string.log_capture_gate, R.string.log_rectify)
+            }.flatten(),
+            rows.map { it.kind },
+        )
+        assertEquals(List(6) { if (it == 3) R.string.log_refused else R.string.log_passed }, rows.map { it.status })
+        assertEquals(2, cutAttempts)
+        assertEquals(1, cutChecks)
+        assertEquals(1, graph.orders.timeline(id).first().count { it.type == EventType.CUT_RECORDED })
     }
 
     private class ReachedRead : RuntimeException()
