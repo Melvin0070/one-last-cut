@@ -89,7 +89,9 @@ def sample(output, trigger):
         return missing('invalid_instrumentation_result')
     reason = fields.get('olc_reason', '')
     if fields.get('olc_sample_status') == 'inconclusive' and 'olc_elapsed_ns' not in fields:
-        if re.fullmatch(r'[a-z][a-z0-9_]{0,63}', reason):
+        # With a matching trigger, only a runner timeout finishes with RESULT_CANCELED.
+        expected_code = '0' if reason == 'runner_timeout' else '-1'
+        if codes == [expected_code] and re.fullmatch(r'[a-z][a-z0-9_]{0,63}', reason):
             return missing(reason)
     elapsed = fields.get('olc_elapsed_ns', '')
     if (codes != ['-1'] or fields.get('olc_sample_status') != 'sample' or 'olc_reason' in fields
