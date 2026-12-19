@@ -23,7 +23,7 @@ Pin exact versions in `gradle/libs.versions.toml`. "Verify" means confirm the ve
 | NDK | 28.2 | Apache-2.0 | 16 KB aligned by default. The Mac has 27.1 and 30.0; install 28.2 or verify 30.0 with AGP 9.5.3 |
 | Kotlin | 2.4.21 | Apache-2.0 | 2.5.0 came out on 2 Dec 2026; its plugin is listed for AGP up to 9.4.1 and ours is 9.5.3. Revisit after the Final |
 | Compose BOM | 2026.12.00 (needs Android platform 37.1; it will not build against 37.0) | Apache-2.0 | |
-| CameraX, with `camera-compose` | 1.7.0, confirmed stable on Google Maven when the repository was created, 17 Dec 2026 | Apache-2.0 | Not 1.8.0-alpha. The live view is the `CameraXViewfinder` composable (0023) |
+| CameraX, with `camera-compose` | 1.7.0, confirmed stable on Google Maven when the repository was created, 17 Dec 2026 | Apache-2.0 | Not 1.8.0-alpha. The live view is the `CameraXViewfinder` composable (0023), currently included only by the debug exit diagnostic |
 | Navigation 3 | 1.2.2, newest stable on Google Maven on 18 Dec 2026 | Apache-2.0 | Back stack as state, derived from the order state machine (0023) |
 | LiteRT (+ GPU) | 2.5.0, newest stable on Google Maven on 18 Dec 2026 | Apache-2.0 | One `.tflite` per model. 2.5.0 moved Qualcomm compiler plugins into separate SDK packages; the self-test also probes the `CompiledModel` NPU path (0005, amended) |
 | Qualcomm QNN LiteRT delegate + runtime | Newest on Maven that supports SM8975 (2.50.0 seen; AI Hub builds with QAIRT 2.51–2.53) | Qualcomm licence; **read the redistribution clause** | Open item: confirm with an AI Hub profile job on the "8 Elite Extreme Gen 6 QRD" |

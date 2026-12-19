@@ -18,6 +18,9 @@ Every library, build plugin and model this repository uses. Add the row in the c
 | CameraX Core | `androidx.camera:camera-core` | 1.7.0 | Apache-2.0 and bundled BSD-3-Clause | https://developer.android.com/jetpack/androidx/releases/camera | Preview, analysis and still use cases |
 | CameraX Camera2 | `androidx.camera:camera-camera2` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | Platform camera backend |
 | CameraX Lifecycle | `androidx.camera:camera-lifecycle` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | Lifecycle-scoped use case binding |
+| CameraX Compose | `androidx.camera:camera-compose` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | CameraX viewfinder for the debug camera diagnostic only |
+| Camera Viewfinder Compose | `androidx.camera.viewfinder:viewfinder-compose` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera-viewfinder | Debug-only transitive CameraX viewfinder UI |
+| Camera Viewfinder Core | `androidx.camera.viewfinder:viewfinder-core` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera-viewfinder | Debug-only transitive CameraX viewfinder surface support |
 
 | Clipper2-java | `com.github.micycle:clipper2` | 2.0.1b | BSL-1.0 | https://github.com/micycle1/Clipper2-java | Vendored Java sources for polygon offsets and booleans, with a local patch exposing the offset cleanup status |
 
