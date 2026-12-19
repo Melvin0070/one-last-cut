@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.oracle.oracle import decide, replay
 
@@ -151,10 +152,61 @@ class OracleTest(unittest.TestCase):
              "expected": "no_fit_on_grid"},
         ]
         self.assertTrue(replay(records)["ok"])
-        self.assertFalse(replay(records, round1=True)["ok"])
         records[0]["expected"], records[1]["expected"] = (
             records[1]["expected"], records[0]["expected"])
         self.assertFalse(replay(records)["ok"])
+
+    def round1_shaped_examples(self):
+        # Synthetic metadata for exercising the gate, not recovered Round 1 cases.
+        return [
+            {"id": f"synthetic-{i}", "problem": case(10, 10, [piece("p", 10, 10)]),
+             "expected": "fits_intact" if i < 4 else "fits_join" if i < 14 else "no_fit_on_grid"}
+            for i in range(122)
+        ]
+
+    def test_round1_rejects_invalid_corpus_before_deciding_any_case(self):
+        for defect, diagnostic in (
+            ("incomplete", "122"), ("histogram", "histogram"),
+            ("missing field", "expected fields"), ("duplicate ID", "unique"),
+            ("invalid verdict", "verdict"), ("invalid problem", "synthetic-121"),
+        ):
+            with self.subTest(defect=defect), patch("tools.oracle.oracle.decide", wraps=decide) as decision:
+                records = self.round1_shaped_examples()
+                if defect == "incomplete":
+                    records.pop()
+                elif defect == "histogram":
+                    records[-1]["expected"] = "fits_intact"
+                elif defect == "missing field":
+                    del records[-1]["problem"]
+                elif defect == "duplicate ID":
+                    records[-1]["id"] = records[0]["id"]
+                elif defect == "invalid verdict":
+                    records[-1]["expected"] = "unresolved"
+                else:
+                    records[-1]["problem"]["grid_um"] = 0
+                try:
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        replay(records, round1=True)
+                finally:
+                    decision.assert_not_called()
+
+    def test_round1_requires_actual_per_case_matches_even_when_totals_match(self):
+        records = self.round1_shaped_examples()
+        for record in records[4:14]:
+            record["problem"] = case(10, 20, [piece("panel", 20, 10)], joins=[
+                {"id": "split", "replace": "panel",
+                 "halves": [piece("left", 10, 10), piece("right", 10, 10)]},
+            ])
+        for record in records[14:]:
+            record["problem"] = case(10, 10, [piece("p", 20, 20)])
+        self.assertTrue(replay(records, round1=True)["ok"])
+        records[0]["expected"], records[-1]["expected"] = (
+            records[-1]["expected"], records[0]["expected"])
+        report = replay(records, round1=True)
+        self.assertTrue(report["round1_totals_match"])
+        self.assertEqual(len(report["cases"]), 122)
+        self.assertEqual(report["cases"][0]["verdict"], "fits_intact")
+        self.assertFalse(report["ok"])
 
     def test_cli_reports_missing_replay_and_accepts_tiny_replay(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -170,6 +222,11 @@ class OracleTest(unittest.TestCase):
             completed = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             self.assertTrue(json.loads(completed.stdout)["ok"])
+            incomplete = subprocess.run(command + ["--round1"], capture_output=True, text=True)
+            self.assertNotEqual(incomplete.returncode, 0)
+            error = json.loads(incomplete.stdout)
+            self.assertEqual(error["verdict"], "unresolved")
+            self.assertIn("122", error["reason"])
 
 
 if __name__ == "__main__":
