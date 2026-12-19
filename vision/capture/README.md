@@ -10,14 +10,15 @@ Before the anchor we refuse centres closer than 120 mm, because their black-bord
 
 `aggregateAnchorRotations` implements only the rotation median from capture architecture §3. It takes exactly three reports from a future trusted per-exposure audit, each bound to the same solved draft with exactly one finite table-frame orientation for each of T0–T5. It refuses repeated exposure IDs or repeated original-still hash metadata. A producer must use a stable ID for the physical exposure and metadata from the original still, not mint a new ID when an image is reprocessed or copied. Distinct metadata is a consistency check, not proof of independent captures. The median cuts the circle at the unique gap larger than a half-turn and returns angles in `[-π, π)`. If there is no such gap, it refuses rather than picking a branch. This is not a physical agreement tolerance.
 
-The aggregate leaves the tape-fit centres unchanged and does not choose an anchor photo. It produces no `AcceptedSurveyAnchor`, does not audit pixels, and does not wire any camera or persistence path. A real anchor still needs the original capture and photo acceptance requirements, and `saveSurvey` still checks the rotated footprints. `CameraJpeg`, readiness, or three metadata records alone are not audit evidence. The JVM tests exercise the aggregation using synthetic reports only.
+`SurveyAnchorAcquisition` coordinates one attempt for one solved draft. Each slot needs a full `Still` with ready, complete, passing blocking-gate evidence at shutter, followed by a trusted audit for that exact phase, draft, exposure ID and original JPEG digest. Tilt only coaches. Duplicate exposures, digests and file references refuse the attempt. Cancellation invalidates the current request, and retry or draft replacement starts a new instance with no evidence carried over. The host must stop the camera and audit jobs on exit and deliver their callbacks on one thread.
+
+The trusted saver must supply the original JPEG digest and a stable exposure ID in `CaptureMeta`. The auditor must report the identity of the original it actually audited rather than echoing the request. Matching metadata does not prove provenance, independently captured frames or physical validity. `CameraJpeg`, preview readiness and three metadata records alone are not audit evidence. The aggregate leaves tape-fit centres unchanged and produces only a rotation estimate: it does not choose an anchor photo, create `AcceptedSurveyAnchor`, write a survey or provide a camera or pixel-audit implementation. `saveSurvey` still checks the rotated footprints. JVM tests use synthetic capture results and reports.
 
 Still required to close #33:
 
-- App navigation to the survey and replacement of `Canned.survey` with the current table's saved survey.
-- A real gated three-still anchor capture and audit that derives tag rotations without re-estimating centres.
-- The immutable `orders` Room row and active-table selection from architecture §06.2.3, plus an agreed rotation handoff to rectification (the shared `TableSurvey` does not carry rotations).
-- Phone validation with a real kit and tape. JVM tests use synthetic geometry and do not establish measurement accuracy.
+- Supply a production gated still source, original exposure identity and physical per-still audit that derives tag rotations without re-estimating centres. Define accepted anchor evidence and the retained photo/hash from the audited set.
+- Wire app survey navigation, the existing Room storage and active-selection seams, and replace `Canned.survey` with the current table's saved survey. Agree on the rotation handoff to rectification (the shared `TableSurvey` does not carry rotations).
+- Validate on a phone with a real kit and tape: reject a deliberately wrong distance and confirm a good audited survey persists positions. No phone, measurement accuracy, or downstream rectification acceptance is established here.
 
 # Camera transport (T-403 prerequisite)
 

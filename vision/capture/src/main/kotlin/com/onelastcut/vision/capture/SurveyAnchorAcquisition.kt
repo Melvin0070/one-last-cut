@@ -1,0 +1,151 @@
+package com.onelastcut.vision.capture
+
+import com.onelastcut.core.model.CaptureResult
+import com.onelastcut.core.model.FileRef
+import com.onelastcut.core.model.Gate
+import com.onelastcut.core.model.Refused as StageRefusal
+import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.Still
+import java.util.Collections
+
+internal sealed interface AnchorAuditOutcome {
+    class Passed(val report: AuditedAnchorStill) : AnchorAuditOutcome
+    data class Refused(val reason: StageRefusal) : AnchorAuditOutcome
+}
+
+internal sealed interface AnchorAcquisitionPhase {
+    // These phases double as single-use callback tokens, compared by reference, not slot number.
+    class AwaitingCapture(val stillNumber: Int, val draft: SurveyResult.Solved) : AnchorAcquisitionPhase
+    class AwaitingAudit(
+        val stillNumber: Int,
+        val draft: SurveyResult.Solved,
+        val still: Still,
+        val photoHash: Sha256,
+    ) : AnchorAcquisitionPhase
+
+    class RotationEstimate(val estimate: AnchorRotationResult.Aggregated) : AnchorAcquisitionPhase
+    data class Refused(val cause: AnchorAcquisitionRefusal) : AnchorAcquisitionPhase
+    data object Cancelled : AnchorAcquisitionPhase
+}
+
+internal sealed interface AnchorAcquisitionRefusal {
+    data class Capture(val reason: StageRefusal) : AnchorAcquisitionRefusal
+    data class Audit(val reason: StageRefusal) : AnchorAcquisitionRefusal
+    data object InvalidStillIdentity : AnchorAcquisitionRefusal
+    data object InvalidShutterGates : AnchorAcquisitionRefusal
+    data object RepeatedStill : AnchorAcquisitionRefusal
+    data object AuditIdentityMismatch : AnchorAcquisitionRefusal
+    data class Rotations(val cause: AnchorRotationRefusal) : AnchorAcquisitionRefusal
+}
+
+/**
+ * Serial, single-attempt orchestration for the survey draft. On retry or draft replacement, cancel
+ * and discard this instance and feed fresh exposures to a new one. The owner starts gated capture
+ * and audit for each current phase, delivers callbacks on one thread, and stops those jobs on exit.
+ * A phase token only correlates a callback with a request. It is not proof of an exposure.
+ */
+internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
+    private val audited = mutableListOf<AuditedAnchorStill>()
+    private val imageRefs = mutableSetOf<FileRef>()
+
+    var phase: AnchorAcquisitionPhase = AnchorAcquisitionPhase.AwaitingCapture(1, draft)
+        private set
+
+    /** False means stale, not refused. The trusted saver supplies the original JPEG's digest. */
+    fun onCapture(
+        request: AnchorAcquisitionPhase.AwaitingCapture,
+        result: CaptureResult,
+        photoHash: Sha256? = null,
+    ): Boolean {
+        if (phase !== request) return false
+        when (result) {
+            is StageRefusal -> refuse(AnchorAcquisitionRefusal.Capture(result))
+            is Still -> receiveStill(request, result, photoHash)
+        }
+        return true
+    }
+
+    /** The trusted auditor reports the identity of the original it actually checked, not the request's asserted hash. */
+    fun onAudit(request: AnchorAcquisitionPhase.AwaitingAudit, outcome: AnchorAuditOutcome): Boolean {
+        if (phase !== request) return false
+        when (outcome) {
+            is AnchorAuditOutcome.Refused -> refuse(AnchorAcquisitionRefusal.Audit(outcome.reason))
+            is AnchorAuditOutcome.Passed -> {
+                val report = outcome.report
+                if (report.layout !== draft || report.exposureId != request.still.meta.captureId.value ||
+                    report.photoHash != request.photoHash
+                ) {
+                    refuse(AnchorAcquisitionRefusal.AuditIdentityMismatch)
+                } else {
+                    recordAudit(request, report)
+                }
+            }
+        }
+        return true
+    }
+
+    fun cancel() {
+        if (phase is AnchorAcquisitionPhase.AwaitingCapture || phase is AnchorAcquisitionPhase.AwaitingAudit) {
+            finish(AnchorAcquisitionPhase.Cancelled)
+        }
+    }
+
+    private fun receiveStill(request: AnchorAcquisitionPhase.AwaitingCapture, still: Still, photoHash: Sha256?) {
+        val id = still.meta.captureId.value
+        when {
+            id.isBlank() || still.imageRef.path.isBlank() || photoHash == null ||
+                photoHash.hex.length != 64 || photoHash.hex.any { it !in "0123456789abcdef" } ->
+                refuse(AnchorAcquisitionRefusal.InvalidStillIdentity)
+            !still.hasPassingShutterGates() -> refuse(AnchorAcquisitionRefusal.InvalidShutterGates)
+            still.imageRef in imageRefs || audited.any { it.exposureId == id || it.photoHash == photoHash } ->
+                refuse(AnchorAcquisitionRefusal.RepeatedStill)
+            else -> {
+                val gates = still.meta.gatesAtShutter
+                val frozen = gates.copy(
+                    readings = Collections.unmodifiableList(gates.readings.toList()),
+                    tagsFound = Collections.unmodifiableSet(gates.tagsFound.toSet()),
+                )
+                phase = AnchorAcquisitionPhase.AwaitingAudit(
+                    request.stillNumber, draft, still.copy(meta = still.meta.copy(gatesAtShutter = frozen)), photoHash,
+                )
+            }
+        }
+    }
+
+    private fun recordAudit(request: AnchorAcquisitionPhase.AwaitingAudit, report: AuditedAnchorStill) {
+        report.rotationRefusal()?.let { return refuse(AnchorAcquisitionRefusal.Rotations(it)) }
+        imageRefs += request.still.imageRef
+        audited += report
+        if (audited.size < 3) {
+            phase = AnchorAcquisitionPhase.AwaitingCapture(audited.size + 1, draft)
+        } else {
+            when (val result = aggregateAnchorRotations(draft, audited)) {
+                is AnchorRotationResult.Refused -> refuse(AnchorAcquisitionRefusal.Rotations(result.cause))
+                is AnchorRotationResult.Aggregated -> finish(AnchorAcquisitionPhase.RotationEstimate(result))
+            }
+        }
+    }
+
+    private fun refuse(cause: AnchorAcquisitionRefusal) = finish(AnchorAcquisitionPhase.Refused(cause))
+
+    private fun finish(terminal: AnchorAcquisitionPhase) {
+        audited.clear()
+        imageRefs.clear()
+        phase = terminal
+    }
+}
+
+private val blockingGates = Gate.entries.filterNot { it == Gate.TILT }.toSet()
+
+private fun Still.hasPassingShutterGates(): Boolean {
+    val gates = meta.gatesAtShutter
+    // Partial relaxes coverage. An anchor requires full coverage and the same blocking gates
+    // regardless of whether a shutter button was used. Tilt is coaching only.
+    if (partial != null || !gates.ready) return false
+    val readings = gates.readings.groupBy { it.gate }
+    return readings.values.all { it.size == 1 } && blockingGates.all { gate ->
+        val reading = readings[gate]?.singleOrNull()
+        reading != null && reading.passed && reading.refusal == null &&
+            reading.value.isFinite() && reading.threshold.isFinite()
+    }
+}

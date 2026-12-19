@@ -56,20 +56,24 @@ internal fun aggregateAnchorRotations(
         return refuse(AnchorRotationRefusal.RepeatedStill)
     }
 
-    val expected = tableTags.toSet()
     val readings = stills.map { still ->
-        // Keep the list until validation so a map cannot hide a duplicate detection.
-        if (still.rotations.size != expected.size || still.rotations.map { it.tag }.toSet() != expected) {
-            return refuse(AnchorRotationRefusal.InvalidTags)
-        }
+        still.rotationRefusal()?.let { return refuse(it) }
         still.rotations.associate { it.tag to it.radians }
     }
     val medians = tableTags.associateWith { tag ->
         val angles = readings.map { it.getValue(tag) }
-        if (angles.any { !it.isFinite() }) return refuse(AnchorRotationRefusal.NonFinite(tag))
         circularMedian(angles) ?: return refuse(AnchorRotationRefusal.Ambiguous(tag))
     }
     return AnchorRotationResult.Aggregated(draft, snapshot(medians))
+}
+
+internal fun AuditedAnchorStill.rotationRefusal(): AnchorRotationRefusal? {
+    // Keep the list until validation so a map cannot hide a duplicate detection.
+    if (rotations.size != tableTags.size || rotations.map { it.tag }.toSet() != tableTags.toSet()) {
+        return AnchorRotationRefusal.InvalidTags
+    }
+    return tableTags.firstOrNull { tag -> rotations.any { it.tag == tag && !it.radians.isFinite() } }
+        ?.let(AnchorRotationRefusal::NonFinite)
 }
 
 private const val TURN = 2 * PI
