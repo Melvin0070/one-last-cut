@@ -83,7 +83,7 @@ internal data class OrderEntryState(
         val errors = mutableMapOf<OrderField, Int>()
         val measurements = buildMap {
             for (field in OrderField.entries) {
-                val text = values[field].orEmpty()
+                val text = this@OrderEntryState.values[field].orEmpty()
                 val raw = inchDecimal(text)
                 val input = quarterInput(text)
                 val range = orderTemplate.measurements.getValue(field.key).range
