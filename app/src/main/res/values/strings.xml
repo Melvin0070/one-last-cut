@@ -14,14 +14,14 @@
     <string name="kit_back">Back to home</string>
 
     <string name="walk_on_fakes">Demo only. Canned data, not for cutting real cloth.</string>
-    <string name="walk_home">Demo orders</string>
+    <string name="walk_home">Demo order</string>
     <string name="walk_no_order">No demo order yet</string>
     <string name="walk_start">Start demo order</string>
     <string name="walk_resume">Resume demo order</string>
     <string name="walk_order_label">Demo order %1$d · %2$s</string>
     <string name="walk_timeline">Order timeline</string>
     <string name="walk_working">Updating demo order…</string>
-    <string name="walk_notice">In a real order we photograph your cloth and note its marks. It stays on this phone. We delete it when you ask. This demo uses a sample photo.</string>
+    <string name="walk_notice">This demo uses a built-in sample photo and sample order. It does not use your camera or collect customer details.</string>
     <string name="walk_consent_check">I agree to continue the demo</string>
     <string name="walk_agree">Record demo consent</string>
     <string name="walk_waiting_for_ok">Waiting for the customer’s OK. Simulated cutting stays locked until approval.</string>
@@ -46,6 +46,7 @@
 
     <string name="log_title">Order run log</string>
     <string name="log_back">Back to order</string>
+    <string name="log_back_to_timeline">Back to timeline</string>
     <string name="log_skeleton_sources">Skeleton sources: canned capture and rectification, not camera measurements or order history.</string>
     <string name="log_debug_disk">Debug diagnostics are saved in this app’s disposable cache. Skeleton orders do not resume after restart.</string>
     <string name="log_temporary">Diagnostics are held only while the app process runs.</string>

@@ -28,7 +28,7 @@ internal fun RunLogScreen(states: Flow<RunLogReadState>, usesDisk: Boolean, writ
             Modifier.fillMaxSize().padding(insets).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedButton(onBack) { Text(stringResource(R.string.log_back)) }
+            OutlinedButton(onBack) { Text(stringResource(R.string.log_back_to_timeline)) }
             Text(stringResource(R.string.log_title), style = MaterialTheme.typography.headlineLarge)
             Text(stringResource(R.string.log_skeleton_sources))
             Text(stringResource(if (usesDisk) R.string.log_debug_disk else R.string.log_temporary))

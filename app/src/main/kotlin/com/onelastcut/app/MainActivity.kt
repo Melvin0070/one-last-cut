@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -89,11 +87,10 @@ private class LocalPdfDocument : ActivityResultContracts.CreateDocument("applica
 }
 
 @Composable
-private fun WalkPage(title: String, scroll: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+private fun WalkPage(title: String, content: @Composable ColumnScope.() -> Unit) {
     Scaffold { insets ->
-        val body = Modifier.fillMaxSize().padding(insets)
         Column(
-            (if (scroll) body.verticalScroll(rememberScrollState()) else body).padding(24.dp),
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.walk_on_fakes), style = MaterialTheme.typography.labelLarge)
@@ -129,15 +126,15 @@ private fun orderLabel(state: WalkState): String = state.summary?.let {
 private fun TimelineScreen(state: WalkState, onLog: () -> Unit, onBack: () -> Unit) {
     WalkPage(stringResource(R.string.walk_timeline)) {
         Text(orderLabel(state))
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.events, key = { it.seq }) {
-                Text(stringResource(R.string.walk_event, it.seq, it.type.name))
-                Text(it.time.toString(), style = MaterialTheme.typography.bodySmall)
-            }
-        }
         OutlinedButton(onLog, walkButton) { Text(stringResource(R.string.log_title)) }
         OutlinedButton(onBack, walkButton) {
             Text(stringResource(if (state.closed) R.string.kit_back else R.string.log_back))
+        }
+        state.events.forEach {
+            Column {
+                Text(stringResource(R.string.walk_event, it.seq, it.type.name))
+                Text(it.time.toString(), style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
@@ -145,7 +142,7 @@ private fun TimelineScreen(state: WalkState, onLog: () -> Unit, onBack: () -> Un
 @Composable
 private fun OrderScreen(state: WalkState, viewModel: WalkViewModel) {
     val step = state.next
-    WalkPage(stringResource(step?.label() ?: R.string.walk_working), scroll = true) {
+    WalkPage(stringResource(step?.label() ?: R.string.walk_working)) {
         Text(orderLabel(state))
         when (step) {
             WalkStep.CONSENT -> {
