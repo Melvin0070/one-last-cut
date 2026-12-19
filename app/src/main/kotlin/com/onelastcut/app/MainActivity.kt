@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -42,6 +43,11 @@ import com.onelastcut.core.model.Verdict
 class MainActivity : ComponentActivity() {
     private val viewModel: SyntheticSampleViewModel by viewModels {
         viewModelFactory { initializer { SyntheticSampleViewModel() } }
+    }
+    private val firstRun: FirstRunViewModel by viewModels {
+        viewModelFactory {
+            initializer { FirstRunViewModel(getSharedPreferences("first-run", Context.MODE_PRIVATE)) }
+        }
     }
     private val navigation: StoryNavigationViewModel by viewModels()
     private val kitViewModel: MarkerKitViewModel by viewModels()
@@ -63,33 +69,46 @@ class MainActivity : ComponentActivity() {
         setContent {
             WorkwearTheme {
                 val state by viewModel.state.collectAsState()
+                val setup by firstRun.state.collectAsState()
                 val story by navigation.state.collectAsState()
+                val demoOrder = setup.route == StoryRoute.HOME && story.route != StoryRoute.HOME
+                LaunchedEffect(setup.route) {
+                    if (setup.route == StoryRoute.SOLVER) viewModel.openSample()
+                }
                 val back = {
-                    if (story.route == StoryRoute.SOLVER && state.stage in setOf(
+                    if (demoOrder) {
+                        navigation.back()
+                    } else if (setup.route == StoryRoute.SOLVER && state.stage in setOf(
                             SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED,
                         )
                     ) {
                         viewModel.back()
                     } else {
-                        navigation.back()
+                        if (setup.route == StoryRoute.SOLVER) viewModel.back()
+                        firstRun.back()
                     }
                 }
-                BackHandler(enabled = story.route != StoryRoute.HOME, onBack = back)
-                when (story.route) {
-                    StoryRoute.SOLVER -> SampleScreen(state, viewModel, back)
-                    StoryRoute.KIT_EXPORT -> {
-                        val save by kitViewModel.save.collectAsState()
-                        MarkerKitScreen(save, ::chooseMarkerKitDestination, navigation::back)
-                    }
-                    else -> StoryScreen(
+                BackHandler(enabled = demoOrder || setup.route != StoryRoute.HOME, onBack = back)
+                if (demoOrder) {
+                    StoryScreen(
                         story, navigation.actions,
-                        onAction = {
-                            if (it == StoryAction.SOLVER) viewModel.openSample()
-                            navigation.act(it)
-                        },
+                        onAction = navigation::act,
                         onConsent = navigation::setConsent,
                         onOrderEdit = navigation::editOrder,
                         onBack = navigation::back,
+                    )
+                } else when (setup.route) {
+                    StoryRoute.SOLVER -> SampleScreen(
+                        state, viewModel, back, setup.saveFailed,
+                        onComplete = { firstRun.completePractice(state) },
+                    )
+                    StoryRoute.KIT_EXPORT -> {
+                        val save by kitViewModel.save.collectAsState()
+                        MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
+                    }
+                    else -> FirstRunScreen(
+                        setup, firstRun,
+                        onDemoOrder = { navigation.act(StoryAction.NEW_ORDER) },
                     )
                 }
             }
@@ -117,7 +136,13 @@ private fun SamplePage(title: Int, content: @Composable ColumnScope.() -> Unit) 
 }
 
 @Composable
-private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel, onBack: () -> Unit) {
+private fun SampleScreen(
+    state: SampleState,
+    model: SyntheticSampleViewModel,
+    onBack: () -> Unit,
+    saveFailed: Boolean,
+    onComplete: () -> Unit,
+) {
     val title = when (state.stage) {
         SampleStage.CONSENT -> R.string.sample_consent_title
         SampleStage.READY, SampleStage.SOLVING -> R.string.sample_geometry
@@ -153,6 +178,10 @@ private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel, on
             SampleStage.RESULTS -> {
                 Text(stringResource(R.string.sample_results_intro))
                 state.results.forEach { SampleResultRow(it) }
+                if (state.results.isNotEmpty()) {
+                    PrimaryAction(onComplete) { Text(stringResource(R.string.setup_finish_practice)) }
+                }
+                if (saveFailed) Text(stringResource(R.string.setup_save_failed))
                 state.results.filter { it.canRehearseApproval }.forEach { result ->
                     PrimaryAction({ model.openApproval(result.fixture) }) {
                         val fixture = stringResource(result.fixture.label())
