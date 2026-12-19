@@ -30,16 +30,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.onelastcut.core.model.Proof
+import com.onelastcut.core.model.Verdict
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: WalkViewModel by viewModels()
+    private val viewModel: SyntheticSampleViewModel by viewModels {
+        viewModelFactory { initializer { SyntheticSampleViewModel() } }
+    }
     private val kitViewModel: MarkerKitViewModel by viewModels()
     private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
 
@@ -59,21 +63,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 val state by viewModel.state.collectAsState()
-                BackHandler(enabled = state.route != WalkRoute.HOME, onBack = viewModel::back)
+                BackHandler(enabled = state.route != SampleRoute.HOME, onBack = viewModel::back)
                 when (state.route) {
-                    WalkRoute.HOME -> HomeScreen(state, viewModel::openOrder, viewModel::newOrder, viewModel::openKit)
-                    WalkRoute.KIT -> {
+                    SampleRoute.HOME -> SampleHome(state, viewModel)
+                    SampleRoute.SAMPLE -> SampleScreen(state, viewModel)
+                    SampleRoute.KIT -> {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, viewModel::back)
-                    }
-                    WalkRoute.ORDER -> OrderScreen(state, viewModel)
-                    WalkRoute.TIMELINE -> TimelineScreen(state, viewModel::openLog, viewModel::back)
-                    WalkRoute.LOG -> state.orderId?.let { id ->
-                        key(id) {
-                            val states = remember(id) { viewModel.runLog.states(id) }
-                            val writeFailed by viewModel.skeletonLogWriteFailed.collectAsState()
-                            RunLogScreen(states, viewModel.usesDiskForSkeletonLog, writeFailed, viewModel::back)
-                        }
                     }
                 }
             }
@@ -87,120 +83,163 @@ private class LocalPdfDocument : ActivityResultContracts.CreateDocument("applica
 }
 
 @Composable
-private fun WalkPage(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SamplePage(title: Int, content: @Composable ColumnScope.() -> Unit) {
     Scaffold { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(stringResource(R.string.walk_on_fakes), style = MaterialTheme.typography.labelLarge)
-            Text(title, style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.sample_banner), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(title), style = MaterialTheme.typography.headlineMedium)
             content()
         }
     }
 }
 
-private val walkButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+private val sampleButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 
 @Composable
-private fun HomeScreen(state: WalkState, onOpen: () -> Unit, onNew: () -> Unit, onKit: () -> Unit) {
-    WalkPage(stringResource(R.string.walk_home)) {
-        if (state.summary == null) Text(stringResource(R.string.walk_no_order)) else Text(orderLabel(state))
-        val action = when {
-            state.closed -> R.string.walk_timeline
-            state.summary != null || state.next != null -> R.string.walk_resume
-            else -> R.string.walk_start
+private fun SampleHome(state: SampleState, model: SyntheticSampleViewModel) {
+    SamplePage(R.string.app_name) {
+        Text(stringResource(R.string.sample_intro))
+        Button(model::openSample, sampleButton) {
+            Text(
+                stringResource(
+                    if (state.stage ==
+                        SampleStage.CONSENT
+                    ) {
+                        R.string.sample_start
+                    } else {
+                        R.string.sample_resume
+                    },
+                ),
+            )
         }
-        Button(onOpen, walkButton) { Text(stringResource(action)) }
-        if (state.closed) OutlinedButton(onNew, walkButton) { Text(stringResource(R.string.walk_restart)) }
-        OutlinedButton(onKit, walkButton) { Text(stringResource(R.string.kit_title)) }
+        OutlinedButton(model::openKit, sampleButton) { Text(stringResource(R.string.kit_title)) }
     }
 }
 
 @Composable
-private fun orderLabel(state: WalkState): String = state.summary?.let {
-    stringResource(R.string.walk_order_label, it.orderNo, it.state.name)
-} ?: stringResource(R.string.walk_no_order)
-
-@Composable
-private fun TimelineScreen(state: WalkState, onLog: () -> Unit, onBack: () -> Unit) {
-    WalkPage(stringResource(R.string.walk_timeline)) {
-        Text(orderLabel(state))
-        OutlinedButton(onLog, walkButton) { Text(stringResource(R.string.log_title)) }
-        OutlinedButton(onBack, walkButton) {
-            Text(stringResource(if (state.closed) R.string.kit_back else R.string.log_back))
-        }
-        state.events.forEach {
-            Column {
-                Text(stringResource(R.string.walk_event, it.seq, it.type.name))
-                Text(it.time.toString(), style = MaterialTheme.typography.bodySmall)
-            }
-        }
+private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel) {
+    val title = when (state.stage) {
+        SampleStage.CONSENT -> R.string.sample_consent_title
+        SampleStage.READY, SampleStage.SOLVING -> R.string.sample_geometry
+        SampleStage.FAILED, SampleStage.RESULTS -> R.string.sample_results
+        SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_review
     }
-}
-
-@Composable
-private fun OrderScreen(state: WalkState, viewModel: WalkViewModel) {
-    val step = state.next
-    WalkPage(stringResource(step?.label() ?: R.string.walk_working)) {
-        Text(orderLabel(state))
-        when (step) {
-            WalkStep.CONSENT -> {
-                Text(stringResource(R.string.walk_notice))
+    SamplePage(title) {
+        when (state.stage) {
+            SampleStage.CONSENT -> {
+                Text(stringResource(R.string.sample_notice))
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .toggleable(state.consentChecked, role = Role.Checkbox, onValueChange = viewModel::setConsent),
+                        .toggleable(state.consentChecked, role = Role.Checkbox, onValueChange = model::setConsent),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Checkbox(state.consentChecked, onCheckedChange = null)
-                    Text(stringResource(R.string.walk_consent_check))
+                    Text(stringResource(R.string.sample_consent_check))
+                }
+                Button(model::acceptConsent, sampleButton, enabled = state.consentChecked) {
+                    Text(stringResource(R.string.sample_continue))
                 }
             }
-            WalkStep.APPROVE -> Text(stringResource(R.string.walk_waiting_for_ok))
-            WalkStep.CUSTOMER_RESPONSE -> Text(stringResource(R.string.walk_approval_explanation))
-            WalkStep.NO_APPROVABLE_OPTION -> Text(stringResource(R.string.walk_no_option))
-            WalkStep.CUT -> Text(stringResource(R.string.walk_cut_explanation))
-            else -> Unit
+            SampleStage.READY, SampleStage.SOLVING -> {
+                Text(stringResource(R.string.sample_panels, SyntheticSample.PANEL_MM))
+                Text(stringResource(R.string.sample_assumptions))
+                if (state.stage == SampleStage.READY) {
+                    Button(model::runSolver, sampleButton) { Text(stringResource(R.string.sample_run)) }
+                } else {
+                    Text(stringResource(R.string.sample_solving))
+                }
+            }
+            SampleStage.RESULTS -> {
+                Text(stringResource(R.string.sample_results_intro))
+                state.results.forEach { SampleResultRow(it) }
+                state.results.filter { it.canRehearseApproval }.forEach { result ->
+                    Button({ model.openApproval(result.fixture) }, sampleButton) {
+                        val fixture = stringResource(result.fixture.label())
+                        Text(stringResource(R.string.sample_review_button, fixture))
+                    }
+                }
+                OutlinedButton(model::restart, sampleButton) { Text(stringResource(R.string.sample_restart)) }
+            }
+            SampleStage.FAILED -> {
+                Text(stringResource(R.string.sample_unresolved), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.sample_failed))
+                Button(model::runSolver, sampleButton) { Text(stringResource(R.string.sample_retry)) }
+            }
+            SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> {
+                state.approvalResult?.let { SampleResultRow(it) }
+                Text(stringResource(R.string.sample_review_notice))
+                when (state.stage) {
+                    SampleStage.APPROVAL -> {
+                        Button({ model.respond(approved = true) }, sampleButton) {
+                            Text(stringResource(R.string.sample_approve))
+                        }
+                        OutlinedButton({ model.respond(approved = false) }, sampleButton) {
+                            Text(stringResource(R.string.sample_decline))
+                        }
+                    }
+                    SampleStage.APPROVED -> Text(stringResource(R.string.sample_approved))
+                    SampleStage.REFUSED -> Text(stringResource(R.string.sample_declined))
+                }
+            }
         }
-        if (step != null && step != WalkStep.NO_APPROVABLE_OPTION) {
-            Button(
-                onClick = { viewModel.respond(step) },
-                modifier = walkButton,
-                enabled = state.allows(step, WalkReply.CONTINUE),
-            ) { Text(stringResource(step.action())) }
+        val backLabel = when (state.stage) {
+            SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_back_results
+            else -> R.string.kit_back
         }
-        if (step == WalkStep.CUSTOMER_RESPONSE) {
-            OutlinedButton(
-                { viewModel.respond(step, WalkReply.REFUSE) }, walkButton,
-                enabled = state.allows(step, WalkReply.REFUSE),
-            ) { Text(stringResource(R.string.walk_refuse)) }
-        }
-        if (state.orderId !=
-            null
-        ) {
-            OutlinedButton(viewModel::openTimeline, walkButton) { Text(stringResource(R.string.walk_timeline)) }
-        }
-        if (state.canStop) OutlinedButton(viewModel::stop, walkButton) { Text(stringResource(R.string.walk_stop)) }
-        OutlinedButton(viewModel::back, walkButton) { Text(stringResource(R.string.kit_back)) }
+        OutlinedButton(model::back, sampleButton) { Text(stringResource(backLabel)) }
     }
 }
 
-private fun WalkStep.label() = when (this) {
-    WalkStep.CONSENT -> R.string.step_consent
-    WalkStep.CAPTURE -> R.string.step_capture
-    WalkStep.READ -> R.string.step_read
-    WalkStep.ENTER_ORDER -> R.string.step_enter_order
-    WalkStep.DECIDE -> R.string.step_decide
-    WalkStep.APPROVE, WalkStep.NO_APPROVABLE_OPTION -> R.string.step_option
-    WalkStep.CUSTOMER_RESPONSE -> R.string.step_customer_response
-    WalkStep.CUT -> R.string.step_cut
-    WalkStep.FINISH -> R.string.step_finish
+@Composable
+private fun SampleResultRow(result: SyntheticResult) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(
+                R.string.sample_fixture,
+                stringResource(result.fixture.label()), result.fixture.widthMm, SyntheticSample.HEIGHT_MM,
+            ),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        val (label, reason) = when (val verdict = result.verdict) {
+            is Verdict.Fits -> if (result.canRehearseApproval) {
+                R.string.sample_fit to stringResource(R.string.sample_fit_reason, verdict.layout.placements.size)
+            } else {
+                R.string.sample_unresolved to stringResource(R.string.sample_unverified_reason)
+            }
+            is Verdict.NoFit -> if (verdict.basis.proof == Proof.NONE_ANYWHERE) {
+                R.string.sample_no_fit to stringResource(R.string.sample_no_fit_reason)
+            } else {
+                R.string.sample_unresolved to stringResource(R.string.sample_unverified_reason)
+            }
+            is Verdict.Tight -> R.string.sample_tight to stringResource(R.string.sample_tight_reason)
+            is Verdict.Unresolved -> R.string.sample_unresolved to verdict.reason
+            is Verdict.FitsWithJoin -> R.string.sample_unresolved to stringResource(R.string.sample_unverified_reason)
+        }
+        Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+        Text(reason)
+        if (result.canRehearseApproval) {
+            val fit = result.verdict as Verdict.Fits
+            fit.layout.placements.forEachIndexed { index, placement ->
+                Text(
+                    stringResource(
+                        R.string.sample_anchor, index + 1, placement.at.x.value / 1_000, placement.at.y.value / 1_000,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (label == R.string.sample_no_fit && SyntheticSample.panelAreaExceedsCloth(result.fixture)) {
+            Text(stringResource(R.string.sample_area_reason))
+        }
+        if (!result.canRehearseApproval) Text(stringResource(R.string.sample_no_approval))
+    }
 }
 
-private fun WalkStep.action() = when (this) {
-    WalkStep.CONSENT -> R.string.walk_agree
-    WalkStep.APPROVE -> R.string.step_approve
-    WalkStep.CUSTOMER_RESPONSE -> R.string.walk_approve
-    else -> label()
+private fun SyntheticFixture.label() = when (this) {
+    SyntheticFixture.WIDE -> R.string.sample_wide
+    SyntheticFixture.NARROW -> R.string.sample_narrow
 }

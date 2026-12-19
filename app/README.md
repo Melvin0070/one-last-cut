@@ -1,4 +1,10 @@
-# Order run log (T-006 app slice)
+# Public synthetic solver demo
+
+Launch One Last Cut, choose **Start sample solver**, acknowledge **Demo consent**, and select **Run layout solver**. The same two 550 × 550 mm panels are tried on 1300 × 650 mm and 600 × 650 mm cloth. The wide sample has room for two panels with the stated guard and gap. The narrow sample has less total area than the two panels, regardless of the grid. These are independent expectations, not the source of the displayed verdicts.
+
+The result rows show what the bundled solver actually returned. Only a verified FIT enables a separate **Demo approval rehearsal**. NO FIT, TOO TIGHT and NOT DECIDED do not offer approval. Neither demo response can produce a cutting action, a customer record or a card. No camera, AI, network or disk-backed demo evidence is involved. The table marker kit is still available from home.
+
+## Internal skeleton order run log (T-006 app slice)
 
 In the skeleton walk, open an order by accepting consent, then tap **Order run log**. The screen reads the injected `RunLog.forOrder` stream in storage-provided order and independently excludes entries without the current order ID. It shows diagnostic summaries, not raw records, photos, order or capture IDs, or device identifiers. It has no export or network path.
 
@@ -8,7 +14,7 @@ The debug application injects one `:orders` Room run log per process into the al
 
 `FlatSolveRunLog` is an app-side caller for the bundled, single-threaded `BitLayoutSolver`. It runs the exact prepared flat problem, returns the solver's verdict unchanged, and enqueues one `SOLVE` row for a completed call, including `UNRESOLVED`. It takes the order and variant from the caller and leaves the capture ID unset unless the caller supplies the actual source capture. It does not log polygons, layouts or refusal text. A solve cancelled before reporting does not publish a verdict. The app test exercises the real solver, the Room queue and the current-order viewer with disposable test data only.
 
-The fixture walk does not use this caller. Before a live flow can use it, that flow must supply active-order context, a supported prepared problem and a run log tied to the order's deletion lifecycle. This proves one concrete producer to the viewer, not the two-module acceptance check for #6.
+The internal canned fixture walk is not reachable from the launcher and does not use this caller. The public synthetic demo uses it with a fresh in-memory log and no capture ID. Before a live flow can use it, that flow must supply active-order context, a supported prepared problem and a run log tied to the order's deletion lifecycle. This proves one concrete producer to the viewer, not the two-module acceptance check for #6.
 
 ## Debug CameraX preview stop diagnostic (T-403)
 
