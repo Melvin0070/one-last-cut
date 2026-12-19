@@ -151,10 +151,10 @@ internal class Evaluator(private val derived: Map<String, Expr>, private val val
 
     private fun number(value: Double): Evaluation =
         if (value.isFinite()) Evaluation.Number(value) else Evaluation.Invalid
+}
 
-    private fun compareNumbers(a: Double, b: Double): Int {
-        // Unit conversion and fractional formulas can move an exact tape endpoint by a few floating-point bits.
-        val tolerance = 4 * Math.ulp(maxOf(abs(a), abs(b)))
-        return if (abs(a - b) <= tolerance) 0 else a.compareTo(b)
-    }
+internal fun compareNumbers(a: Double, b: Double): Int {
+    // Unit conversion and fractional formulas can move an exact tape endpoint by a few floating-point bits.
+    val tolerance = 4 * Math.ulp(maxOf(abs(a), abs(b)))
+    return if (abs(a - b) <= tolerance) 0 else a.compareTo(b)
 }

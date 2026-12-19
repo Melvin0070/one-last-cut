@@ -78,11 +78,25 @@ identified on the pieces, and selecting the sleeve-hem border permits quarter
 turns for the sleeve pair. Fold layouts, joins, allowance defaults and box mode
 are outside this change. Callers must supply each allowance class used by an
 active piece; explicit zero is accepted, and `FOLD` and `NONE` may be omitted.
-The drafter rejects drawn-curve mode even if the loaded template declares it.
-The front dart
-has no sourced length; its exact strict intake transitions also do not map to
-v1 inclusive `band` lower bounds for arbitrary measurements. Neck binding and
-piping are omitted because v1 expressions cannot read the drafted neck length.
+ENVELOPE remains the default. Explicit DRAWN orders use flattened neck and
+armhole scoops and the supported symmetric two-quadratic sleeve cap. Their
+curve marks follow the nominal curves, not the padded solver boundary.
+
+Use `TemplateDrafter.bundledPlainDartedBlouse()` to enable the bundled v1 front
+waist dart rule. Loading JSON via the generic constructor does not enable that
+rule, even if the template IDs match. In both curve modes the bundled front
+has three points on the straight waist seam: the centre at the sourced bust
+offset and two intake endpoints. The intake is 1 in for B − W ≤ 4 in, 2 in for
+4 in < B − W ≤ 6 in, and 3 in above 6 in. Comparisons use the existing
+floating-point endpoint tolerance for unit conversion, not measurement-step
+rounding. Outside the sourced bust interval [30, 45) in, the points are omitted
+and the existing `draft.no_apex` warning applies. No apex, dart length or
+centre line is inferred. The centre point uses the drafting label key
+`mark.dart_centre`, distinct from `mark.dart_intake` at the endpoints. This
+does not add a spoken phrase or integrate marking into the app. Neither outline
+nor allowances change. The expression grammar and its inclusive `band` are
+unchanged. Neck binding and piping are
+omitted because v1 expressions cannot read the drafted neck length.
 
 The reference values are from architecture 05 §5.1, not physical measurements.
 The exact formula results are checked within 5 mm. For S, §4's perpendicular

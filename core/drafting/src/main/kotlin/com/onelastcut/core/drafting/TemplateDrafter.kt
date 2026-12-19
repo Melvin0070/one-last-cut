@@ -26,7 +26,21 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /** Evaluates one loaded v1 template. Placement, joining and allowance defaults belong downstream. */
-class TemplateDrafter(private val template: Template) : Drafter {
+class TemplateDrafter private constructor(
+    private val template: Template,
+    private val bundledBlouse: Boolean,
+) : Drafter {
+    constructor(template: Template) : this(template, false)
+
+    companion object {
+        fun bundledPlainDartedBlouse(): TemplateDrafter {
+            val source = checkNotNull(TemplateDrafter::class.java.getResource("/templates/blouse.plain_darted.v1.json"))
+            val loaded = TemplateLoader.load(source.readText())
+            check(loaded is TemplateLoadResult.Loaded) { "Invalid bundled blouse template: $loaded" }
+            return TemplateDrafter(loaded.template, true)
+        }
+    }
+
     override fun draft(order: Order): DraftResult {
         if (order.templateId != template.id) return DraftResult.Invalid(listOf(error("templateId", "unknown")))
         val options = order.options
@@ -71,7 +85,7 @@ class TemplateDrafter(private val template: Template) : Drafter {
         val evaluator = Evaluator(template.derived, values)
         val pieces = mutableListOf<Piece>()
         for ((id, spec) in activePieces) {
-            val geometry = construct(spec, evaluator, order)
+            val geometry = construct(spec, evaluator, order, bundledBlouse && id == "front")
             if (geometry == null) {
                 errors += error(id, "geometry")
                 continue
@@ -90,7 +104,12 @@ class TemplateDrafter(private val template: Template) : Drafter {
         return if (errors.isEmpty()) DraftResult.Drafted(pieces, validation.warnings) else DraftResult.Invalid(errors)
     }
 
-    private fun construct(spec: PieceSpec, evaluator: Evaluator, order: Order): DraftGeometry? {
+    private fun construct(
+        spec: PieceSpec,
+        evaluator: Evaluator,
+        order: Order,
+        frontWaistDart: Boolean,
+    ): DraftGeometry? {
         val points = spec.points.mapValues { evaluator.point(it.value) ?: return null }
         val fold = spec.edges.singleOrNull { it.id == spec.fold }
         if (fold != null && (
@@ -193,6 +212,7 @@ class TemplateDrafter(private val template: Template) : Drafter {
                 marks += DraftPoint("dart_${index}_apex", apex, emptySet(), "mark.dart_apex")
             }
         }
+        if (frontWaistDart) marks += frontWaistDartMarks(spec, points, order.measurements) ?: return null
         val cutVertices = cut.outer.vertices
         return DraftGeometry(ring, if (cutVertices.area() > 0) cutVertices else cutVertices.reversed(), marks)
     }
