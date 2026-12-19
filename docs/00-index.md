@@ -46,6 +46,7 @@ A tailor photographs the customer's cloth once. The phone measures it, reads its
 | [06 Field kit and interviews](plans/06-field-kit-and-interviews.md) | Kit, test cloth, measurement sheets, interview script, pilot sheet |
 | [07 Engineering handbook](plans/07-engineering-handbook.md) | Repository layout, conventions, definition of done, working with agents |
 | [08 Final 30-hour runbook](plans/08-final-30h-runbook.md) | Organiser questions, pre-travel list, hour plan, fallbacks |
+| [10 Round 2 handoff](plans/10-round2-handoff.md) | Current recording scripts, evidence, five links and 16:00 ownership |
 
 ### Research
 | Doc | Main finding |
@@ -92,14 +93,13 @@ The research files are the evidence as it was gathered and are not kept in step.
 | Wrong and missed fits on real cloth | Twenty hand-checked cases | Sat 19 Dec, gate G4 |
 | How tailors fold, which joins they accept, what they would pay | Three interviews | By Sat 19 Dec |
 | Whether generated blouse pieces match a real blouse | One tailor, one finished blouse | Before the video |
-| Round 2 deadline time (the five links and team video length are known) | The portal | Fri 18 Dec |
 | Installing on the loaner; what HackTracker counts as an AI agent step | The organisers | Before 24 Dec |
 | Which Qualcomm delegate version loads on the Final chip | AI Hub profile job | 23 Dec |
 
 ## Actions only the team can take
 
 1. Borrow a dev phone, ideally an iQOO or vivo with a Snapdragon 8-series chip.
-2. Confirm the Round 2 deadline time on the portal, and make the repository public or add the organisers by 20 Dec.
+2. Confirm the organisers can open the Round 2 repository. The portal screenshot shows 20 Dec at 23:59. Team target: the evening of 19 Dec IST.
 3. Send the organiser questions listed in the Final runbook.
 4. Print the six marker sheets at 100%; buy the mat, cloths and steel tape.
 5. Arrange three tailor or boutique conversations.
