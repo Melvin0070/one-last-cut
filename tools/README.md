@@ -6,5 +6,6 @@ Developer-machine scripts. Nothing here ships in the app.
 |---|---|
 | `check_16kb.py` | Fails if a native library in an APK is not arm64-v8a or its load segments are not 16 KB aligned. Standard library only |
 | `check_module_graph.py` | Fails if a module depends on one that the system architecture graph does not allow. Standard library only |
+| `camera_handset.py` | Installs the matching CI diagnostic APKs on a selected test handset and records preview exit/pause evidence. See the [handset checklist](../docs/plans/09-handset-checks.md). Standard library only |
 
 See [the finite-grid reference oracle](oracle/README.md) for T-201 setup, CLI and replay instructions. The scene generator belongs here too. Create `tools/.venv` for anything that needs packages; it is git-ignored.

@@ -34,6 +34,9 @@ jobs:
       - name: Module graph
         run: python3 tools/check_module_graph.py
 
+      - name: Handset evidence collector tests
+        run: python3 -m unittest discover -s tools -p test_camera_handset.py
+
       # Also runs the unit tests, lint, the format check, the offline-manifest check and the THIRD_PARTY.md check.
       - name: Build and check
         run: ./gradlew build :app:assembleDebugAndroidTest
