@@ -47,7 +47,12 @@ class CaptureMessagesTest {
                 val node = nodes.item(index)
                 node.attributes.getNamedItem("name").nodeValue to node.textContent
             }
-            for (key in keys) {
+            val defaultNodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(File("src/main/res/values/strings.xml")).getElementsByTagName("string")
+            val surveyKeys = (0 until defaultNodes.length).map {
+                defaultNodes.item(it).attributes.getNamedItem("name").nodeValue
+            }.filter { it.startsWith("survey_") }
+            for (key in keys + surveyKeys) {
                 assertTrue(!strings[key].isNullOrBlank(), "$locale: missing or blank $key")
             }
         }
