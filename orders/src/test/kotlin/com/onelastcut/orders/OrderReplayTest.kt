@@ -34,6 +34,7 @@ import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.JoinId
 import com.onelastcut.core.model.KeyId
 import com.onelastcut.core.model.KeyLevel
+import com.onelastcut.core.model.MarkingPlan
 import com.onelastcut.core.model.OrderEvent
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderState
@@ -387,6 +388,82 @@ class OrderReplayTest {
         refused(cuttingFlaw, cut)
         val replan = Payload.Replanned(ReplanReason.FLAW_FOUND, layout, 7, replanRefs)
         assertEquals(REVIEW_OPTIONS, project(cuttingFlaw + replan).resume)
+    }
+
+    @Test
+    fun `marking builder is unreachable for every unapproved prefix and after close`() {
+        val flow = approved + cut + completion
+        flow.indices.forEach { index ->
+            val prefix = flow.take(index + 1)
+            markingAllowed(prefix, index == 7 || index == 8, if (index >= 8) remaining else layout)
+        }
+        markingAllowed(emptyList(), false)
+        markingAllowed(listOf(capture), false)
+        markingAllowed(approved, false, hash(99))
+        markingAllowed(approved + cut, false, layout)
+        markingAllowed(approved + Payload.OrderStopped(StopReason.ABANDONED, null, null, key), false)
+        markingAllowed(approved + card, true)
+        val malformed = chain(approved).toMutableList()
+        malformed[3] = malformed[3].copy(event = malformed[3].event.copy(seq = 99))
+        assertEquals(
+            ReplayMarkingResult.Blocked,
+            replayMarkingInstructions(order, malformed, layout) {
+                error("Rejected replay must not build instructions")
+            },
+        )
+    }
+
+    @Test
+    fun `local and remote approvals unlock only their current plan and every replan needs new approval`() {
+        val refusal = Payload.RefusedByCustomer(6, RefusalReason.OTHER, null, key)
+        val proposal = card.copy(forSeq = 6)
+        val remote = Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key)
+        markingAllowed(presented + proposal, false)
+        markingAllowed(presented + refusal, false)
+        markingAllowed(presented + proposal + remote, true)
+        val revised = entry.copy(revision = 2, reason = EntryReason.CHANGED)
+        markingAllowed(presented + revised, false)
+        markingAllowed(presented + revised + board + choice + shown, false)
+        markingAllowed(presented + revised + board + choice + shown + approval.copy(shownSeq = 10), true)
+        for (reason in ReplanReason.entries) {
+            val replan = Payload.Replanned(reason, layout, 7, replanRefs)
+            val changed = approved + replan
+            markingAllowed(changed, false)
+            markingAllowed(changed + choice, false)
+            markingAllowed(changed + choice + shown, false)
+            markingAllowed(changed + choice + shown + approval, false)
+            markingAllowed(changed + choice + shown + approval.copy(shownSeq = 10), true)
+            markingAllowed(changed + choice + shown + proposal.copy(forSeq = 10), false)
+            markingAllowed(changed + choice + shown + proposal.copy(forSeq = 10) + remote, true)
+        }
+    }
+
+    @Test
+    fun `stale checks rechecks and new flaws block instructions despite historical approval`() {
+        val stale = Payload.StalePlanRefused(Um(3001), Um(3000), clothHash, mapOf(BlobRole.CLOTH_NOW to newCloth))
+        val retake = capture.copy(phase = CapturePhase.RECHECK)
+        val flaw = Payload.FlawAdded(
+            FlawId("new"), FlawPhase.CUTTING, FlawSource.TAILOR,
+            PolygonUm(listOf(PointUm(Um(0), Um(0)), PointUm(Um(1000), Um(0)), PointUm(Um(0), Um(1000)))), null,
+        )
+        for (held in listOf(approved + stale, approved + stale + retake, approved + retake, approved + flaw)) {
+            markingAllowed(held, false)
+            markingAllowed(held + card, false)
+        }
+        markingAllowed(approved + retake + cut, true, remaining)
+        markingAllowed(approved + stale + retake + cut, true, remaining)
+        markingAllowed(approved + flaw + retake, false)
+    }
+
+    private fun markingAllowed(payloads: List<Payload>, expected: Boolean, expectedLayout: Sha256 = layout) {
+        var calls = 0
+        val plan = MarkingPlan(null, emptyList())
+        val result = replayMarkingInstructions(order, chain(payloads), expectedLayout) {
+            calls++
+            plan
+        }
+        assertEquals(if (expected) 1 else 0, calls, "Builder calls for $payloads")
+        assertEquals(if (expected) ReplayMarkingResult.Available(plan) else ReplayMarkingResult.Blocked, result)
     }
 
     private fun project(payloads: List<Payload>) =
