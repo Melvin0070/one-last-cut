@@ -23,7 +23,7 @@ data class JoinSearchResult(val verdict: Verdict, val intact: Verdict?)
 class IntactFirstJoinSolver {
     private val kernel = BitLayoutSolver()
 
-    /** Options are in caller preference order. Each option independently replaces one original panel. */
+    /** Explicit options are tried in caller order, then the optional sleeve sweep in ascending offset order. */
     suspend fun decide(
         problem: Problem,
         budget: Budget,
@@ -31,6 +31,7 @@ class IntactFirstJoinSolver {
         allowedJoins: Set<JoinId>,
         bandReferences: List<BandReferenceSegment> = emptyList(),
         hasPendingUncertainty: Boolean = false,
+        innerSleeve: ApprovedInnerSleeveSweep? = null,
     ): JoinSearchResult {
         val context = coroutineContext
         val limit = Limit(budget) { !context.isActive }
@@ -60,14 +61,20 @@ class IntactFirstJoinSolver {
                 is Verdict.Unresolved -> return unresolved("Intact search: ${baseline.reason}")
                 is Verdict.FitsWithJoin -> return unresolved("Unexpected joined result from intact search")
             }
-            requireSolver(options.size <= 32, "Join option count exceeds cap")
+            requireSolver(options.size <= JOIN_CANDIDATE_CAP, "Join candidate count exceeds cap")
             // Validate the approved set before searching so unresolved options cannot silently be skipped.
-            val prepared = options.map { option ->
+            val explicit = options.map { option ->
                 limit.requireRemainingNodes()
                 requireSolver(option.proposal.join in allowedJoins, "Join family is not approved for this order")
                 prepareCentreBack(problem, option)
             }
-            for ((index, replacement) in prepared.withIndex()) {
+            val sleeve = if (innerSleeve == null) {
+                emptyList()
+            } else {
+                requireSolver(innerSleeveJoin in allowedJoins, "Inner-sleeve family is not approved for this order")
+                prepareInnerSleeveSweep(problem, innerSleeve, JOIN_CANDIDATE_CAP - explicit.size, limit)
+            }
+            for (replacement in explicit + sleeve) {
                 limit.requireRemainingNodes()
                 joinsTried++
                 for (turn in replacement.turns.sortedBy { it.ordinal }) {
@@ -75,7 +82,7 @@ class IntactFirstJoinSolver {
                     val joined = replacement.problemFor(turn)
                     when (val result = kernel.decide(joined, limit, bandReferences)) {
                         is Verdict.Fits -> {
-                            val proposal = options[index].proposal
+                            val proposal = replacement.proposal
                             val halves = proposal.pieces.map { it.id }.toSet()
                             val placed = result.layout.placements.filter { it.pieceId in halves }
                             requireSolver(
