@@ -9,17 +9,25 @@ import com.onelastcut.core.model.SearchBasis
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Verdict
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 /** Invoked stage verdicts in order for the run log. Node counts and elapsed time are cumulative. */
 class GridCascadeResult internal constructor(val verdict: Verdict, stages: List<Verdict>) {
     val stages: List<Verdict> = stages.frozenList()
 }
 
+/** Only a verified witness replaces the foreground verdict. The refinement itself is kept for the run log. */
+class BackgroundGridResult internal constructor(val foreground: GridCascadeResult, val refinement: Verdict?) {
+    val verdict: Verdict get() = (refinement as? Verdict.Fits) ?: foreground.verdict
+}
+
 /**
  * Opt-in flat solve starting at 10 mm. Only a completed coarse Tight triggers the 5 mm stage.
- * A refused refinement is Unresolved, with the coarse Tight retained only in the stage log.
- * Cautious and generous run sequentially in each stage. There is no 2.5 mm background pass.
+ * A refused 5 mm stage is Unresolved, with the coarse Tight retained only in the stage log.
+ * Cautious and generous run sequentially at 10 and 5 mm.
  */
 class BoundedGridCascade {
     private val kernel = BitLayoutSolver()
@@ -34,22 +42,58 @@ class BoundedGridCascade {
         return decide(problem, Limit(budget) { !context.isActive }, bandReferences)
     }
 
+    /**
+     * Publishes the normal cascade result in the caller's context before starting any 2.5 mm work.
+     * Only a completed 5 mm Tight starts an exact-lattice pass on [Dispatchers.Default]. The single
+     * budget includes preparation, [onForeground] and dispatch time. The caller owns cancellation:
+     * cancelling its coroutine stops refinement without publishing an upgrade or retracting the foreground.
+     * Input collections must not change during the initial snapshot.
+     */
+    suspend fun decideWithBackgroundRefinement(
+        problem: Problem,
+        budget: Budget,
+        bandReferences: List<BandReferenceSegment> = emptyList(),
+        onForeground: (GridCascadeResult) -> Unit,
+    ): BackgroundGridResult {
+        val context = coroutineContext
+        val limit = Limit(budget) { !context.isActive }
+        val (foreground, input) = runForeground(problem, limit, bandReferences, kernel::decide)
+        onForeground(foreground)
+        val refinement = input?.let {
+            withContext(Dispatchers.Default) {
+                kernel.refineOnExactGrid(it.problem.copy(grid = Um(2_500)), limit, it.references)
+            }.also { context.ensureActive() }
+        }
+        return BackgroundGridResult(foreground, refinement)
+    }
+
     internal fun decide(
         problem: Problem,
         limit: Limit,
         bandReferences: List<BandReferenceSegment>,
         solveStage: (Problem, Limit, List<BandReferenceSegment>) -> Verdict = kernel::decide,
-    ): GridCascadeResult {
+    ): GridCascadeResult = runForeground(problem, limit, bandReferences, solveStage).result
+
+    private class Snapshot(val problem: Problem, val references: List<BandReferenceSegment>)
+
+    private data class ForegroundRun(val result: GridCascadeResult, val refinementInput: Snapshot? = null)
+
+    private fun runForeground(
+        problem: Problem,
+        limit: Limit,
+        bandReferences: List<BandReferenceSegment>,
+        solveStage: (Problem, Limit, List<BandReferenceSegment>) -> Verdict,
+    ): ForegroundRun {
         val stages = mutableListOf<Verdict>()
         var snapshot: Problem? = null
         var grid = problem.grid
-        fun unresolved(reason: String): GridCascadeResult {
+        fun unresolved(reason: String): ForegroundRun {
             val basis = SearchBasis(
                 grid, snapshot?.pieces?.flatMap { it.turns }.orEmpty().frozenSet(),
                 snapshot?.edgeGuard?.maxByOrNull { it.value } ?: Um(0),
                 problem.pieceGap, Proof.INCOMPLETE, 0, limit.nodes, limit.elapsedMillis(),
             )
-            return GridCascadeResult(Verdict.Unresolved(basis, reason), stages)
+            return ForegroundRun(GridCascadeResult(Verdict.Unresolved(basis, reason), stages))
         }
         return try {
             limit.poll()
@@ -68,9 +112,12 @@ class BoundedGridCascade {
                 val fine = solveStage(stable.copy(grid = grid), limit, references)
                 if (fine !is Verdict.Unresolved) limit.poll()
                 stages += fine
-                GridCascadeResult(fine, stages)
+                ForegroundRun(
+                    GridCascadeResult(fine, stages),
+                    if (fine is Verdict.Tight) Snapshot(stable, references) else null,
+                )
             } else {
-                GridCascadeResult(coarse, stages)
+                ForegroundRun(GridCascadeResult(coarse, stages))
             }
         } catch (refusal: Refusal) {
             unresolved(refusal.message ?: "Cascade refused")
