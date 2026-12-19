@@ -199,7 +199,10 @@ private class OrderReplay {
     fun apply(row: ReplayInput): Boolean {
         val (event, payload) = row
         val seq = event.seq
-        if (seq == 0) return payload is Payload.ConsentTicked
+        if (seq == 0) {
+            return payload is Payload.ConsentTicked && payload.noticeVersion > 0 &&
+                payload.locale.isNotBlank() && payload.retentionMonths > 0
+        }
         if (payload is Payload.CardIssued) {
             if (payload.forSeq !in cardTargets) return false
             if (payload.forSeq == shown?.seq) liveProposalCards.add(payload.refs.getValue(CARD))
