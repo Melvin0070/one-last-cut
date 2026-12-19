@@ -45,25 +45,7 @@ class FoldGeometryTest {
 
     @Test
     fun `bundled drafts produce whole front and back with both original cut halves`() {
-        fun inches(value: Double) = Mm(value * 25.4)
-        // The established M inputs from architecture 05 §5.1, not a claimed paper layout answer.
-        val order = Canned.order.copy(
-            measurements = mapOf(
-                "B" to 36.0, "W" to 30.0, "SH" to 14.0, "BL" to 14.0,
-                "SL" to 8.0, "SG" to 11.0, "FND" to 7.0, "BND" to 5.5,
-            ).mapValues { inches(it.value) },
-            options = Canned.order.options.copy(
-                sleeveLength = inches(8.0), borderEdges = emptySet(), allowedJoins = emptySet(),
-            ),
-            allowances = EdgeAllowances(
-                mapOf(
-                    AllowanceClass.SIDE to 1.5, AllowanceClass.HEM to 1.5, AllowanceClass.SHOULDER to 0.5,
-                    AllowanceClass.ARMHOLE to 0.5, AllowanceClass.NECK to 0.25,
-                ).mapValues { inches(it.value) },
-            ),
-        )
-        val drafted = TemplateDrafter.bundledPlainDartedBlouse().draft(order)
-        val result = assertIs<DraftResult.Drafted>(drafted, drafted.toString())
+        val result = draftReferenceBlouse()
         for (name in listOf("front", "back")) {
             val piece = result.pieces.single { it.id == PieceId(name) }
             val prepared = ready(draftFoldHalf(piece, emptyList(), setOf(Turn.DEG_0), emptyList()))
@@ -82,6 +64,48 @@ class FoldGeometryTest {
             }
             assertIs<FoldInput.Unsupported>(draftFoldHalf(piece, emptyList(), piece.turns, listOf(border)))
         }
+    }
+
+    @Test
+    fun `lengthwise search places both real drafted bodice halves on a roomy synthetic cloth`() = runBlocking<Unit> {
+        val crease = LineUm(point(0, 550), point(1200, 550))
+        val halves = draftReferenceBlouse().pieces.filter { it.id.value in setOf("front", "back") }.map { piece ->
+            ready(draftFoldHalf(piece, listOf(crease), setOf(Turn.DEG_0), emptyList()))
+        }
+        // Integration exercise, deliberately not the full order or the issue's paper answer.
+        val p = problem(halves.first(), rect(0, 0, 1200, 1100), guard = 2).copy(pieces = halves, pieceGap = um(1))
+        val result = assertIs<LengthwiseFoldLayout.Verified>(
+            searchLengthwiseFold(p, crease, um(3), Budget(10_000, 100)),
+        )
+        assertEquals(setOf(PieceId("front"), PieceId("back")), result.placements.map { it.pieceId }.toSet())
+        for (placement in result.placements) {
+            val piece = p.pieces.single { it.id == placement.pieceId }
+            val checked =
+                verifyLengthwiseFold(p.copy(pieces = listOf(piece)), crease, placement.turn, placement.at, um(3))
+            assertEquals(placement.cut, checked)
+        }
+    }
+
+    private fun draftReferenceBlouse(): DraftResult.Drafted {
+        fun inches(value: Double) = Mm(value * 25.4)
+        // The established M inputs from architecture 05 §5.1, not a claimed paper layout answer.
+        val order = Canned.order.copy(
+            measurements = mapOf(
+                "B" to 36.0, "W" to 30.0, "SH" to 14.0, "BL" to 14.0,
+                "SL" to 8.0, "SG" to 11.0, "FND" to 7.0, "BND" to 5.5,
+            ).mapValues { inches(it.value) },
+            options = Canned.order.options.copy(
+                sleeveLength = inches(8.0), borderEdges = emptySet(), allowedJoins = emptySet(),
+            ),
+            allowances = EdgeAllowances(
+                mapOf(
+                    AllowanceClass.SIDE to 1.5, AllowanceClass.HEM to 1.5, AllowanceClass.SHOULDER to 0.5,
+                    AllowanceClass.ARMHOLE to 0.5, AllowanceClass.NECK to 0.25,
+                ).mapValues { inches(it.value) },
+            ),
+        )
+        val drafted = TemplateDrafter.bundledPlainDartedBlouse().draft(order)
+        return assertIs<DraftResult.Drafted>(drafted, drafted.toString())
     }
 
     @Test
