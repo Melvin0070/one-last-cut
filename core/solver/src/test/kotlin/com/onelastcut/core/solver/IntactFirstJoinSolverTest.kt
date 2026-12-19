@@ -19,6 +19,7 @@ import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Verdict
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -26,6 +27,43 @@ import kotlinx.coroutines.runBlocking
 
 class IntactFirstJoinSolverTest {
     private val solver = IntactFirstJoinSolver()
+
+    @Test
+    fun `certified explicit proposal and layout cannot be changed after publication`() = runBlocking<Unit> {
+        val seam = left.seamLine.vertices.toMutableList()
+        val cut = left.cutLine.vertices.toMutableList()
+        val edges = left.draftPoints.first().edges.toMutableSet()
+        val marks = left.draftPoints.toMutableList().apply { this[0] = first().copy(edges = edges) }
+        val turns = left.turns.toMutableSet()
+        val borders = left.borderEdges.toMutableSet()
+        val pieces = mutableListOf(
+            left.copy(
+                seamLine = Polygon(seam), cutLine = Polygon(cut), draftPoints = marks, turns = turns,
+                borderEdges = borders,
+            ),
+            right,
+        )
+        val input = option.copy(proposal = proposal.copy(pieces = pieces))
+        val fit = assertIs<Verdict.FitsWithJoin>(solver.decide(narrow, budget, listOf(input), allowed).verdict)
+        val published = fit.join.pieces.first()
+        seam.clear()
+        cut.clear()
+        edges.clear()
+        marks.clear()
+        turns.clear()
+        pieces.clear()
+        assertEquals(proposal, fit.join)
+        assertFailsWith<UnsupportedOperationException> { (fit.join.pieces as MutableList).clear() }
+        assertFailsWith<UnsupportedOperationException> { (published.seamLine.vertices as MutableList).clear() }
+        assertFailsWith<UnsupportedOperationException> { (published.cutLine.vertices as MutableList).clear() }
+        assertFailsWith<UnsupportedOperationException> { (published.draftPoints as MutableList).clear() }
+        assertFailsWith<UnsupportedOperationException> { (published.draftPoints.first().edges as MutableSet).clear() }
+        assertFailsWith<UnsupportedOperationException> { (published.borderEdges as MutableSet).clear() }
+        assertFailsWith<UnsupportedOperationException> { (published.turns as MutableSet).clear() }
+        assertFailsWith<UnsupportedOperationException> { (fit.layout.placements as MutableList).clear() }
+        assertFailsWith<UnsupportedOperationException> { (fit.layout.foldLines as MutableList).clear() }
+        assertFailsWith<UnsupportedOperationException> { (fit.basis.turns as MutableSet).clear() }
+    }
 
     @Test
     fun `an intact fit takes precedence over even a malformed join option`() = runBlocking<Unit> {

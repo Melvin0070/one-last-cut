@@ -41,7 +41,7 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
 
     internal fun decide(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): Verdict {
         fun basis(proof: Proof) = SearchBasis(
-            problem.grid, problem.pieces.flatMap { it.turns }.toSet(),
+            problem.grid, problem.pieces.flatMap { it.turns }.frozenSet(),
             problem.edgeGuard.maxByOrNull { it.value } ?: Um(0),
             problem.pieceGap, proof, 0, limit.nodes, limit.elapsedMillis(),
         )
@@ -53,8 +53,8 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
                 val layout = Layout(
                     witness.mapIndexed { i, anchor ->
                         Placement(problem.pieces[i].id, anchor.shape.turn, false, anchor.at(input.h), 1)
-                    },
-                    emptyList(), null,
+                    }.frozenList(),
+                    emptyList<LineUm>().frozenList(), null,
                 )
                 val slack = input.verify(layout)
                 Verdict.Fits(layout, FoldScheme.FLAT, slack, null, basis(Proof.SAFE_LAYOUT))
