@@ -1,6 +1,7 @@
 package com.onelastcut.vision.rectify
 
 import com.onelastcut.core.model.Mm
+import java.math.BigDecimal
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -58,7 +59,8 @@ private const val MAX_RASTER_PIXELS = 12_582_912L
  * undistorted points alone does not put the original pixel buffer in that domain.
  *
  * The realized rectangle keeps (xMin,yMax) fixed and rounds dimensions up to whole pixels.
- * Samples outside the source centre rectangle refuse the entire result, without padding.
+ * The entire realized footprint must fit inside the source pixel edges, and sample centres
+ * must fit inside the source centre rectangle. Either violation refuses without padding.
  * The caller must keep the input buffer unchanged until return. Channels are interpolated
  * independently as unsigned bytes in their supplied representation, with no alpha conversion.
  */
@@ -98,10 +100,14 @@ internal fun warpMetricRaster(
         return refuse(MetricRasterRefusal.INVALID_BOUNDS)
     }
 
-    val h = normalize(tableToImage) ?: return refuse(MetricRasterRefusal.INVALID_TRANSFORM)
+    if (tableToImage.size != 9) return refuse(MetricRasterRefusal.INVALID_TRANSFORM)
+    val matrix = tableToImage.copyOf()
+    val h = normalize(matrix) ?: return refuse(MetricRasterRefusal.INVALID_TRANSFORM)
     if (!supportsRectangle(h, xMin, yMax, right.value, bottom.value)) {
         return refuse(MetricRasterRefusal.PROJECTIVE_HORIZON)
     }
+    val footprintError = checkFootprint(matrix, frame, sourceWidth, sourceHeight)
+    if (footprintError != null) return refuse(footprintError)
     if (isCancelled()) return refuse(MetricRasterRefusal.CANCELLED)
 
     val output = ByteArray(frame.width * frame.height * RGBA_CHANNELS)
@@ -131,7 +137,7 @@ internal fun warpMetricRaster(
 }
 
 private fun normalize(matrix: DoubleArray): DoubleArray? {
-    if (matrix.size != 9 || matrix.any { !it.isFinite() }) return null
+    if (matrix.any { !it.isFinite() }) return null
     val scale = matrix.maxOf(::abs)
     if (scale == 0.0) return null
     // Power-of-two scaling does not perturb exact source boundary coordinates by rounding each coefficient.
@@ -164,6 +170,42 @@ private fun supportsRectangle(h: DoubleArray, left: Double, top: Double, right: 
         }
     }
     return true
+}
+
+private fun checkFootprint(
+    matrix: DoubleArray,
+    frame: MetricRasterFrame,
+    width: Int,
+    height: Int,
+): MetricRasterRefusal? {
+    // With the horizon excluded, each transformed coordinate is bounded by its values at
+    // the corners. Exact comparisons avoid rounding an out-of-frame corner onto a sensor edge.
+    val h = matrix.map { BigDecimal(it) }
+    val half = BigDecimal.valueOf(0.5)
+    val left = BigDecimal(frame.origin.x.value)
+    val top = BigDecimal(frame.origin.y.value)
+    val right = left + half * BigDecimal.valueOf(frame.width.toLong())
+    val bottom = top - half * BigDecimal.valueOf(frame.height.toLong())
+    val maxX = BigDecimal.valueOf(width - 0.5)
+    val maxY = BigDecimal.valueOf(height - 0.5)
+    var sign = 0
+    for (x in listOf(left, right)) {
+        for (y in listOf(top, bottom)) {
+            val w = h[6] * x + h[7] * y + h[8]
+            if (w.signum() == 0 || (sign != 0 && w.signum() != sign)) {
+                return MetricRasterRefusal.PROJECTIVE_HORIZON
+            }
+            sign = w.signum()
+            val sx = (h[0] * x + h[1] * y + h[2]) * BigDecimal.valueOf(sign.toLong())
+            val sy = (h[3] * x + h[4] * y + h[5]) * BigDecimal.valueOf(sign.toLong())
+            val magnitude = w.abs()
+            val min = -half * magnitude
+            if (sx < min || sx > maxX * magnitude || sy < min || sy > maxY * magnitude) {
+                return MetricRasterRefusal.OUTSIDE_SOURCE
+            }
+        }
+    }
+    return null
 }
 
 private fun interpolate(

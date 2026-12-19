@@ -8,6 +8,15 @@ import kotlin.test.assertIs
 
 class MetricRasterTest {
     @Test
+    fun `footprint just outside sensor cannot round onto its edge`() {
+        val h = doubleArrayOf(2.0, 0.0, Math.nextUp(-0.5), 0.0, -2.0, 1.5, 0.0, 0.0, 1.0)
+        assertEquals(
+            MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
+            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 1.0, 1.0), h),
+        )
+    }
+
+    @Test
     fun `table origin and half pixel centres recover source without shift or flip`() {
         val source = pattern(4, 3)
         val raster = assertIs<MetricRasterResult.Success>(
@@ -49,16 +58,35 @@ class MetricRasterTest {
     }
 
     @Test
-    fun `outside centre domain refuses even inside physical pixel footprint`() {
-        val h = doubleArrayOf(2.0, 0.0, -0.625, 0.0, -2.0, 0.5, 0.0, 0.0, 1.0)
+    fun `sample centre inside source does not excuse cell footprint outside sensor`() {
+        val h = doubleArrayOf(4.0, 0.0, -1.0, 0.0, 4.0, -1.0, 0.0, 0.0, 1.0)
         assertEquals(
             MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
-            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 1.0, 0.5), h),
+            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 0.5, 0.5), h),
         )
-        h[2] = -0.375
+    }
+
+    @Test
+    fun `footprint touching every sensor edge is accepted under a negative projective scale`() {
+        val source = pattern(2, 2)
+        val h = doubleArrayOf(-2.0, 0.0, 0.5, 0.0, 2.0, -1.5, 0.0, 0.0, -1.0)
+        val raster = assertIs<MetricRasterResult.Success>(
+            warpMetricRaster(source, 2, 2, bounds(0.0, 0.0, 1.0, 1.0), h),
+        )
+        assertContentEquals(source, raster.rgba)
+    }
+
+    @Test
+    fun `outside centre domain refuses even inside physical pixel footprint`() {
+        val h = doubleArrayOf(0.5, 0.0, -0.25, 0.0, -2.0, 0.5, 0.0, 0.0, 1.0)
         assertEquals(
             MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
-            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 1.0, 0.5), h),
+            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 0.5, 0.5), h),
+        )
+        h[2] = 1.0
+        assertEquals(
+            MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
+            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 0.5, 0.5), h),
         )
     }
 
@@ -91,10 +119,10 @@ class MetricRasterTest {
     }
 
     @Test
-    fun `finite coefficients can project to a nonfinite sample`() {
+    fun `finite coefficients projecting beyond floating point range refuse in footprint preflight`() {
         val h = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1e-300)
         assertEquals(
-            MetricRasterResult.Refused(MetricRasterRefusal.NONFINITE_SAMPLE),
+            MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
             warpMetricRaster(pattern(2, 2), 2, 2, bounds(1e10, 0.0, 1e10 + 0.5, 0.5), h),
         )
     }
