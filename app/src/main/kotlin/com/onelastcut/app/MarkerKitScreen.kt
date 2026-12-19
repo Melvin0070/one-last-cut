@@ -3,13 +3,11 @@ package com.onelastcut.app
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,10 +27,13 @@ internal fun MarkerKitScreen(save: MarkerKitSave?, onSave: () -> Unit, onBack: (
         ) {
             Text(stringResource(R.string.kit_title), style = MaterialTheme.typography.headlineLarge)
             Text(stringResource(R.string.kit_contents))
+            HorizontalDivider()
             Text(stringResource(R.string.kit_print), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.kit_check_bars))
             Text(stringResource(R.string.kit_field_limits))
-            Button(onSave, Modifier.fillMaxWidth(), enabled = save != MarkerKitSave.Saving) {
+            PrimaryAction(
+                onSave, enabled = save != MarkerKitSave.Saving,
+            ) {
                 Text(stringResource(R.string.kit_save))
             }
             if (save != null) {
@@ -42,9 +43,17 @@ internal fun MarkerKitScreen(save: MarkerKitSave?, onSave: () -> Unit, onBack: (
                     MarkerKitSave.Cancelled -> R.string.kit_cancelled
                     MarkerKitSave.Failed -> R.string.kit_save_failed
                 }
-                Text(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(
+                    stringResource(message),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (save == MarkerKitSave.Failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
             }
-            OutlinedButton(onBack, Modifier.fillMaxWidth()) { Text(stringResource(R.string.kit_back)) }
+            SecondaryAction(onBack) { Text(stringResource(R.string.kit_back)) }
         }
     }
 }
