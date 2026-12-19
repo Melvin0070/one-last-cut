@@ -15,13 +15,16 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
+import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
@@ -47,15 +50,33 @@ class CameraJpeg internal constructor(
  * returns. The screen/controller must discard results from old generations before any UI or measurement publication.
  * The adapter itself performs no measurement, memory or storage eligibility checks, persistence, or GPU work.
  */
-class CameraXSession(
+class CameraXSession internal constructor(
     context: Context,
     private val owner: LifecycleOwner,
     surfaceProvider: Preview.SurfaceProvider,
     analysisExecutor: Executor,
     analyze: (ImageProxy) -> Unit,
+    providerRequest: CameraXProviderRequest,
 ) : AutoCloseable {
+    constructor(
+        context: Context,
+        owner: LifecycleOwner,
+        surfaceProvider: Preview.SurfaceProvider,
+        analysisExecutor: Executor,
+        analyze: (ImageProxy) -> Unit,
+    ) : this(context, owner, surfaceProvider, analysisExecutor, analyze, processCameraProviderRequest)
+
     private val session =
-        CameraSession(CameraXBackend(context.applicationContext, owner, surfaceProvider, analysisExecutor, analyze))
+        CameraSession(
+            CameraXBackend(
+                context.applicationContext,
+                owner,
+                surfaceProvider,
+                analysisExecutor,
+                analyze,
+                providerRequest,
+            ),
+        )
     private var closed = false
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
         when (event) {
@@ -96,12 +117,61 @@ class CameraXSession(
     }
 }
 
+internal interface CameraXBridge {
+    val isConcurrentCameraModeOn: Boolean
+    fun bind(owner: LifecycleOwner, selector: CameraSelector, vararg useCases: UseCase): LiveData<CameraState>
+    fun unbind(vararg useCases: UseCase)
+    fun takePicture(still: ImageCapture, executor: Executor, callback: ImageCapture.OnImageCapturedCallback)
+}
+
+internal fun interface CameraXProviderRequest {
+    fun request(context: Context, executor: Executor, callback: (CameraOutcome<CameraXBridge>) -> Unit)
+}
+
+internal fun <P> cameraXProviderRequest(
+    getFuture: (Context) -> ListenableFuture<P>,
+    bridge: (P) -> CameraXBridge,
+): CameraXProviderRequest = CameraXProviderRequest { context, executor, callback ->
+    val future = getFuture(context)
+    // The provider future is shared; cancelling a session must not cancel process initialization.
+    future.addListener({
+        val result = try {
+            CameraOutcome.Available(bridge(future.get()))
+        } catch (_: CancellationException) {
+            CameraOutcome.Failed(CameraFailure.CANCELLED)
+        } catch (_: ExecutionException) {
+            CameraOutcome.Failed(CameraFailure.PROVIDER)
+        }
+        callback(result)
+    }, executor)
+}
+
+private val processCameraProviderRequest =
+    cameraXProviderRequest(ProcessCameraProvider::getInstance, ::ProcessCameraBridge)
+
+private class ProcessCameraBridge(private val provider: ProcessCameraProvider) : CameraXBridge {
+    override val isConcurrentCameraModeOn get() = provider.isConcurrentCameraModeOn
+
+    @Suppress("MissingPermission") // The backend checks permission immediately before calling this.
+    override fun bind(
+        owner: LifecycleOwner,
+        selector: CameraSelector,
+        vararg useCases: UseCase,
+    ): LiveData<CameraState> = provider.bindToLifecycle(owner, selector, *useCases).cameraInfo.cameraState
+
+    override fun unbind(vararg useCases: UseCase) = provider.unbind(*useCases)
+
+    override fun takePicture(still: ImageCapture, executor: Executor, callback: ImageCapture.OnImageCapturedCallback) =
+        still.takePicture(executor, callback)
+}
+
 private class CameraXBackend(
     private val context: Context,
     private val owner: LifecycleOwner,
     private val surfaceProvider: Preview.SurfaceProvider,
     private val analysisExecutor: Executor,
     private val analyze: (ImageProxy) -> Unit,
+    private val providerRequest: CameraXProviderRequest,
 ) : CameraBackend<CameraJpeg> {
     private val main = context.mainExecutor
 
@@ -110,19 +180,14 @@ private class CameraXBackend(
             callback(CameraOutcome.Failed(it))
             return
         }
-        val future = ProcessCameraProvider.getInstance(context)
-        // The provider future is shared; cancelling a session must not cancel process initialization.
-        future.addListener({
-            val result = try {
-                val provider = future.get()
-                CameraOutcome.Available(CameraBinder<CameraJpeg> { bind(provider, it) })
-            } catch (_: CancellationException) {
-                CameraOutcome.Failed(CameraFailure.CANCELLED)
-            } catch (_: ExecutionException) {
-                CameraOutcome.Failed(CameraFailure.PROVIDER)
-            }
-            callback(result)
-        }, main)
+        providerRequest.request(context, main) { result ->
+            callback(
+                when (result) {
+                    is CameraOutcome.Available -> CameraOutcome.Available(CameraBinder { bind(result.value, it) })
+                    is CameraOutcome.Failed -> result
+                },
+            )
+        }
     }
 
     private fun inactiveReason(): CameraFailure? {
@@ -131,9 +196,8 @@ private class CameraXBackend(
         return if (granted) null else CameraFailure.PERMISSION
     }
 
-    @Suppress("MissingPermission") // Checked again just before binding after asynchronous provider initialization.
     private fun bind(
-        provider: ProcessCameraProvider,
+        provider: CameraXBridge,
         onError: (CameraFailure) -> Unit,
     ): CameraOutcome<CameraBinding<CameraJpeg>> {
         inactiveReason()?.let { return CameraOutcome.Failed(it) }
@@ -184,8 +248,8 @@ private class CameraXBackend(
             provider.unbind(preview, analysis, still)
         }
 
-        val camera = try {
-            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis, still)
+        val cameraState = try {
+            provider.bind(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis, still)
         } catch (_: SecurityException) {
             releaseUseCases()
             return CameraOutcome.Failed(CameraFailure.PERMISSION)
@@ -196,7 +260,6 @@ private class CameraXBackend(
             releaseUseCases()
             return CameraOutcome.Failed(CameraFailure.BIND)
         }
-        val cameraState = camera.cameraInfo.cameraState
         // Always dispatch errors after bind returns, including any state replayed by observeForever.
         val observer = Observer<CameraState> { state ->
             if (state.error != null) main.execute { if (active.get()) onError(CameraFailure.CAMERA) }
@@ -204,7 +267,8 @@ private class CameraXBackend(
         cameraState.observeForever(observer)
         return CameraOutcome.Available(object : CameraBinding<CameraJpeg> {
             override fun takePicture(callback: (CameraOutcome<CameraJpeg>) -> Unit) {
-                still.takePicture(
+                provider.takePicture(
+                    still,
                     main,
                     object : ImageCapture.OnImageCapturedCallback() {
                         override fun onCaptureSuccess(image: ImageProxy) {
