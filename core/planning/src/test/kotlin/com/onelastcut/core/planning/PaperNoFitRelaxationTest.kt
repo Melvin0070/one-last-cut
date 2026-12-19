@@ -99,7 +99,17 @@ class PaperNoFitRelaxationTest {
     private fun redraft(problem: Problem, id: PieceId, width: Long, height: Long) = FlatDiagnosticStep.Redraft(
         Change.ShortenSleeve(Um(SCALE * if (width * SCALE == problem.pieceWidth(id)) height else width)),
         setOf(id),
-        problem.copy(pieces = problem.pieces.map { if (it.id == id) it.copy(cutLine = rect(2, 2, 2 + width, 2 + height)) else it }),
+        problem.copy(
+            pieces = problem.pieces.map {
+                if (it.id ==
+                    id
+                ) {
+                    it.copy(cutLine = rect(2, 2, 2 + width, 2 + height))
+                } else {
+                    it
+                }
+            },
+        ),
     )
 
     private fun Problem.pieceWidth(id: PieceId) = pieces.single { it.id == id }.cutLine.vertices.let { v ->
