@@ -1,6 +1,8 @@
 """Validate paper-key intake structure without authenticating sources or running a solver."""
 import argparse
 import json
+import os
+import stat
 from pathlib import Path, PurePosixPath
 
 from shapely.errors import ShapelyError
@@ -13,7 +15,11 @@ CONSTRAINTS = ("fold", "joins", "border", "repeat", "other")
 MAX_BYTES = 2 * 1024 * 1024
 
 
-def source(value, manifest):
+def file_identity(info):
+    return info.st_dev, info.st_ino
+
+
+def source(value, manifest, manifest_id):
     ref = fields(value, ("file", "locator"))
     name, locator = ref["file"], ref["locator"]
     if not isinstance(locator, str) or not locator.strip() or locator != locator.strip():
@@ -24,22 +30,26 @@ def source(value, manifest):
     if relative.is_absolute() or name in ("", ".") or ".." in relative.parts or name != relative.as_posix():
         raise ValueError("source file must be a canonical relative path")
     path = (manifest.parent / name).resolve(strict=True)
-    if not path.is_relative_to(manifest.parent) or path == manifest:
+    if not path.is_relative_to(manifest.parent):
         raise ValueError(f"source {name!r} must be a separate file within the manifest directory")
-    if not path.is_file() or path.stat().st_size == 0:
+    info = path.stat()
+    identity = file_identity(info)
+    if identity == manifest_id:
+        raise ValueError(f"source {name!r} must be a separate file within the manifest directory")
+    if not stat.S_ISREG(info.st_mode) or info.st_size == 0:
         raise ValueError(f"source {name!r} must be a nonempty regular file")
-    return path, locator
+    return identity, locator
 
 
-def check_case(case, manifest, key_refs):
+def check_case(case, manifest, manifest_id, key_refs):
     fields(case, ("id", "input_source", "key", "constraints", "oracle_v1"))
-    source(case["input_source"], manifest)
+    source(case["input_source"], manifest, manifest_id)
     keys = fields(case["key"], ("5", "10"))
     for guard in ("5", "10"):
         entry = fields(keys[guard], ("verdict", "source"))
         if entry["verdict"] not in ("fit", "join", "no_fit"):
             raise ValueError(f"guard {guard} needs a decided hand verdict (fit, join, no_fit)")
-        ref = source(entry["source"], manifest)
+        ref = source(entry["source"], manifest, manifest_id)
         if ref in key_refs:
             raise ValueError("case/guard hand verdicts need distinct source locators")
         key_refs.add(ref)
@@ -47,7 +57,7 @@ def check_case(case, manifest, key_refs):
     constraints = fields(case["constraints"], CONSTRAINTS)
     for ref in constraints.values():
         if ref is not None:
-            source(ref, manifest)
+            source(ref, manifest, manifest_id)
     has_joins = constraints["joins"] is not None
     if not has_joins and any(entry["verdict"] == "join" for entry in keys.values()):
         raise ValueError("a join hand verdict requires source rules for joins")
@@ -67,6 +77,7 @@ def check_case(case, manifest, key_refs):
 
 def read_manifest(manifest):
     with manifest.open("rb") as stream:
+        manifest_id = file_identity(os.fstat(stream.fileno()))
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("manifest exceeds 2 MiB")
@@ -84,7 +95,7 @@ def read_manifest(manifest):
         if name in by_id:
             raise ValueError(f"duplicate paper case ID: {name}")
         try:
-            check_case(case, manifest, key_refs)
+            check_case(case, manifest, manifest_id, key_refs)
         except (OSError, ValueError, ShapelyError) as exc:
             raise ValueError(f"{name}: {exc}") from exc
         by_id[name] = case

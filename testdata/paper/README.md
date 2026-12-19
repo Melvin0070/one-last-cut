@@ -18,6 +18,8 @@ The top-level object has `version` (integer `1`) and `cases` (exactly one each o
 
 An oracle transcription is only permitted if `fold`, `border`, `repeat` and `other` are all `null`. When joins are enabled, transcribe **all** legal single-join options with the correct allowances and turns, and only if the oracle's explicit replacement halves and same-turn semantics fully model them. Otherwise retain the source and leave `oracle_v1` null. Preflight validates oracle syntax and whether joins are present, not equivalence with the source. Nothing here turns a finite-grid `no_fit_on_grid` into a physical `no_fit` proof.
 
+Different locators on one scan are allowed. Hardlinks and symlinks to the same file do not make a reused locator distinct or make the manifest an acceptable source.
+
 ## Run from the repository root
 
 ```sh
