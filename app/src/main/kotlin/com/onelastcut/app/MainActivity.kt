@@ -141,8 +141,10 @@ private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel, on
                 }
             }
             SampleStage.READY, SampleStage.SOLVING -> {
-                Text(stringResource(R.string.sample_panels, SyntheticSample.PANEL_MM))
-                Text(stringResource(R.string.sample_assumptions))
+                Text(stringResource(R.string.sample_panels))
+                val cloth = SyntheticFixture.ORDERED
+                Text(stringResource(R.string.sample_cloth, cloth.widthMm, cloth.heightMm))
+                Text(stringResource(R.string.sample_assumptions, SyntheticSample.GUARD_MM, SyntheticSample.GAP_MM))
                 if (state.stage == SampleStage.READY) {
                     PrimaryAction(model::runSolver) { Text(stringResource(R.string.sample_run)) }
                 } else {
@@ -197,7 +199,7 @@ private fun SampleResultRow(result: SyntheticResult) {
         Text(
             stringResource(
                 R.string.sample_fixture,
-                stringResource(result.fixture.label()), result.fixture.widthMm, SyntheticSample.HEIGHT_MM,
+                stringResource(result.fixture.label()), result.fixture.widthMm, result.fixture.heightMm,
             ),
             style = MaterialTheme.typography.titleMedium,
         )
@@ -229,14 +231,14 @@ private fun SampleResultRow(result: SyntheticResult) {
                 )
             }
         }
-        if (label == R.string.sample_no_fit && SyntheticSample.panelAreaExceedsCloth(result.fixture)) {
-            Text(stringResource(R.string.sample_area_reason))
-        }
+        Text(stringResource(R.string.sample_time, result.millis), style = MaterialTheme.typography.bodySmall)
         if (!result.canRehearseApproval) Text(stringResource(R.string.sample_no_approval))
     }
 }
 
 private fun SyntheticFixture.label() = when (this) {
-    SyntheticFixture.WIDE -> R.string.sample_wide
-    SyntheticFixture.NARROW -> R.string.sample_narrow
+    SyntheticFixture.ORDERED -> R.string.sample_ordered
+    SyntheticFixture.SLEEVE_6 -> R.string.sample_sleeve_6
+    SyntheticFixture.SLEEVE_5 -> R.string.sample_sleeve_5
+    SyntheticFixture.REMNANT -> R.string.sample_remnant
 }

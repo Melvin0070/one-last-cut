@@ -28,7 +28,7 @@ internal class SyntheticSampleViewModel(
 ) : ViewModel() {
     constructor() : this({
         // A fresh process-local log per run. Never open the skeleton order or diagnostics stores.
-        SyntheticSample.solve(FlatSolveRunLog(FakeRunLog()), OrderId("synthetic-demo"))
+        SyntheticSample.solve(FakeRunLog(), OrderId("synthetic-demo"))
     })
 
     private val current = MutableStateFlow(SampleState())

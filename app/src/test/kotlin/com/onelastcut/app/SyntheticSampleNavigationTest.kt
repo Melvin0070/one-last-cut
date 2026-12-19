@@ -18,13 +18,13 @@ import org.junit.Test
 class SyntheticSampleNavigationTest {
     @Test
     fun `consent does not approve and proven no fit cannot enter review`() {
-        exercise(Budget(5_000, 200_000)) { model ->
-            model.openApproval(SyntheticFixture.NARROW)
+        exercise(SyntheticSample.DEFAULT_BUDGET) { model ->
+            model.openApproval(SyntheticFixture.REMNANT)
             model.respond(approved = true)
             assertEquals(SampleStage.RESULTS, model.state.value.stage)
             assertNull(model.state.value.approvalResult)
 
-            model.openApproval(SyntheticFixture.WIDE)
+            model.openApproval(SyntheticFixture.SLEEVE_5)
             assertEquals(SampleStage.APPROVAL, model.state.value.stage)
             assertTrue(model.state.value.approvalResult!!.canRehearseApproval)
             model.respond(approved = false)
@@ -32,7 +32,7 @@ class SyntheticSampleNavigationTest {
             model.respond(approved = true)
             assertEquals(SampleStage.REFUSED, model.state.value.stage)
             model.back()
-            model.openApproval(SyntheticFixture.WIDE)
+            model.openApproval(SyntheticFixture.SLEEVE_5)
             model.respond(approved = true)
             assertEquals(SampleStage.APPROVED, model.state.value.stage)
             model.back()
@@ -71,7 +71,7 @@ class SyntheticSampleNavigationTest {
             model.runSolver()
             dispatcher.scheduler.runCurrent()
             assertEquals(SampleStage.FAILED, model.state.value.stage)
-            model.openApproval(SyntheticFixture.WIDE)
+            model.openApproval(SyntheticFixture.SLEEVE_5)
             model.respond(approved = true)
             assertNull(model.state.value.approvalResult)
             assertEquals(SampleStage.FAILED, model.state.value.stage)
@@ -86,7 +86,7 @@ class SyntheticSampleNavigationTest {
 
     private fun exercise(budget: Budget, checkResults: (SyntheticSampleViewModel) -> Unit) {
         val results =
-            runBlocking { SyntheticSample.solve(FlatSolveRunLog(FakeRunLog()), OrderId("navigation"), budget) }
+            runBlocking { SyntheticSample.solve(FakeRunLog(), OrderId("navigation"), budget) }
         val dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)
         try {
