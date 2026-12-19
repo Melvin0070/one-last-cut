@@ -114,6 +114,7 @@ class TemplateDrafter private constructor(
         val back = nominalHalfNeckBound("back", evaluator) ?: return null
         val length = Um(2 * (front.value + back.value) + ONE_INCH_UM)
         val width = Um(3 * ONE_INCH_UM / 2)
+        if (length.value > LIMIT_UM || width.value > LIMIT_UM) return null
         val zero = Um(0)
         val vertices = listOf(PointUm(zero, zero), PointUm(width, zero), PointUm(width, length), PointUm(zero, length))
         val outline = Polygon(vertices.map { it.mm() })
