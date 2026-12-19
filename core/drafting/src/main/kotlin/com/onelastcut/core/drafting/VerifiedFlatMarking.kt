@@ -55,6 +55,21 @@ internal fun buildVerifiedFlatMarking(
     verdict: Verdict,
     pieces: List<Piece>,
     references: ApprovedFlatReferences?,
+): FlatMarkingResult = renderVerifiedFlatMarking(problem, verdict, pieces, references, straightDraft = false)
+
+internal fun renderVerifiedStraightMarking(
+    problem: Problem,
+    verdict: Verdict,
+    draft: TemplateDrafter.StraightMarkingDraft,
+    references: ApprovedFlatReferences?,
+): FlatMarkingResult = renderVerifiedFlatMarking(problem, verdict, draft.pieces, references, straightDraft = true)
+
+private fun renderVerifiedFlatMarking(
+    problem: Problem,
+    verdict: Verdict,
+    pieces: List<Piece>,
+    references: ApprovedFlatReferences?,
+    straightDraft: Boolean,
 ): FlatMarkingResult {
     fun refuse(reason: FlatMarkingRefusal) = FlatMarkingResult.Refused(reason)
     if (verdict is Verdict.FitsWithJoin) return refuse(FlatMarkingRefusal.UNSUPPORTED)
@@ -109,14 +124,16 @@ internal fun buildVerifiedFlatMarking(
     for ((index, pose) in placements.withIndex()) {
         val draft = drafted.getValue(pose.pieceId)
         val packed = solved.getValue(pose.pieceId)
-        val seam = rectangle(draft.seamLine) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
-        val cut = rectangle(draft.cutLine) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
-        if (rectangle(packed.cutLine.vertices) != cut.map(seamToSolver)) {
-            return refuse(FlatMarkingRefusal.GEOMETRY)
-        }
+        val seam = draft.seamLine.exactRing() ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+        val cut = draft.cutLine.exactRing() ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+        val useRectangle = rectangle(seam) != null && rectangle(cut) != null
+        if (!useRectangle && !straightDraft) return refuse(FlatMarkingRefusal.GEOMETRY)
+        val expectedCut = cut.mapRing(seamToSolver) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+        if (!packed.cutLine.vertices.sameCycle(expectedCut)) return refuse(FlatMarkingRefusal.GEOMETRY)
         val points = draft.draftPoints
         val byCoordinate = points.associateBy { it.at.exactUm() }
-        if (points.size != 4 || byCoordinate.keys != seam.corners.toSet() || points.map { it.id }.toSet().size != 4 ||
+        if (points.size != seam.size || byCoordinate.keys != seam.toSet() ||
+            points.map { it.id }.toSet().size != points.size ||
             points.any { it.id.isBlank() || it.textKey != "mark.corner" || it.edges.size != 2 }
         ) {
             return refuse(FlatMarkingRefusal.GEOMETRY)
@@ -130,9 +147,12 @@ internal fun buildVerifiedFlatMarking(
             seamToSolver.then(TransformUm(pose.turn, VecUm(pose.at.x, pose.at.y)))
                 as? TransformResult.Success
             )?.value ?: return refuse(FlatMarkingRefusal.GEOMETRY)
-        val placedCut = cut.map(transform) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
-        val placedSeam = seam.map(transform) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
-        val region = PolygonRegionUm(PolygonUm(placedCut.corners))
+        val cutRing = cut.mapRing(transform) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+        val seamRing = seam.mapRing(transform) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+        val region = PolygonRegionUm(PolygonUm(cutRing))
+        if (!region.coversWithClearance(PolygonRegionUm(PolygonUm(seamRing)))) {
+            return refuse(FlatMarkingRefusal.GEOMETRY)
+        }
         if (!cloth.coversWithClearance(region, guard) || flaws.any { !it.isSeparatedFrom(region) } ||
             regions.any { !it.isSeparatedFrom(region, problem.pieceGap) }
         ) {
@@ -140,6 +160,21 @@ internal fun buildVerifiedFlatMarking(
         }
         regions += region
 
+        val args = mapOf("piece" to SpokenArg.Count(index + 1), "name" to SpokenArg.Term(draft.name))
+        if (!useRectangle) {
+            val box = cutRing.bounds()
+            // The measuring corner may lie outside a shaped cut. Require its working area to be on cloth.
+            if (!cloth.coversWithClearance(PolygonRegionUm(PolygonUm(box.corners)))) {
+                return refuse(FlatMarkingRefusal.REFERENCES)
+            }
+            if (!steps.polygon(draft.id, box.corners.first(), seamRing, cutRing, args)) {
+                return refuse(FlatMarkingRefusal.OFF_TAPE)
+            }
+            continue
+        }
+
+        val placedCut = cutRing.bounds()
+        val placedSeam = seamRing.bounds()
         val anchor = placedCut.corners.first()
         val allowance = listOf(
             placedSeam.left - placedCut.left, placedSeam.top - placedCut.top,
@@ -152,7 +187,6 @@ internal fun buildVerifiedFlatMarking(
             tape(at.x.value - anchor.x.value, at.y.value - anchor.y.value) ?: return refuse(FlatMarkingRefusal.OFF_TAPE)
         }
         val allowanceTapes = tape(*allowance.toLongArray()) ?: return refuse(FlatMarkingRefusal.OFF_TAPE)
-        val args = mapOf("piece" to SpokenArg.Count(index + 1), "name" to SpokenArg.Term(draft.name))
         steps.add(
             draft.id, StepKind.ANCHOR, "anchor.flat_border_selvedge", listOf(Reference.Border, Reference.Selvedge),
             anchorTape, args + axes(anchorTape),
@@ -181,6 +215,35 @@ internal fun buildVerifiedFlatMarking(
         steps.add(draft.id, StepKind.CUT, "cut.flat_rectangle", corners, args = args)
     }
     return FlatMarkingResult.Ready(MarkingPlan(null, steps.all))
+}
+
+private fun MarkingSteps.polygon(
+    id: PieceId,
+    anchor: PointUm,
+    seam: List<PointUm>,
+    cut: List<PointUm>,
+    args: Map<String, SpokenArg>,
+): Boolean {
+    val anchorTape = tape(anchor.x.value, anchor.y.value) ?: return false
+    val tapes = (seam + cut).map { at ->
+        tape(at.x.value - anchor.x.value, at.y.value - anchor.y.value) ?: return false
+    }
+    add(
+        id, StepKind.ANCHOR, "anchor.flat_polygon_square", listOf(Reference.Border, Reference.Selvedge),
+        anchorTape, args + axes(anchorTape),
+    )
+    val refs = tapes.mapIndexed { index, distances ->
+        val number = index + 1
+        val key = if (index < seam.size) "mark.flat_polygon.seam_vertex" else "mark.flat_polygon.cut_vertex"
+        add(
+            id, StepKind.POINT, key, List(2) { Reference.PieceCorner }, distances,
+            args + axes(distances) + ("point" to SpokenArg.Count(number)),
+        )
+        Reference.Point(number.toString())
+    }
+    add(id, StepKind.REFERENCE, "mark.flat_polygon.close_seam", refs.take(seam.size), args = args)
+    add(id, StepKind.CUT, "cut.flat_polygon", refs.drop(seam.size), args = args)
+    return true
 }
 
 private val SIDES = listOf("minus_along", "minus_across", "plus_along", "plus_across")
@@ -232,18 +295,33 @@ private fun ApprovedFlatReferences.matches(cloth: PolygonUm): Boolean {
 
 private data class Rectangle(val left: Long, val top: Long, val right: Long, val bottom: Long) {
     val corners get() = listOf(point(left, top), point(right, top), point(right, bottom), point(left, bottom))
-
-    fun map(transform: TransformUm): Rectangle? = rectangle(corners.map { it.map(transform) ?: return null })
 }
 
-private fun rectangle(polygon: Polygon): Rectangle? = rectangle(polygon.vertices.map { it.exactUm() ?: return null })
+private fun Polygon.exactRing(): List<PointUm>? {
+    if (vertices.size !in 3..128) return null
+    val ring = vertices.map { it.exactUm() ?: return null }
+    return ring.takeIf { it.toSet().size == it.size && PolygonRegionUm(PolygonUm(it)).validMarkingRegion() }
+}
+
+private fun List<PointUm>.mapRing(transform: TransformUm): List<PointUm>? =
+    map { it.map(transform)?.takeIf(PointUm::inRange) ?: return null }
+
+private fun List<PointUm>.sameCycle(expected: List<PointUm>): Boolean {
+    if (size != expected.size) return false
+    val start = indexOf(expected.first())
+    if (start < 0) return false
+    return listOf(1, -1).any { direction ->
+        expected.indices.all { this[(start + direction * it + size) % size] == expected[it] }
+    }
+}
+
+private fun List<PointUm>.bounds() = Rectangle(
+    minOf { it.x.value }, minOf { it.y.value }, maxOf { it.x.value }, maxOf { it.y.value },
+)
 
 private fun rectangle(vertices: List<PointUm>): Rectangle? {
     if (vertices.size != 4 || !vertices.all { it.inRange() }) return null
-    val box = Rectangle(
-        vertices.minOf { it.x.value }, vertices.minOf { it.y.value },
-        vertices.maxOf { it.x.value }, vertices.maxOf { it.y.value },
-    )
+    val box = vertices.bounds()
     if (box.left == box.right || box.top == box.bottom || vertices.toSet() != box.corners.toSet()) return null
     return box.takeIf {
         vertices.indices.all { i ->

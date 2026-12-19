@@ -1,5 +1,21 @@
 # Drafting template files
 
+## T-305 verified flat marking (partial)
+
+The drafting-only replay can mark a template's straight-edged flat pieces, including shaped seam and cut outlines.
+It re-drafts the order to establish straight-edge provenance, checks that the exact cut ring matches the solver input,
+and independently checks the placed cut against the guarded cloth, holes, flaws and the other pieces. A bare `Piece`
+cannot establish that its edges are straight rather than envelope chords, so the existing piece-only path still accepts
+only rectangles.
+
+For shaped pieces, use the approved square selvedge and cross border. Mark the measuring corner from those edges and
+measure each numbered mark from it along the two cloth axes. Trace the seam through its references in order with a
+straightedge and close the loop. Cut through the cut-line references in order, also closing the loop. Where the two
+outlines share a vertex, the two labels designate the same physical mark. The cut vertices already include allowances.
+
+Only exact eighth-inch distances are emitted. Rounding, folds, curves, darts, pairs, joins and border or print matching
+are not supported by this replay. No app, localized prompts, or physical paper trial is included.
+
 T-301 takes a JSON document as text using `TemplateLoader.load`. It returns a parsed
 `Template` or `Invalid(field, reason)`. Paths are relative to the document root
 (`$` for a document-level failure); array indices are zero-based. The loader does

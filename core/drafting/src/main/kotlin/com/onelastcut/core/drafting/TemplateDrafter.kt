@@ -13,6 +13,7 @@ import com.onelastcut.core.model.DraftWarning
 import com.onelastcut.core.model.Drafter
 import com.onelastcut.core.model.EdgeRef
 import com.onelastcut.core.model.FieldError
+import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.Order
 import com.onelastcut.core.model.Piece
@@ -21,9 +22,11 @@ import com.onelastcut.core.model.PointMm
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.Polygon
 import com.onelastcut.core.model.PolygonUm
+import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
+import com.onelastcut.core.model.Verdict
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -33,6 +36,37 @@ class TemplateDrafter private constructor(
     private val bundledBlouse: Boolean,
 ) : Drafter {
     constructor(template: Template) : this(template, false)
+
+    /** Re-draft rather than inferring from Piece whether an envelope is a real cutting outline. */
+    internal fun buildVerifiedFlatMarking(
+        order: Order,
+        problem: Problem,
+        verdict: Verdict,
+        references: ApprovedFlatReferences?,
+    ): FlatMarkingResult {
+        val draft = StraightMarkingDraft.from(this, order)
+            ?: return FlatMarkingResult.Refused(FlatMarkingRefusal.UNSUPPORTED)
+        return renderVerifiedStraightMarking(problem, verdict, draft, references)
+    }
+
+    internal class StraightMarkingDraft private constructor(val pieces: List<Piece>) {
+        companion object {
+            fun from(drafter: TemplateDrafter, order: Order): StraightMarkingDraft? {
+                if (order.options.boxMode || FoldScheme.FLAT !in order.options.foldSchemes) return null
+                val active = drafter.template.pieces.filter { (id, spec) ->
+                    !spec.optional || id in order.options.optionalPieces
+                }
+                if (active.values.any { spec ->
+                        spec.edges.any { it.shape != EdgeShape.Line } || spec.marks.isNotEmpty()
+                    }
+                ) {
+                    return null
+                }
+                val result = drafter.draft(order) as? DraftResult.Drafted ?: return null
+                return StraightMarkingDraft(result.pieces)
+            }
+        }
+    }
 
     companion object {
         fun bundledPlainDartedBlouse(): TemplateDrafter {
