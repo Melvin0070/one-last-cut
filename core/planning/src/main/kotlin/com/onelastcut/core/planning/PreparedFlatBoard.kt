@@ -86,7 +86,8 @@ internal fun preparedFlatBoard(
     if (approved.size != variants.size || approved.map { it.variant.id }.toSet().size != approved.size ||
         approved.any {
             val variant = it.variant
-            variant.id.value.isBlank() || variant.join != null || variant.border != null || variant.sleeveLength.value <= 0
+            variant.id.value.isBlank() || variant.join != null || variant.border != null ||
+                variant.sleeveLength.value <= 0
         }
     ) {
         emit(PreparedFlatBoard.Unsupported("Variants must be unique approved sleeve redrafts with unchanged flat constraints"))
