@@ -23,4 +23,6 @@
     <string name="marking_next">Next</string>
     <string name="marking_previous">Previous step</string>
     <string name="marking_photo">Take photo after cut</string>
+    <string name="marking_english">English</string>
+    <string name="marking_hindi">हिन्दी</string>
 </resources>

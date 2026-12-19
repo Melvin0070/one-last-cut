@@ -83,7 +83,10 @@ class MainActivity : ComponentActivity() {
                     }
                     StoryRoute.CUSTOMER -> CustomerApprovalScreen(story, navigation.actions, navigation::act)
                     StoryRoute.MARKING ->
-                        MarkingGuidanceScreen(story, navigation.actions, navigation::act, navigation::back)
+                        MarkingGuidanceScreen(
+                            story, navigation.actions, navigation::act, navigation::back,
+                            say = (application as OneLastCutApp).graph.speaker::say,
+                        )
                     else -> StoryScreen(
                         story, navigation.actions,
                         onAction = {

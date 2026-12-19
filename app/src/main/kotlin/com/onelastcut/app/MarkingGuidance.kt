@@ -20,6 +20,7 @@ internal data class MarkingCard(
     val edge: String?,
     val english: String,
     val hindi: String,
+    val spoken: SpokenText,
 )
 
 internal sealed interface MarkingGuide {
@@ -34,6 +35,11 @@ internal sealed interface MarkingGuide {
 
 internal enum class MarkingKey { NEXT, REPEAT }
 
+internal enum class MarkingLanguage(val locale: java.util.Locale) {
+    EN(java.util.Locale.forLanguageTag("en-IN")),
+    HI(java.util.Locale.forLanguageTag("hi-IN")),
+}
+
 internal object MarkingGuidance {
     fun open(plan: MarkingPlan, approved: Boolean): MarkingGuide {
         if (!approved) return MarkingGuide.Locked("Not approved by the customer. Marking stays locked.")
@@ -43,12 +49,12 @@ internal object MarkingGuidance {
                 MarkingGuide.Locked("Step ${text.stepIndex} not ready: ${text.reason.why()}")
             is MarkingPlanTextResult.Ready -> {
                 val fold = listOfNotNull(
-                    text.fold?.let { MarkingCard(null, "FOLD", it.english, it.hindi) },
+                    text.fold?.let { MarkingCard(null, "FOLD", it.english, it.hindi, plan.fold!!.text) },
                 )
                 val steps = plan.steps.zip(text.steps) { step, rendered ->
                     MarkingCard(
                         step.distances.firstOrNull()?.let(::tape), step.from.firstOrNull()?.let(::edge),
-                        rendered.english, rendered.hindi,
+                        rendered.english, rendered.hindi, step.text,
                     )
                 }
                 val cards = fold + steps

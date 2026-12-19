@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onelastcut.core.model.SpokenText
+import java.util.Locale
 
 // Answer screens are dark with large numerals so they read from a propped phone (UX spec principle 5).
 private val Night = Color(0xFF000000)
@@ -179,13 +182,39 @@ internal fun MarkingGuidanceScreen(
     actions: List<StoryAction>,
     onAction: (StoryAction) -> Unit,
     onBack: () -> Unit,
+    say: (SpokenText, Locale) -> Unit = { _, _ -> },
 ) {
+    var language by remember { mutableStateOf(MarkingLanguage.EN) }
     var guide by remember(state.approved) {
         mutableStateOf(MarkingGuidance.open(MarkingGuidance.rehearsalPlan, state.approved))
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // Speak on every new step and every Repeat; the repeats counter makes Repeat a fresh key.
+    val ready = guide as? MarkingGuide.Ready
+    val speak by rememberUpdatedState(say)
+    LaunchedEffect(ready?.position, ready?.repeats, language) {
+        ready?.let { speak(it.card.spoken, language.locale) }
+    }
     DarkPage(stringResource(R.string.marking_band)) {
+        if (ready != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                MarkingLanguage.entries.forEach { option ->
+                    val label = stringResource(
+                        if (option == MarkingLanguage.EN) R.string.marking_english else R.string.marking_hindi,
+                    )
+                    val chosen = option == language
+                    OutlinedButton(
+                        { language = option }, Modifier.weight(1f).heightIn(min = 56.dp), shape = Pill,
+                        border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Paper else Hairline),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (chosen) Paper else Dim),
+                    ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
         Column(
             Modifier.weight(1f).fillMaxWidth().focusRequester(focus).focusable()
                 .onPreviewKeyEvent { event ->
