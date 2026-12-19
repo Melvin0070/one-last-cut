@@ -1,0 +1,257 @@
+package com.onelastcut.vision.capture
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.ImageFormat
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Size
+import androidx.camera.core.AspectRatio
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Observer
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** The in-memory JPEG and metadata CameraX provides, not a persisted or audited core Still. */
+class CameraJpeg internal constructor(
+    val bytes: ByteArray,
+    val widthPx: Int,
+    val heightPx: Int,
+    val rotationDegrees: Int,
+    val timestampNanos: Long,
+)
+
+/**
+ * Unintegrated camera transport. Create and call on the main thread. The screen owner requests CAMERA permission,
+ * starts only when visible and resumed, calls [stop] on navigation away and [close] on disposal. Pause also stops
+ * the session. Resume never starts it implicitly. A still request is explicit and ends the session on completion.
+ *
+ * Supply a serial background executor for analysis. [analyze] borrows the frame for that call only: do not close it,
+ * retain it, or retain its planes. An already executing analysis can finish during stop. The adapter itself performs
+ * no measurement, memory or storage eligibility checks, persistence, or GPU work.
+ */
+class CameraXSession(
+    context: Context,
+    private val owner: LifecycleOwner,
+    surfaceProvider: Preview.SurfaceProvider,
+    analysisExecutor: Executor,
+    analyze: (ImageProxy) -> Unit,
+) : AutoCloseable {
+    private val session =
+        CameraSession(CameraXBackend(context.applicationContext, owner, surfaceProvider, analysisExecutor, analyze))
+    private var closed = false
+    private val lifecycleObserver = LifecycleEventObserver { _, event ->
+        when (event) {
+            Lifecycle.Event.ON_PAUSE -> stop()
+            Lifecycle.Event.ON_DESTROY -> close()
+            else -> Unit
+        }
+    }
+
+    init {
+        checkMainThread()
+        owner.lifecycle.addObserver(lifecycleObserver)
+    }
+
+    val state get() = session.state
+
+    fun start() {
+        checkMainThread()
+        if (!closed) session.start()
+    }
+
+    fun takePicture(callback: (CameraOutcome<CameraJpeg>) -> Unit) {
+        checkMainThread()
+        session.takePicture(callback)
+    }
+
+    fun stop() {
+        checkMainThread()
+        session.stop()
+    }
+
+    override fun close() {
+        checkMainThread()
+        if (closed) return
+        closed = true
+        owner.lifecycle.removeObserver(lifecycleObserver)
+        session.stop()
+    }
+}
+
+private class CameraXBackend(
+    private val context: Context,
+    private val owner: LifecycleOwner,
+    private val surfaceProvider: Preview.SurfaceProvider,
+    private val analysisExecutor: Executor,
+    private val analyze: (ImageProxy) -> Unit,
+) : CameraBackend<CameraJpeg> {
+    private val main = context.mainExecutor
+
+    override fun request(callback: (CameraOutcome<CameraBinder<CameraJpeg>>) -> Unit) {
+        inactiveReason()?.let {
+            callback(CameraOutcome.Failed(it))
+            return
+        }
+        val future = ProcessCameraProvider.getInstance(context)
+        // The provider future is shared; cancelling a session must not cancel process initialization.
+        future.addListener({
+            val result = try {
+                val provider = future.get()
+                CameraOutcome.Available(CameraBinder<CameraJpeg> { bind(provider, it) })
+            } catch (_: CancellationException) {
+                CameraOutcome.Failed(CameraFailure.CANCELLED)
+            } catch (_: ExecutionException) {
+                CameraOutcome.Failed(CameraFailure.PROVIDER)
+            }
+            callback(result)
+        }, main)
+    }
+
+    private fun inactiveReason(): CameraFailure? {
+        if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return CameraFailure.NOT_READY
+        val granted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        return if (granted) null else CameraFailure.PERMISSION
+    }
+
+    @Suppress("MissingPermission") // Checked again just before binding after asynchronous provider initialization.
+    private fun bind(
+        provider: ProcessCameraProvider,
+        onError: (CameraFailure) -> Unit,
+    ): CameraOutcome<CameraBinding<CameraJpeg>> {
+        inactiveReason()?.let { return CameraOutcome.Failed(it) }
+        if (provider.isConcurrentCameraModeOn) return CameraOutcome.Failed(CameraFailure.BIND)
+        val preview = Preview.Builder().setResolutionSelector(fourByThree().build()).build()
+        val analysis = ImageAnalysis.Builder()
+            .setResolutionSelector(
+                fourByThree().setResolutionFilter { sizes, _ ->
+                    sizes.filter { it == ANALYSIS_SIZE }
+                }.build(),
+            )
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+            .build()
+        val still = ImageCapture.Builder()
+            .setResolutionSelector(
+                fourByThree()
+                    .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
+                    .build(),
+            )
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG)
+            .setJpegQuality(95)
+            .setFlashMode(ImageCapture.FLASH_MODE_OFF)
+            .build()
+        val active = AtomicBoolean(true)
+        var lastFrameNanos: Long? = null
+        preview.setSurfaceProvider(surfaceProvider)
+        analysis.setAnalyzer(analysisExecutor) { frame ->
+            try {
+                val now = SystemClock.elapsedRealtimeNanos()
+                val last = lastFrameNanos
+                if (active.get() && (last == null || now - last >= FRAME_INTERVAL_NANOS)) {
+                    lastFrameNanos = now
+                    analyze(frame)
+                }
+            } catch (_: Exception) {
+                main.execute { if (active.get()) onError(CameraFailure.CAMERA) }
+            } finally {
+                frame.close()
+            }
+        }
+
+        fun releaseUseCases() {
+            active.set(false)
+            analysis.clearAnalyzer()
+            preview.setSurfaceProvider(null)
+            provider.unbind(preview, analysis, still)
+        }
+
+        val camera = try {
+            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis, still)
+        } catch (_: SecurityException) {
+            releaseUseCases()
+            return CameraOutcome.Failed(CameraFailure.PERMISSION)
+        } catch (_: IllegalArgumentException) {
+            releaseUseCases()
+            return CameraOutcome.Failed(CameraFailure.BIND)
+        } catch (_: IllegalStateException) {
+            releaseUseCases()
+            return CameraOutcome.Failed(CameraFailure.BIND)
+        }
+        val cameraState = camera.cameraInfo.cameraState
+        // Always dispatch errors after bind returns, including any state replayed by observeForever.
+        val observer = Observer<CameraState> { state ->
+            if (state.error != null) main.execute { if (active.get()) onError(CameraFailure.CAMERA) }
+        }
+        cameraState.observeForever(observer)
+        return CameraOutcome.Available(object : CameraBinding<CameraJpeg> {
+            override fun takePicture(callback: (CameraOutcome<CameraJpeg>) -> Unit) {
+                still.takePicture(
+                    main,
+                    object : ImageCapture.OnImageCapturedCallback() {
+                        override fun onCaptureSuccess(image: ImageProxy) {
+                            val result = image.use {
+                                if (!active.get()) return
+                                val plane = image.planes.singleOrNull()
+                                if (image.format != ImageFormat.JPEG || plane == null) {
+                                    CameraOutcome.Failed(CameraFailure.STILL)
+                                } else {
+                                    val buffer = plane.buffer.duplicate().apply { rewind() }
+                                    val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
+                                    CameraOutcome.Available(
+                                        CameraJpeg(
+                                            bytes = bytes,
+                                            widthPx = image.width,
+                                            heightPx = image.height,
+                                            rotationDegrees = image.imageInfo.rotationDegrees,
+                                            timestampNanos = image.imageInfo.timestamp,
+                                        ),
+                                    )
+                                }
+                            }
+                            callback(result)
+                        }
+
+                        override fun onError(exception: ImageCaptureException) {
+                            callback(CameraOutcome.Failed(CameraFailure.STILL))
+                        }
+                    },
+                )
+            }
+
+            override fun unbind() {
+                cameraState.removeObserver(observer)
+                releaseUseCases()
+            }
+        })
+    }
+
+    private fun fourByThree() = ResolutionSelector.Builder().setAspectRatioStrategy(
+        AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_NONE),
+    )
+
+    private companion object {
+        val ANALYSIS_SIZE = Size(1280, 960)
+        const val FRAME_INTERVAL_NANOS = 66_666_667L
+    }
+}
+
+private fun checkMainThread() = check(Looper.myLooper() == Looper.getMainLooper()) {
+    "CameraXSession requires the main thread"
+}

@@ -14,3 +14,11 @@ Still required to close #33:
 - A real gated three-still anchor capture and audit that derives tag rotations without re-estimating centres.
 - The immutable `orders` Room row and active-table selection from architecture §06.2.3, plus an agreed rotation handoff to rectification (the shared `TableSurvey` does not carry rotations).
 - Phone validation with a real kit and tape. JVM tests use synthetic geometry and do not establish measurement accuracy.
+
+# Camera transport (T-403 prerequisite)
+
+`CameraXSession` is deliberately not wired into the app and does not implement `CaptureController`. A screen owner supplies a `Preview.SurfaceProvider` and a serial background analysis executor, requests camera permission, calls `start()` only when visible and resumed, calls `stop()` when leaving the screen, and calls `close()` on disposal. The lifecycle observer also stops on pause and closes on destroy. Start is explicit after resume. The adapter uses the default rear camera, 4:3 preview, exact 1280 × 960 YUV analysis (no size fallback, at most 15 deliveries per second), and a single explicit 4:3 in-memory JPEG shutter. An unsupported camera/use-case combination refuses binding. No GPU, extensions, or auto-shutter logic is installed.
+
+`Ready` means bound, not that any capture gate passed. `CameraJpeg` carries actual bytes, frame dimensions, rotation and a camera timestamp. It is not a `Still` or evidence that the photo is fit for measurement. Integration must provide the memory/storage preflight, private saver, capture metadata and gate evidence required by the shared contract. The owner must not retain an analysis frame or its planes. No image is saved by this adapter.
+
+The JVM regressions check that stop calls unbind before returning even with an outstanding still, and that late provider/still/error callbacks cannot bring back a stopped session or disturb its replacement. This is a check of module call ordering, not physical release latency. Before closing #34, wire the actual capture screen and on a handset timestamp screen exit and camera close using a monotonic clock (e.g. record `CameraState.Type.CLOSED` from a separate diagnostic observer). Repeat navigation away and pause with preview and a pending still, show closure within 200 ms, and attach the device logs. Neither these JVM tests nor an emulator establish that physical target.
