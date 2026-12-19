@@ -1,4 +1,17 @@
 <resources>
+    <string name="survey_title">मेज़ का सर्वे करें</string>
+    <string name="survey_instructions">स्टील के फीते से निशानों के केंद्रों के बीच नापें। T0–T2 पास वाली ओर रखें।</string>
+    <string name="survey_bar">T%1$d जाँच पट्टी (मिमी)</string>
+    <string name="survey_pair">T%1$d से T%2$d (मिमी)</string>
+    <string name="survey_diagram">दूर की ओर: T3, T4, T5। पास की ओर: T0, T1, T2। हाइलाइट किया गया: %1$s।</string>
+    <string name="survey_check">मापों की जाँच करें</string>
+    <string name="survey_anchor">आधार फ़ोटो लेने के लिए आगे बढ़ें</string>
+    <string name="survey_unsaved">माप स्वीकार किए गए। यह सर्वे अभी सहेजा नहीं गया है।</string>
+    <string name="survey_extra">मिलान के लिए चार और माप जोड़ें</string>
+    <string name="survey_enter">%1$s के लिए सही माप दर्ज करें।</string>
+    <string name="survey_reprint">शीट T%1$d को %2$.1f%% आकार पर छापा गया है। इसे 100%% पर फिर छापें और इसकी जाँच पट्टी नापें।</string>
+    <string name="survey_remeasure">माप आपस में मेल नहीं खाते। फिर नापें: %1$s।</string>
+    <string name="survey_layout">इन मापों से भरोसेमंद व्यवस्था तय नहीं हो सकती। मार्करों की जगह जाँचें और फिर नापें।</string>
     <string name="capture_markers_cause">मार्कर T%1$d छिपा है</string>
     <string name="capture_markers_action">कपड़े का कोना मार्कर T%1$d से हटाएँ</string>
     <string name="capture_coverage_cause">कपड़ा मार्करों से बाहर जा रहा है</string>
