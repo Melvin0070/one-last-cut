@@ -44,6 +44,7 @@ internal sealed interface StillCornerAudit {
         val imageToTable: Homography,
         val rmsPx: Double,
         val perTag: List<StillTagGeometry>,
+        val refinement: FitRefinement,
     ) : StillCornerAudit
     data class Refused(val reason: CornerRefusal) : StillCornerAudit
 }
@@ -57,8 +58,8 @@ private const val MAX_CORNER_ERROR_PX = 1.0
 private val tableIds = (0..5).map(::TagId)
 
 /**
- * Six-marker reference audit for 02-capture-and-measurement §6. It uses deterministic normalized fits,
- * not the production estimator. It does not resolve duplicate detections or accept a five-tag still.
+ * Six-marker audit with a linear acceptance gate followed by bounded geometric corner refinement.
+ * It does not run USAC/MAGSAC, resolve duplicate detections or accept a five-tag still.
  */
 internal fun auditStillCorners(
     detections: List<DetectedTagCorners>,
@@ -103,6 +104,21 @@ internal fun auditStillCorners(
     val fullFit = fitTableToImage(tableCorners, imageCorners)
         ?.takeIf { it.supports(tableCorners, imageCorners) }
         ?: return refuse(CornerRefusal.UnreliableTransform)
+    // Refinement may improve an accepted transform, never rescue a failed linear audit.
+    val linearAudit = auditFit(tags, scales, fullFit, FitRefinement.LINEAR_FALLBACK)
+    if (linearAudit is StillCornerAudit.Refused) return linearAudit
+    val refined = refineTableToImage(tableCorners, imageCorners, fullFit)
+    val refinedAudit = auditFit(tags, scales, refined.fit, refined.path)
+    return if (refinedAudit is StillCornerAudit.Consistent) refinedAudit else linearAudit
+}
+
+private fun auditFit(
+    tags: List<TagPairing>,
+    scales: Map<TagId, Double>,
+    fullFit: Projective.ProjectivePair,
+    refinement: FitRefinement,
+): StillCornerAudit {
+    fun refuse(reason: CornerRefusal) = StillCornerAudit.Refused(reason)
     val perTag = tags.map { tag ->
         val edges = edgeLengths(fullFit.imageToTable, tag.image) ?: return refuse(CornerRefusal.UnreliableTransform)
         val edgeErrors = edges.map { Mm(it - TAG_SIDE_MM) }
@@ -119,12 +135,13 @@ internal fun auditStillCorners(
         val peak = px.max()
         if (peak > MAX_CORNER_ERROR_PX) return refuse(CornerRefusal.TagOutlier(tags[index].id, peak))
     }
-    val rms = sqrt(errors.flatten().sumOf { it * it } / imageCorners.size)
+    val rms = sqrt(errors.flatten().sumOf { it * it } / tags.sumOf { it.image.size })
     if (rms > MAX_RMS_PX) return refuse(CornerRefusal.Reprojection(rms))
     return StillCornerAudit.Consistent(
         Homography(Collections.unmodifiableList(fullFit.imageToTable.rowMajor())),
         rms,
         Collections.unmodifiableList(perTag),
+        refinement,
     )
 }
 
