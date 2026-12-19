@@ -273,7 +273,13 @@ class BlouseDraftTest {
             val original = row.order()
             val empty = original.copy(allowances = EdgeAllowances(emptyMap()))
             val resolved = ShopAllowanceProfile.standard().applyTo(empty)
-            assertEquals(expected, resolved.allowances.byClass.filterKeys { it !in setOf(AllowanceClass.FOLD, AllowanceClass.NONE) })
+            assertEquals(
+                expected,
+                resolved.allowances.byClass.filterKeys {
+                    it !in
+                        setOf(AllowanceClass.FOLD, AllowanceClass.NONE)
+                },
+            )
             assertEquals(draft(empty.copy(allowances = EdgeAllowances(expected))), draft(resolved))
             assertEquals(draft(original), draft(ShopAllowanceProfile.standard().applyTo(original)))
             assertEquals(emptyMap(), empty.allowances.byClass)
@@ -296,41 +302,56 @@ class BlouseDraftTest {
     @Test
     fun boxedCutIsExactBoundsAndKeepsFoldPairAndCopiesInBothCurveModes() {
         val bundled = TemplateDrafter.bundledPlainDartedBlouse()
-        for (row in REFERENCE) for (mode in CurveMode.entries) {
-            val order = row.order().let {
-                it.copy(options = it.options.copy(curveMode = mode, optionalPieces = setOf("patti", "binding")))
-            }
-            val shaped = assertIs<DraftResult.Drafted>(bundled.draft(order)).pieces.associateBy { it.id }
-            val boxed = assertIs<DraftResult.Drafted>(bundled.draft(order.boxed()))
-            assertEquals(shaped.keys, boxed.pieces.map { it.id }.toSet())
-            for (part in boxed.pieces) {
-                val original = shaped.getValue(part.id)
-                val cut = original.cutLine.vertices
-                val left = cut.minBy { it.x.value }.x
-                val right = cut.maxBy { it.x.value }.x
-                val top = cut.minBy { it.y.value }.y
-                val bottom = cut.maxBy { it.y.value }.y
-                val corners = listOf(PointMm(left, top), PointMm(right, top), PointMm(right, bottom), PointMm(left, bottom))
-                assertEquals(corners, part.cutLine.vertices)
-                assertEquals(part.cutLine, part.seamLine)
-                assertEquals(corners, part.draftPoints.map { it.at })
-                assertTrue(part.draftPoints.all { it.textKey == "mark.corner" && it.edges.size == 2 })
-                assertEquals(original.grain, part.grain)
-                assertEquals(original.turns, part.turns)
-                assertEquals(original.matchGroup, part.matchGroup)
-                assertEquals(original.mirrorOf, part.mirrorOf)
-                assertEquals(original.foldEdge, part.foldEdge)
-                part.foldEdge?.let { fold ->
-                    assertEquals(listOf(Mm(0.0), Mm(0.0)), part.draftPoints.filter { fold.edgeId in it.edges }.map { it.at.x })
+        for (row in REFERENCE) {
+            for (mode in CurveMode.entries) {
+                val order = row.order().let {
+                    it.copy(options = it.options.copy(curveMode = mode, optionalPieces = setOf("patti", "binding")))
                 }
+                val shaped = assertIs<DraftResult.Drafted>(bundled.draft(order)).pieces.associateBy { it.id }
+                val boxed = assertIs<DraftResult.Drafted>(bundled.draft(order.boxed()))
+                assertEquals(shaped.keys, boxed.pieces.map { it.id }.toSet())
+                for (part in boxed.pieces) {
+                    val original = shaped.getValue(part.id)
+                    val cut = original.cutLine.vertices
+                    val left = cut.minBy { it.x.value }.x
+                    val right = cut.maxBy { it.x.value }.x
+                    val top = cut.minBy { it.y.value }.y
+                    val bottom = cut.maxBy { it.y.value }.y
+                    val corners =
+                        listOf(PointMm(left, top), PointMm(right, top), PointMm(right, bottom), PointMm(left, bottom))
+                    assertEquals(corners, part.cutLine.vertices)
+                    assertEquals(part.cutLine, part.seamLine)
+                    assertEquals(corners, part.draftPoints.map { it.at })
+                    assertTrue(part.draftPoints.all { it.textKey == "mark.corner" && it.edges.size == 2 })
+                    assertEquals(original.grain, part.grain)
+                    assertEquals(original.turns, part.turns)
+                    assertEquals(original.matchGroup, part.matchGroup)
+                    assertEquals(original.mirrorOf, part.mirrorOf)
+                    assertEquals(original.foldEdge, part.foldEdge)
+                    part.foldEdge?.let { fold ->
+                        assertEquals(
+                            listOf(Mm(0.0), Mm(0.0)),
+                            part.draftPoints.filter {
+                                fold.edgeId in it.edges
+                            }.map { it.at.x },
+                        )
+                    }
+                }
+                assertTrue(boxed.warnings.any { it.message.textKey == "draft.box_border_unavailable" })
             }
-            assertTrue(boxed.warnings.any { it.message.textKey == "draft.box_border_unavailable" })
         }
     }
 
     @Test
     fun boxRetainsBorderOnlyWhenOriginalOffsetEdgeMakesAnExactBoxSide() {
-        val custom = boxPanel(""""rect":{"w":4,"h":6,"class":"NONE"}""", "bottom")
+        val custom = boxPanel(
+            """"points":{"TL":[0,0],"TR":[4,0],"BR":[4,6],"BL":[0,6]},"edges":[
+                {"id":"top","from":"TL","to":"TR","shape":"line","class":"NONE"},
+                {"id":"right","from":"TR","to":"BR","shape":"line","class":"NONE"},
+                {"id":"bottom","from":"BR","to":"BL","shape":"line","class":"HEM"},
+                {"id":"left","from":"BL","to":"TL","shape":"line","class":"NONE"}]""",
+            "bottom",
+        )
         val order = REFERENCE[1].order().boxed("panel_bottom")
         val result = assertIs<DraftResult.Drafted>(custom.draft(order))
         for (piece in result.pieces) {
@@ -338,7 +359,7 @@ class BlouseDraftTest {
             assertEquals(piece.id, border.pieceId)
             assertEquals("bottom", border.edgeId)
             val ends = piece.draftPoints.filter { border.edgeId in it.edges }.map { it.at }
-            assertEquals(setOf(PointMm(inch(0.0), inch(6.0)), PointMm(inch(4.0), inch(6.0))), ends.toSet())
+            assertEquals(setOf(PointMm(Mm(0.0), Mm(190.5)), PointMm(Mm(101.6), Mm(190.5))), ends.toSet())
             assertEquals(Axis.X, piece.grain)
             assertEquals(setOf(Turn.DEG_90), piece.turns)
             assertEquals("motif", piece.matchGroup)
@@ -358,7 +379,12 @@ class BlouseDraftTest {
                 {"id":"left","from":"BL","to":"TL","shape":"line","class":"NONE"}]""",
             "top",
         )
-        assertEquals(listOf("borderEdges"), assertIs<DraftResult.Invalid>(sloped.draft(order.boxed("panel_top"))).errors.map { it.field })
+        assertEquals(
+            listOf("borderEdges"),
+            assertIs<DraftResult.Invalid>(sloped.draft(order.boxed("panel_top"))).errors.map {
+                it.field
+            },
+        )
         val curved = boxPanel(
             """"points":{"TL":[0,0],"TR":[4,0],"BR":[4,6],"BL":[0,6]},"edges":[
                 {"id":"top","from":"TL","to":"TR","shape":{"concave":[2,1]},"class":"NONE"},
@@ -367,9 +393,19 @@ class BlouseDraftTest {
                 {"id":"left","from":"BL","to":"TL","shape":"line","class":"NONE"}]""",
             "top",
         )
-        assertEquals(listOf("borderEdges"), assertIs<DraftResult.Invalid>(curved.draft(order.boxed("panel_top"))).errors.map { it.field })
+        assertEquals(
+            listOf("borderEdges"),
+            assertIs<DraftResult.Invalid>(curved.draft(order.boxed("panel_top"))).errors.map {
+                it.field
+            },
+        )
         val joined = order.boxed().let { it.copy(options = it.options.copy(allowedJoins = setOf(JoinId("splice")))) }
-        assertEquals(listOf("allowedJoins"), assertIs<DraftResult.Invalid>(sloped.draft(joined)).errors.map { it.field })
+        assertEquals(
+            listOf("allowedJoins"),
+            assertIs<DraftResult.Invalid>(sloped.draft(joined)).errors.map {
+                it.field
+            },
+        )
     }
 
     private fun boxPanel(outline: String, border: String): TemplateDrafter = drafter(
