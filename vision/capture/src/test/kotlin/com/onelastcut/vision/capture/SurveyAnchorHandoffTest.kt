@@ -20,6 +20,7 @@ import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 
 class SurveyAnchorHandoffTest {
@@ -113,6 +114,12 @@ class SurveyAnchorHandoffTest {
             (still(1).copy(meta = still(1).meta.copy(gatesAtShutter = ready.copy(ready = false))) to hash(1)) to
                 "invalid_shutter_gates",
         )
+        for (key in listOf(
+            "invalid_still_identity", "invalid_still_raster", "invalid_shutter_gates", "repeated_still",
+            "audit_identity_mismatch", "rotations", "retake",
+        )) {
+            assertNotNull(captureTextResource("survey.anchor.$key"))
+        }
         for ((captured, cause) in invalid) {
             val result = acquire(capture = { captured }, audit = { _, _, _ -> error("Invalid still audited") })
             assertEquals(
