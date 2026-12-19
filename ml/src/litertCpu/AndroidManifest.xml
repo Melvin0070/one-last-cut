@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The bundled CPU interpreter does not need vendor namespaces or the Android NPU feature. -->
+    <uses-feature android:name="android.hardware.npu" tools:node="remove"
+        tools:selector="com.google.ai.edge.litert" />
+    <application>
+        <uses-native-library android:name="libOpenCL.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libOpenCL-car.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libOpenCL-pixel.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libvndksupport.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libcdsprpc.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libedgetpu_util.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libedgetpu_litert.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libneuron_sys_util.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libneuronusdk_adapter.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libneuronusdk_adapter.9.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libneuron_adapter_mgvi.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libapuwareutils_v2.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libapuwareutils.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libapuwareapusys_v2.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpuop_mtk_nn.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpuop_mtk_cv.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_runtime_pub.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_engine_pub.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_pattern_pub.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpuop25_mtk_nn.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpuop25_mtk_cv.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_runtime_25_pub.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_engine_25_pub.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_pattern_25_pub.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_config.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpup30_mtk_nn.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpup30_mtk_cv.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_runtime_30.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_engine_30.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpu_pattern_30.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+        <uses-native-library android:name="libmvpuop30_mtk_nn.mtk.so" tools:node="remove"
+            tools:selector="com.google.ai.edge.litert" />
+    </application>
+</manifest>
