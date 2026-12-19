@@ -49,7 +49,7 @@ jobs:
         run: |
           "$ORACLE_PYTHON" -m venv "$RUNNER_TEMP/oracle-venv"
           "$RUNNER_TEMP/oracle-venv/bin/python" -m pip install --only-binary=:all: -r tools/oracle/requirements.txt
-          "$RUNNER_TEMP/oracle-venv/bin/python" -m unittest tools.oracle.test_oracle tools.paper.test_preflight
+          "$RUNNER_TEMP/oracle-venv/bin/python" -m unittest tools.oracle.test_oracle tools.paper.test_preflight tools.paper.test_replay
 
       # Also runs the unit tests, lint, the format check, the offline-manifest check and the THIRD_PARTY.md check.
       - name: Build and check
