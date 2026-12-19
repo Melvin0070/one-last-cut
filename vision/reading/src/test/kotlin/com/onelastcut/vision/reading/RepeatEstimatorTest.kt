@@ -38,7 +38,8 @@ class RepeatEstimatorTest {
         near(0.0, other.dy.value)
         val phase = PointMm(Mm(-1.25), Mm(670.75))
         assertNull(estimator.resolve(proposal, RepeatChoice.AcceptMeasured(PointMm(Mm(5.0), Mm(-900.0)))))
-        val regular = assertIs<PrintRepeat.Regular>(estimator.resolve(proposal, RepeatChoice.AcceptMeasured(phase))?.repeat)
+        val edit = estimator.resolve(proposal, RepeatChoice.AcceptMeasured(phase))
+        val regular = assertIs<PrintRepeat.Regular>(edit?.repeat)
         assertEquals(VecMm(phase.x, phase.y), regular.phase)
         assertEquals(RepeatSource.MEASURED, regular.source)
         assertEquals(proposal.confidence, regular.confidence)
@@ -75,7 +76,8 @@ class RepeatEstimatorTest {
         val proposal = estimator.estimate(null)
         val phase = PointMm(Mm(20.0), Mm(-30.0))
         val v = VecMm(Mm(431.3), Mm(0.0))
-        val regular = assertIs<PrintRepeat.Regular>(estimator.resolve(proposal, RepeatChoice.Enter(v, null, phase))?.repeat)
+        val edit = estimator.resolve(proposal, RepeatChoice.Enter(v, null, phase))
+        val regular = assertIs<PrintRepeat.Regular>(edit?.repeat)
         assertEquals(v, regular.v1)
         assertEquals(VecMm(phase.x, phase.y), regular.phase)
         assertEquals(RepeatSource.TAILOR, regular.source)
@@ -117,7 +119,8 @@ class RepeatEstimatorTest {
         assertEquals(RepeatProposal.NoEstimate(RepeatRefusal.UNSUPPORTED_PITCH), estimator.estimate(wrongPitch))
     }
 
-    private fun near(expected: Double, actual: Double) = assertTrue(abs(expected - actual) <= 2, "$actual vs $expected mm")
+    private fun near(expected: Double, actual: Double) =
+        assertTrue(abs(expected - actual) <= 2, "$actual vs $expected mm")
 
     private fun halfDrop(x: Int, y: Int): Int {
         val u = Math.floorMod(x - y / 74 * 29, 96)

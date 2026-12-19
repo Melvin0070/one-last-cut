@@ -41,27 +41,31 @@ private data class Peak(val x: Double, val y: Double, val height: Double) {
 
 private fun findPeaks(spectrum: RepeatSpectrum, limit: Int): List<Peak>? {
     val peaks = ArrayList<Peak>()
-    for (y in -limit..limit) for (x in 0..limit) {
-        if ((x == 0 && y <= 0) || x * x + y * y > limit * limit || x * x + y * y < 4) continue
-        val height = spectrum.corrected(x, y)
-        if (height < PEAK_FLOOR) continue
-        val centre = spectrum.tapered(x, y)
-        var maximum = true
-        neighbors@ for (dy in -PEAK_RADIUS..PEAK_RADIUS) for (dx in -PEAK_RADIUS..PEAK_RADIUS) {
-            if (dx * dx + dy * dy !in 1..PEAK_RADIUS * PEAK_RADIUS) continue
-            if (spectrum.tapered(x + dx, y + dy) > centre) {
-                maximum = false
-                break@neighbors
+    for (y in -limit..limit) {
+        for (x in 0..limit) {
+            if ((x == 0 && y <= 0) || x * x + y * y > limit * limit || x * x + y * y < 4) continue
+            val height = spectrum.corrected(x, y)
+            if (height < PEAK_FLOOR) continue
+            val centre = spectrum.tapered(x, y)
+            var maximum = true
+            neighbors@ for (dy in -PEAK_RADIUS..PEAK_RADIUS) {
+                for (dx in -PEAK_RADIUS..PEAK_RADIUS) {
+                    if (dx * dx + dy * dy !in 1..PEAK_RADIUS * PEAK_RADIUS) continue
+                    if (spectrum.tapered(x + dx, y + dy) > centre) {
+                        maximum = false
+                        break@neighbors
+                    }
+                }
             }
+            if (!maximum) continue
+            // Refine on overlap-corrected samples so the taper doesn't systematically shorten long repeats.
+            val u = x + vertex(spectrum.corrected(x - 1, y), height, spectrum.corrected(x + 1, y))
+            val v = y + vertex(spectrum.corrected(x, y - 1), height, spectrum.corrected(x, y + 1))
+            val score = height.coerceAtMost(1.0)
+            val p = if (u < -1e-6 || (abs(u) <= 1e-6 && v < 0)) Peak(-u, -v, score) else Peak(u, v, score)
+            if (p.length <= limit) peaks.add(p)
+            if (peaks.size > MAX_PEAKS) return null
         }
-        if (!maximum) continue
-        // Refine on overlap-corrected samples so the taper doesn't systematically shorten long repeats.
-        val u = x + vertex(spectrum.corrected(x - 1, y), height, spectrum.corrected(x + 1, y))
-        val v = y + vertex(spectrum.corrected(x, y - 1), height, spectrum.corrected(x, y + 1))
-        val score = height.coerceAtMost(1.0)
-        val p = if (u < -1e-6 || (abs(u) <= 1e-6 && v < 0)) Peak(-u, -v, score) else Peak(u, v, score)
-        if (p.length <= limit) peaks.add(p)
-        if (peaks.size > MAX_PEAKS) return null
     }
     return peaks
 }
@@ -79,14 +83,16 @@ private data class Support(val hits: Int, val predicted: Int)
 private fun latticeSupport(a: Peak, b: Peak?, peaks: List<Peak>, limit: Int): Support {
     var predicted = 0
     var hits = 0
-    for (i in -2..2) for (j in if (b == null) 0..0 else -2..2) {
-        if (i == 0 && j == 0) continue
-        val x = a.x * i + (b?.x ?: 0.0) * j
-        val y = a.y * i + (b?.y ?: 0.0) * j
-        val length = hypot(x, y)
-        if (length < MIN_LAG || length > limit) continue
-        predicted++
-        if (peaks.any { distanceSquared(x, y, it.x, it.y) <= 4 || distanceSquared(x, y, -it.x, -it.y) <= 4 }) hits++
+    for (i in -2..2) {
+        for (j in if (b == null) 0..0 else -2..2) {
+            if (i == 0 && j == 0) continue
+            val x = a.x * i + (b?.x ?: 0.0) * j
+            val y = a.y * i + (b?.y ?: 0.0) * j
+            val length = hypot(x, y)
+            if (length < MIN_LAG || length > limit) continue
+            predicted++
+            if (peaks.any { distanceSquared(x, y, it.x, it.y) <= 4 || distanceSquared(x, y, -it.x, -it.y) <= 4 }) hits++
+        }
     }
     return Support(hits, maxOf(1, predicted))
 }
@@ -107,7 +113,10 @@ private fun flatten(luma: DoubleArray, n: Int): DoubleArray {
         boxBlur(scratch, illumination, n, 49, vertical = true)
     }
     val average = luma.average()
-    for (i in illumination.indices) illumination[i] = (luma[i] - illumination[i]) * average / maxOf(1.0, illumination[i])
+    for (i in illumination.indices) {
+        illumination[i] =
+            (luma[i] - illumination[i]) * average / maxOf(1.0, illumination[i])
+    }
     return illumination
 }
 

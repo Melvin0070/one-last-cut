@@ -68,7 +68,11 @@ class RepeatEstimator {
             RepeatChoice.Plain -> PrintRepeat.None
             RepeatChoice.Irregular -> PrintRepeat.Irregular
             is RepeatChoice.AcceptMeasured -> {
-                if (proposal !is RepeatProposal.Regular || !proposal.sampledArea.contains(choice.motifAtTable)) return null
+                if (proposal !is RepeatProposal.Regular ||
+                    !proposal.sampledArea.contains(choice.motifAtTable)
+                ) {
+                    return null
+                }
                 PrintRepeat.Regular(
                     proposal.v1, proposal.v2, choice.motifAtTable.vector(), proposal.confidence, RepeatSource.MEASURED,
                 )

@@ -17,8 +17,10 @@ internal class RepeatSpectrum(signal: DoubleArray, private val side: Int) {
 
     init {
         val mean = signal.average()
-        for (y in 0 until side) for (x in 0 until side) {
-            real[y * size + x] = (signal[y * side + x] - mean) * taper[y] * taper[x]
+        for (y in 0 until side) {
+            for (x in 0 until side) {
+                real[y * size + x] = (signal[y * side + x] - mean) * taper[y] * taper[x]
+            }
         }
         val fft = Radix2(size)
         transform(fft, inverse = false)
