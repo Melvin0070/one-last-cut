@@ -4,7 +4,11 @@ In the skeleton walk, open an order by accepting consent, then tap **Order run l
 
 An empty report before intake means no rows were recorded for that order. After **Next: photograph the cloth**, the walk records the actual return values from its canned capture and rectification calls, in that order. These are fixture diagnostics, not camera measurements or permission to cut. An unavailable report is different from an empty one: the viewer removes stale rows and offers a retry by closing and reopening the report.
 
-The debug application injects one `:orders` Room run log per process into the all-fixture graph. Committed diagnostics can survive process death in app-private, disposable cache; non-debug builds and the default test graph keep them in memory. Skeleton order IDs do not resume after restart. Real-order diagnostic retention and deletion, real module writers, and JSONL export are not wired by this app slice.
+The debug application injects one `:orders` Room run log per process into the all-fixture graph. Committed diagnostics can survive process death in app-private, disposable cache; non-debug builds and the default test graph keep them in memory. Skeleton order IDs do not resume after restart. Real-order diagnostic retention and deletion, and JSONL export, are not wired by this app slice.
+
+`FlatSolveRunLog` is an app-side caller for the bundled, single-threaded `BitLayoutSolver`. It runs the exact prepared flat problem, returns the solver's verdict unchanged, and enqueues one `SOLVE` row for a completed call, including `UNRESOLVED`. It takes the order and variant from the caller and leaves the capture ID unset unless the caller supplies the actual source capture. It does not log polygons, layouts or refusal text. A solve cancelled before reporting does not publish a verdict. The app test exercises the real solver, the Room queue and the current-order viewer with disposable test data only.
+
+The fixture walk does not use this caller. Before a live flow can use it, that flow must supply active-order context, a supported prepared problem and a run log tied to the order's deletion lifecycle. This proves one concrete producer to the viewer, not the two-module acceptance check for #6.
 
 ## Debug CameraX preview stop diagnostic (T-403)
 
