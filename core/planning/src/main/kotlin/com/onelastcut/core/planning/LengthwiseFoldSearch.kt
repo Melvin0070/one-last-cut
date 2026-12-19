@@ -44,6 +44,8 @@ data class FoldHalfPlacement(
  * Candidate contacts and grid points are hints, not a complete geometry search. A
  * warning (including [LengthwiseFoldLayout.Reason.NO_WITNESS]) says nothing about flat feasibility.
  * This function never emits an order verdict. Each proposed placement consumes one budget node.
+ * Keep caller collections stable during snapshot capture. A witness attests only to that snapshot:
+ * changes to the cloth or active constraints require a new check.
  */
 suspend fun searchLengthwiseFold(
     problem: Problem,
@@ -54,16 +56,17 @@ suspend fun searchLengthwiseFold(
     val limit = FoldSearchLimit(budget, coroutineContext)
     val unsupported = LengthwiseFoldLayout.Warning(LengthwiseFoldLayout.Reason.UNSUPPORTED_INPUT)
     if (!limit.hasTime()) return budgetWarning()
-    if (problem.pieces.size !in 1..32 || problem.pieces.map { it.id }.toSet().size != problem.pieces.size ||
-        problem.grid.value !in 1..GEOMETRY_LIMIT || problem.pieceGap.value !in 0..GEOMETRY_LIMIT
+    val snapshot = problem.foldSnapshot() ?: return unsupported
+    if (snapshot.pieces.map { it.id }.toSet().size != snapshot.pieces.size ||
+        snapshot.grid.value !in 1..GEOMETRY_LIMIT || snapshot.pieceGap.value !in 0..GEOMETRY_LIMIT
     ) {
         return unsupported
     }
-    val byId = problem.pieces.associateBy { it.id }
+    val byId = snapshot.pieces.associateBy { it.id }
     val handledLinks = mutableSetOf<Link>()
     val cuts = mutableListOf<CutToPlace>()
     val seen = mutableSetOf<PieceId>()
-    for (piece in problem.pieces.sortedBy { it.id.value }) {
+    for (piece in snapshot.pieces.sortedBy { it.id.value }) {
         if (!limit.hasTime()) return budgetWarning()
         if (!seen.add(piece.id)) continue
         val twinId = piece.pairOf
@@ -94,8 +97,8 @@ suspend fun searchLengthwiseFold(
         if (orientations.isEmpty()) return unsupported
         cuts.add(HalfToPlace(piece, whole, orientations))
     }
-    val env = FoldEnvironment.prepare(problem, crease, slipGuard, handledLinks) ?: return unsupported
-    return FoldSearch(problem, crease, env, slipGuard, cuts, limit).run()
+    val env = FoldEnvironment.prepare(snapshot, crease, slipGuard, handledLinks) ?: return unsupported
+    return FoldSearch(snapshot, crease, env, slipGuard, cuts, limit).run()
 }
 
 private class FoldSearch(
@@ -125,7 +128,7 @@ private class FoldSearch(
         }
         return when {
             found && limit.hasTime() -> LengthwiseFoldLayout.Verified(
-                crease, placed.mapNotNull { it.half }, placed.mapNotNull { it.pair },
+                crease, placed.mapNotNull { it.half }.foldFrozenList(), placed.mapNotNull { it.pair }.foldFrozenList(),
             )
             limit.exhausted || !limit.hasTime() -> budgetWarning()
             else -> LengthwiseFoldLayout.Warning(LengthwiseFoldLayout.Reason.NO_WITNESS)

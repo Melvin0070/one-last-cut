@@ -47,8 +47,9 @@ fun verifyLengthwiseFold(
     slipGuard: Um,
 ): LengthwiseFoldCheck {
     val unsupported = LengthwiseFoldCheck.Warning(LengthwiseFoldCheck.Reason.UNSUPPORTED_INPUT)
-    val piece = problem.pieces.singleOrNull() ?: return unsupported
-    val environment = FoldEnvironment.prepare(problem, crease, slipGuard) ?: return unsupported
+    val snapshot = problem.foldSnapshot() ?: return unsupported
+    val piece = snapshot.pieces.singleOrNull() ?: return unsupported
+    val environment = FoldEnvironment.prepare(snapshot, crease, slipGuard) ?: return unsupported
     val whole = prepareFoldHalf(piece, crease) ?: return unsupported
     return environment.verify(piece, whole, turn, at)
 }
@@ -87,7 +88,7 @@ internal class FoldEnvironment private constructor(
         if (!clearsCloth(cut)) {
             return LengthwiseFoldCheck.Warning(LengthwiseFoldCheck.Reason.BLOCKED_LAYER)
         }
-        return LengthwiseFoldCheck.Verified(source, reflected, unfolded)
+        return LengthwiseFoldCheck.Verified(source.foldSnapshot(), reflected.foldSnapshot(), unfolded.foldSnapshot())
     }
 
     companion object {

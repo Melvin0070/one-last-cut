@@ -31,6 +31,44 @@ import kotlinx.coroutines.withContext
 
 class LengthwiseFoldPairTest {
     @Test
+    fun `fold input snapshot detaches nested caller collections`() {
+        val turns = mutableSetOf(Turn.DEG_0)
+        val creases = mutableListOf(crease)
+        val vertices = source.cutLine.vertices.toMutableList()
+        val obstacle = rect(12, 10, 14, 12).vertices.toMutableList()
+        val boundary = rect(0, 0, 16, 16).vertices.toMutableList()
+        val p = input(
+            source.copy(cutLine = PolygonUm(vertices), turns = turns), twin,
+            half.copy(fold = half.fold!!.copy(onto = creases)),
+        ).copy(cloth = PolygonUm(boundary), holes = listOf(PolygonUm(obstacle)))
+        val snapshot = requireNotNull(p.foldSnapshot())
+        listOf(vertices, obstacle, boundary).forEach { it.clear() }
+        turns.clear()
+        creases.clear()
+        assertEquals(source.cutLine, snapshot.pieces.first().cutLine)
+        assertEquals(setOf(Turn.DEG_0), snapshot.pieces.first().turns)
+        assertEquals(listOf(crease), snapshot.pieces.last().fold?.onto)
+        assertEquals(rect(0, 0, 16, 16), snapshot.cloth)
+        assertEquals(rect(12, 10, 14, 12), snapshot.holes.single())
+    }
+
+    @Test
+    fun `verified pair and half evidence cannot be changed through collection casts`() = runBlocking<Unit> {
+        val vertices = source.cutLine.vertices.toMutableList()
+        val p = input(source.copy(cutLine = PolygonUm(vertices)), twin, half)
+        val witness = assertIs<LengthwiseFoldLayout.Verified>(search(p))
+        vertices.clear()
+        val pair = witness.pairs.single()
+        val cut = witness.placements.single().cut
+        for (ring in listOf(pair.front.cut, pair.back.cut, cut.placedHalf, cut.reflectedHalf, cut.unfoldedCutLine)) {
+            assertTrue(ring.vertices.isNotEmpty())
+            assertFailsWith<UnsupportedOperationException> { (ring.vertices as MutableList).clear() }
+        }
+        assertFailsWith<UnsupportedOperationException> { (witness.placements as MutableList).clear() }
+        assertFailsWith<UnsupportedOperationException> { (witness.pairs as MutableList).clear() }
+    }
+
+    @Test
     fun `fold halves and a shifted asymmetric twin pair replay exactly on original layers`() = runBlocking<Unit> {
         val problem = input(source, twin, half).copy(links = listOf(Link.SameTurn(twin.id, source.id)))
         val result = assertIs<LengthwiseFoldLayout.Verified>(search(problem))
@@ -69,6 +107,20 @@ class LengthwiseFoldPairTest {
             search(p.copy(holes = listOf(lowerHole), edgeGuard = List(8) { Um(0) })),
         )
         warning(LengthwiseFoldLayout.Reason.NO_WITNESS, search(p, slip = mm(5)))
+    }
+
+    @Test
+    fun `proper 180 degree placements of shifted twins still reflect across the cloth crease`() = runBlocking<Unit> {
+        val p = input(source.copy(turns = setOf(Turn.DEG_180)), twin.copy(turns = setOf(Turn.DEG_180)))
+        val pair = assertIs<LengthwiseFoldLayout.Verified>(search(p)).pairs.single()
+        val reflection = TransformUm(translation = VecUm(Um(0), mm(16)), reflected = true)
+        assertEquals(pair.front.cut.vertices.toSet(), reflection.apply(pair.back.cut).valueOrNull()!!.vertices.toSet())
+        for (layer in listOf(pair.front, pair.back)) {
+            assertEquals(Turn.DEG_180, layer.turn)
+            val outline = p.pieces.single { it.id == layer.pieceId }.cutLine
+            val proper = TransformUm(Turn.DEG_180, VecUm(layer.at.x, layer.at.y))
+            assertEquals(proper.apply(outline).valueOrNull(), layer.cut)
+        }
     }
 
     @Test

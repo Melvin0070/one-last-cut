@@ -86,6 +86,28 @@ class FoldGeometryTest {
         }
     }
 
+    @Test
+    fun `bundled sleeves and bodice use the same lengthwise fold on roomy synthetic cloth`() = runBlocking<Unit> {
+        val pieces = draftReferenceBlouse().pieces.associateBy { it.id.value }
+        val sleeve = pieces.getValue("sleeve")
+        val twin = pieces.getValue("sleeve_r")
+        val turn = setOf(Turn.DEG_0)
+        val crease = LineUm(point(0, 550), point(1200, 550))
+        val sleeves = ready(draftFoldPair(twin, sleeve, turn, turn, emptyList(), emptyList()))
+        val half = ready(draftFoldHalf(pieces.getValue("front"), listOf(crease), turn, emptyList()))
+        val input = problem(half, rect(0, 0, 1200, 1100), guard = 2).copy(pieces = sleeves + half)
+        val witness = assertIs<LengthwiseFoldLayout.Verified>(
+            searchLengthwiseFold(input, crease, um(3), Budget(10_000, 100)),
+        )
+        assertEquals(half.id, witness.placements.single().pieceId)
+        val pair = witness.pairs.single()
+        assertEquals(setOf(sleeve.id, twin.id), setOf(pair.front.pieceId, pair.back.pieceId))
+        assertIs<FoldInput.Unsupported>(
+            draftFoldPair(twin.copy(mirrorOf = null), sleeve, turn, turn, emptyList(), emptyList()),
+        )
+        assertIs<FoldInput.Unsupported>(draftFoldPair(twin, sleeve, turn, turn, listOf(border), emptyList()))
+    }
+
     private fun draftReferenceBlouse(): DraftResult.Drafted {
         fun inches(value: Double) = Mm(value * 25.4)
         // The established M inputs from architecture 05 §5.1, not a claimed paper layout answer.

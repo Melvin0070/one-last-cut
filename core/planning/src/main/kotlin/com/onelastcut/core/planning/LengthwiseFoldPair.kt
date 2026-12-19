@@ -43,7 +43,7 @@ internal data class FoldPairOrientation(
     private fun place(piece: SolvePiece, at: PointUm): FoldPairLayer? {
         if (!at.isBounded() || turn !in piece.turns) return null
         val cut = TransformUm(turn, VecUm(at.x, at.y)).apply(piece.cutLine).valueOrNull() ?: return null
-        return FoldPairLayer(piece.id, turn, at, cut)
+        return FoldPairLayer(piece.id, turn, at, cut.foldSnapshot())
     }
 }
 
