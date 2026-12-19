@@ -33,7 +33,8 @@ class CameraJpeg internal constructor(
     val widthPx: Int,
     val heightPx: Int,
     val rotationDegrees: Int,
-    val timestampNanos: Long,
+    /** Raw proxy ImageInfo timestamp, which need not preserve exposure time or support sensor correlation. */
+    val proxyTimestampNanos: Long,
 )
 
 /**
@@ -221,7 +222,7 @@ private class CameraXBackend(
                                             widthPx = image.width,
                                             heightPx = image.height,
                                             rotationDegrees = image.imageInfo.rotationDegrees,
-                                            timestampNanos = image.imageInfo.timestamp,
+                                            proxyTimestampNanos = image.imageInfo.timestamp,
                                         ),
                                     )
                                 }
