@@ -39,7 +39,18 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
         return decide(problem, Limit(budget) { !context.isActive }, bandReferences)
     }
 
-    internal fun decide(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): Verdict {
+    internal fun decide(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): Verdict =
+        decide(problem, limit, bandReferences, GridKind.CAUTIOUS)
+
+    internal fun refineOnExactGrid(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): Verdict =
+        decide(problem, limit, bandReferences, GridKind.EXACT)
+
+    private fun decide(
+        problem: Problem,
+        limit: Limit,
+        bandReferences: List<BandReferenceSegment>,
+        candidateKind: GridKind,
+    ): Verdict {
         fun basis(proof: Proof) = SearchBasis(
             problem.grid, problem.pieces.flatMap { it.turns }.frozenSet(),
             problem.edgeGuard.maxByOrNull { it.value } ?: Um(0),
@@ -47,8 +58,9 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
         )
         fun unresolved(reason: String) = Verdict.Unresolved(basis(Proof.INCOMPLETE), reason)
         return try {
+            if (candidateKind == GridKind.EXACT) limit.requireRemainingNodes()
             val input = Inputs(problem, limit, bandReferences)
-            val witness = input.search(GridKind.CAUTIOUS, push)
+            val witness = input.search(candidateKind, push)
             if (witness != null) {
                 val layout = Layout(
                     witness.mapIndexed { i, anchor ->
@@ -58,6 +70,10 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
                 )
                 val slack = input.verify(layout)
                 Verdict.Fits(layout, FoldScheme.FLAT, slack, null, basis(Proof.SAFE_LAYOUT))
+            } else if (candidateKind == GridKind.EXACT) {
+                limit.poll()
+                // Even complete enumeration of this lattice cannot rule out off-lattice fits.
+                Verdict.Tight(basis(Proof.NONE_ON_GRID), emptyList())
             } else {
                 val relaxed = input.search(GridKind.GENEROUS, push)
                 limit.poll()

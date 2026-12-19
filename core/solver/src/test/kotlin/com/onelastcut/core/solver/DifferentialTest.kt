@@ -15,6 +15,7 @@ import java.io.File
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -23,18 +24,20 @@ class DifferentialTest {
     fun `seeded problems agree with coordinate enumeration and live Shapely when configured`() = runBlocking<Unit> {
         val run = differentialRun(System.getenv("OLC_SOLVER_ORACLE_CASES"), System.getenv("OLC_SOLVER_ORACLE_PYTHON"))
         val cases = generated(run.sampleCount)
+        val refinements = listOf(exactOnlyFixture(), exactOnlyFixture(shift = 1))
+        val oracleCases = cases + refinements.map { it.copy(grid = Um(2_500)) }
         val oracle = run.python?.let { python ->
             val root = generateSequence(File(".").canonicalFile) { it.parentFile }
                 .first { File(it, "tools/oracle/oracle.py").isFile }
             val input = File.createTempFile("solver-cases", ".jsonl")
             try {
-                input.writeText(cases.joinToString("\n", transform = ::oracleJson) + "\n")
+                input.writeText(oracleCases.joinToString("\n", transform = ::oracleJson) + "\n")
                 val script = File("src/test/resources/grid_oracle.py").canonicalPath
                 val process = ProcessBuilder(python, script, input.path)
                     .directory(root).redirectError(ProcessBuilder.Redirect.INHERIT).start()
                 val results = process.inputStream.bufferedReader().use { it.readLines() }
                 assertEquals(0, process.waitFor(), "Live oracle exited unsuccessfully; see its stderr")
-                assertEquals(cases.size, results.size)
+                assertEquals(oracleCases.size, results.size)
                 results
             } finally {
                 input.delete()
@@ -73,6 +76,19 @@ class DifferentialTest {
             maxSolverMillis = maxOf(maxSolverMillis, verdict.basis.millis, ordinary.basis.millis)
             maxSolverNodes = maxOf(maxSolverNodes, verdict.basis.nodes, ordinary.basis.nodes)
             compared++
+        }
+        oracle?.let { answers ->
+            for ((index, problem) in refinements.withIndex()) {
+                val result = BoundedGridCascade().decideWithBackgroundRefinement(problem, budget) {}
+                assertIs<Verdict.Tight>(result.foreground.verdict)
+                val actual = when (val refinement = result.refinement) {
+                    is Verdict.Fits -> "fits_intact"
+                    is Verdict.Tight -> "no_fit_on_grid"
+                    else -> error("Unexpected background verdict: $refinement")
+                }
+                assertEquals(answers[cases.size + index], actual, "Live Shapely background case $index")
+            }
+            println("liveBackground=${refinements.size} gridUm=2500")
         }
         run.assertComplete(compared, live)
         assertTrue(fits > 100 && misses > 100, "$fits fits, $misses misses")
