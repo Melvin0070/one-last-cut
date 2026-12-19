@@ -171,7 +171,9 @@ class StillCornerAuditTest {
     fun `mirrored views and degenerate or nonfinite corners are refused`() {
         val all = pixels()
         val mirrored = pixels { x, y -> camera(x, y).let { StillPixel(3500 - it.x, it.y) } }
-        val invalidCases = listOf(mirrored, all.change(3) { it.copy(y = 200.0) }, all.change(0) { it.copy(x = Double.NaN) })
+        val invalidCases = listOf(
+            mirrored, all.change(3) { it.copy(y = 200.0) }, all.change(0) { it.copy(x = Double.NaN) },
+        )
         for (invalid in invalidCases) {
             assertIs<StillCornerAudit.Refused>(auditStillCorners(invalid, world))
         }
