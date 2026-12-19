@@ -29,9 +29,10 @@ data class FlawStickerHsvSettings(
         val peak = maxOf(r, g, b)
         val delta = peak - minOf(r, g, b)
         // An achromatic pixel has no hue, even if the caller allows zero saturation.
-        if (delta == 0 || peak / 255.0 !in minValue..maxValue || delta.toDouble() / peak !in minSaturation..maxSaturation) {
-            return false
-        }
+        if (delta == 0) return false
+        val value = peak / 255.0
+        val saturation = delta.toDouble() / peak
+        if (value !in minValue..maxValue || saturation !in minSaturation..maxSaturation) return false
         val turn = when (peak) {
             r -> (g - b).toDouble() / delta
             g -> (b - r).toDouble() / delta + 2.0
