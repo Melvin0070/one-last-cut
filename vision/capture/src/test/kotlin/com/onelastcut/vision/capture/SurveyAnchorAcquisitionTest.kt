@@ -183,6 +183,37 @@ class SurveyAnchorAcquisitionTest {
     }
 
     @Test
+    fun `malformed still raster metadata never reaches the audit even after an earlier pass`() {
+        val original = still(2)
+        val invalid = listOf(
+            original.copy(meta = original.meta.copy(widthPx = 0)),
+            original.copy(meta = original.meta.copy(heightPx = -1)),
+            original.copy(rotationDegrees = 45),
+            original.copy(rotationDegrees = -90),
+            original.copy(rotationDegrees = 360),
+        )
+        for (bad in invalid) {
+            val session = SurveyAnchorAcquisition(draft)
+            assertTrue(session.onAudit(session.deliver(1), report(1)))
+            val request = session.capture()
+            assertTrue(session.onCapture(request, bad, hash(2)))
+            assertEquals(AnchorAcquisitionPhase.Refused(AnchorAcquisitionRefusal.InvalidStillRaster), session.phase)
+            assertFalse(session.onCapture(request, original, hash(2)))
+        }
+    }
+
+    @Test
+    fun `valid extent and CameraX quarter-turn metadata survive the audit handoff unchanged`() {
+        for (rotation in listOf(0, 90, 180, 270)) {
+            val original = still(1).copy(rotationDegrees = rotation)
+            val session = SurveyAnchorAcquisition(draft)
+            assertTrue(session.onCapture(session.capture(), original, hash(1)))
+            val audit = assertIs<AnchorAcquisitionPhase.AwaitingAudit>(session.phase)
+            assertEquals(original, audit.still)
+        }
+    }
+
+    @Test
     fun `partial capture cannot use relaxed coverage for an anchor`() {
         val session = SurveyAnchorAcquisition(draft)
         val partial = still(1).copy(partial = PartialDeclaration(setOf(TableSide.LEFT)))
