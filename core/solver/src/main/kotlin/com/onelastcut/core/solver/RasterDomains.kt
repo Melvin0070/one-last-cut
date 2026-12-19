@@ -79,9 +79,8 @@ internal class RasterDomains(private val input: Inputs, private val kind: GridKi
     fun build(): List<Domain> {
         val freeWindow = bounds.cells(h)
         val cautious = if (kind == GridKind.CAUTIOUS) {
-            val guards = input.cloth.holes.map { List(it.vertices.size) { input.guard } }
             grid.cloth(
-                input.cloth, List(input.cloth.outer.vertices.size) { input.guard }, guards,
+                input.cloth, input.outerGuards, input.holeGuards,
                 input.flaws.map { RasterFlaw(it, Um(0)) },
             ).valueOrEmpty()
         } else {
@@ -93,14 +92,14 @@ internal class RasterDomains(private val input: Inputs, private val kind: GridKi
             for (y in freeWindow.ys) {
                 for (x in freeWindow.xs) {
                     input.limit.poll()
-                    if (input.accepts(cell(x, y, h))) words.add(x, y)
+                    if (input.acceptsRelaxed(cell(x, y, h))) words.add(x, y)
                 }
             }
             words
         } else {
             null
         }
-        return input.problem.pieces.map { piece ->
+        return input.problem.pieces.mapIndexed { index, piece ->
             val anchors = buildList {
                 for (turn in piece.turns.sortedBy { it.ordinal }) {
                     input.limit.poll()
@@ -145,9 +144,11 @@ internal class RasterDomains(private val input: Inputs, private val kind: GridKi
                                 GridKind.GENEROUS -> mask.all { run -> checkNotNull(generous).covers(run, x, y) }
                                 GridKind.EXACT -> input.accepts(shape.regionAt(x, y, h))
                             }
-                            if (fits) {
+                            if (!fits) continue
+                            val anchor = Anchor(shape, x, y)
+                            if (kind == GridKind.GENEROUS || input.acceptsBorder(index, anchor)) {
                                 requireSolver(++totalAnchors <= 262_144, "Static anchor cap")
-                                add(Anchor(shape, x, y))
+                                add(anchor)
                             }
                         }
                     }

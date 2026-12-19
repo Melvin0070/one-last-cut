@@ -3,20 +3,24 @@ package com.onelastcut.core.solver
 import com.onelastcut.core.geometry.ClearanceResult
 import com.onelastcut.core.geometry.OffsetResult
 import com.onelastcut.core.geometry.PolygonRegionUm
+import com.onelastcut.core.geometry.TransformUm
 import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.geometry.isSeparatedFrom
 import com.onelastcut.core.geometry.minimumLayoutClearance
 import com.onelastcut.core.geometry.offset
 import com.onelastcut.core.model.Budget
+import com.onelastcut.core.model.ClothEdgeId
 import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.Layout
 import com.onelastcut.core.model.LayoutSolver
+import com.onelastcut.core.model.LineUm
 import com.onelastcut.core.model.Placement
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.SearchBasis
 import com.onelastcut.core.model.Um
+import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.Verdict
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.isActive
@@ -38,7 +42,7 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
             if (witness != null) {
                 val pieces = witness.map { it.shape.regionAt(it.x, it.y, input.h) }
                 if (!pieces.indices.all { i ->
-                        input.accepts(pieces[i]) && (0 until i).all { j ->
+                        input.acceptsWitness(i, witness[i], pieces[i]) && (0 until i).all { j ->
                             pieces[i].isSeparatedFrom(pieces[j], problem.pieceGap)
                         }
                     }
@@ -119,23 +123,28 @@ internal class Inputs(val problem: Problem, val limit: Limit) {
     val h = problem.grid.value
     val cloth = PolygonRegionUm(problem.cloth, problem.holes)
     val flaws = problem.flaws.map { PolygonRegionUm(it) }
-    val guard = problem.edgeGuard.firstOrNull() ?: Um(0)
+    val guard = problem.edgeGuard.maxByOrNull { it.value } ?: Um(0)
+    private val minimumGuard = problem.edgeGuard.minByOrNull { it.value } ?: Um(0)
+    private val guardedEdges: List<Pair<LineUm, Um>>
+    private val bands: Map<ClothEdgeId, BorderBandGeometry>
+    val outerGuards get() = problem.edgeGuard.take(problem.cloth.vertices.size)
+    val holeGuards: List<List<Um>>
 
     init {
         limit.poll()
         requireSolver(h in 1..COORDINATE_CAP && problem.pieceGap.value in 0..COORDINATE_CAP, "Invalid grid or gap")
         requireSolver(problem.pieces.size in 1..32 && problem.holes.size + problem.flaws.size <= 64, "Input size cap")
-        requireSolver(problem.links.isEmpty() && problem.bands.isEmpty(), "Border bands and links are unsupported")
+        requireSolver(problem.links.isEmpty(), "Links are unsupported")
         requireSolver(problem.pieces.all { it.turns.isNotEmpty() }, "Empty turn set")
         requireSolver(
-            problem.pieces.all { it.borderEdges.isEmpty() && it.fold == null && it.pairOf == null },
-            "Border, fold and pair constraints are unsupported",
+            problem.pieces.all { it.fold == null && it.pairOf == null },
+            "Fold and pair constraints are unsupported",
         )
         requireSolver(problem.pieces.map { it.id }.toSet().size == problem.pieces.size, "Duplicate piece IDs")
         requireSolver(
             problem.edgeGuard.size == problem.cloth.vertices.size + problem.holes.sumOf { it.vertices.size } &&
-                guard.value in 0..COORDINATE_CAP && problem.edgeGuard.all { it == guard },
-            "Invalid or non-uniform boundary guards",
+                problem.edgeGuard.all { it.value in 0..COORDINATE_CAP },
+            "Invalid boundary guards",
         )
         for (region in listOf(cloth) + flaws + problem.pieces.map { PolygonRegionUm(it.cutLine) }) {
             limit.poll()
@@ -145,10 +154,70 @@ internal class Inputs(val problem: Problem, val limit: Limit) {
                 "Malformed or out-of-range polygon",
             )
         }
+        var guardOffset = problem.cloth.vertices.size
+        holeGuards = problem.holes.map { hole ->
+            problem.edgeGuard.subList(guardOffset, guardOffset + hole.vertices.size).also { guardOffset += it.size }
+        }
+        guardedEdges = (listOf(problem.cloth) + problem.holes).flatMap { it.segments() }
+            .zip(problem.edgeGuard).filter { (_, distance) -> distance.value > 0 }
+        requireSolver(
+            problem.bands.size <= 64 && problem.bands.map { it.edge }.toSet().size == problem.bands.size,
+            "Invalid border band count or duplicate edge IDs",
+        )
+        val bandRegions = problem.bands.associate { band ->
+            limit.poll()
+            val region = PolygonRegionUm(band.polygon)
+            requireSolver(
+                band.polygon.vertices.size in 3..128 && region.offset(Um(0)) is OffsetResult.Offset &&
+                    PolygonRegionUm(problem.cloth).coversWithClearance(region),
+                "Invalid border band",
+            )
+            band.edge to band.polygon
+        }
+        val referenced = problem.pieces.flatMap { piece ->
+            requireSolver(piece.borderEdges.size <= 128, "Border rule cap")
+            piece.borderEdges.map { rule ->
+                limit.poll()
+                requireSolver(
+                    rule.edge.isBounded() && rule.edge.liesOn(piece.cutLine) &&
+                        rule.depth.value in 0..COORDINATE_CAP,
+                    "Invalid piece border edge or depth",
+                )
+                rule.band
+            }
+        }.toSet()
+        bands = referenced.associateWith { id ->
+            limit.poll()
+            BorderBandGeometry(problem.cloth, bandRegions[id] ?: throw Refusal("Unknown border band"))
+        }
     }
 
-    fun accepts(piece: PolygonRegionUm): Boolean = cloth.coversWithClearance(piece, guard) &&
+    fun acceptsRelaxed(piece: PolygonRegionUm): Boolean = cloth.coversWithClearance(piece, minimumGuard) &&
         flaws.all { it.isSeparatedFrom(piece) }
+
+    fun accepts(piece: PolygonRegionUm): Boolean {
+        if (!acceptsRelaxed(piece)) return false
+        if (guard == minimumGuard) return true
+        val edges = piece.outer.segments()
+        return guardedEdges.all { (boundary, distance) ->
+            limit.poll()
+            distance == minimumGuard || edges.all { boundary.clears(it, distance.value) }
+        }
+    }
+
+    fun acceptsBorder(index: Int, anchor: Anchor): Boolean {
+        val rules = problem.pieces[index].borderEdges
+        if (rules.isEmpty()) return true
+        val at = anchor.at(h)
+        val transform = TransformUm(anchor.shape.turn, VecUm(at.x, at.y))
+        return rules.all { rule ->
+            limit.poll()
+            bands.getValue(rule.band).matches(rule, transform)
+        }
+    }
+
+    fun acceptsWitness(index: Int, anchor: Anchor, piece: PolygonRegionUm): Boolean =
+        anchor.shape.turn in problem.pieces[index].turns && accepts(piece) && acceptsBorder(index, anchor)
 
     fun search(kind: GridKind, push: Boolean): List<Anchor>? {
         val domains = RasterDomains(this, kind).build()
@@ -156,7 +225,7 @@ internal class Inputs(val problem: Problem, val limit: Limit) {
             BooleanArray(problem.pieces.size) { j ->
                 val a = problem.pieces[i]
                 val b = problem.pieces[j]
-                a.cutLine == b.cutLine && a.turns == b.turns
+                a.cutLine == b.cutLine && a.turns == b.turns && a.borderEdges == b.borderEdges
             }
         }
         return BitSearch(domains, equivalent, kind, this, push).solve()
