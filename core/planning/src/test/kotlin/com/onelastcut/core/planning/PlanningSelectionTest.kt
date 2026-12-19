@@ -2,7 +2,11 @@ package com.onelastcut.core.planning
 
 import com.onelastcut.core.model.Change
 import com.onelastcut.core.model.FoldScheme
+import com.onelastcut.core.model.JoinId
+import com.onelastcut.core.model.JoinKind
+import com.onelastcut.core.model.JoinProposal
 import com.onelastcut.core.model.Layout
+import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.RectUm
 import com.onelastcut.core.model.SearchBasis
@@ -20,6 +24,7 @@ class PlanningSelectionTest {
         val winner = fit(10, 1)
         assertSame(winner, best(fit(11, 10), fit(9, 20), fit(10, 30, FoldScheme.FLAT), winner))
         assertSame(winner, best(fit(9, null), winner))
+        assertSame(winner, best(joined(JoinId("side")), winner))
     }
 
     @Test
@@ -32,10 +37,21 @@ class PlanningSelectionTest {
     fun `unknowns cannot decide a winner`() {
         assertIs<LayoutRanking.InsufficientEvidence>(rank(fit(10, 1), fit(10, null)))
         assertIs<LayoutRanking.InsufficientEvidence>(rank(fit(10, 1), fit(10, -1)))
+        assertIs<LayoutRanking.InsufficientEvidence>(rank(fit(10, 1), fit(10, 1).copy(distinctTapeOffsets = null)))
         assertIs<LayoutRanking.InsufficientEvidence>(rankLayouts(listOf(fit(10, 1)), Um(10), emptyList()))
         val tight = LayoutCandidate(Verdict.Tight(basis(Proof.NONE_ON_GRID), emptyList()), 0)
         val unresolved = LayoutCandidate(Verdict.Unresolved(basis(Proof.INCOMPLETE), "timeout"), 0)
         assertIs<LayoutRanking.NoVerifiedFit>(rank(tight, unresolved, fit(10, 1, proof = Proof.INCOMPLETE)))
+    }
+
+    @Test
+    fun `a joined witness only proves the requested named join`() {
+        val join = JoinId("side")
+        val witness = joined(join).verdict
+        val family = CertifiedMonotoneFamily(listOf(Change.AllowJoin(join)))
+        assertIs<RelaxationSelection.Found>(smallestRelaxation(noFit(), family) { witness })
+        assertIs<RelaxationSelection.Inconclusive>(smallestRelaxation(noFit(), family) { joined(JoinId("other")).verdict })
+        assertIs<RelaxationSelection.Inconclusive>(smallestRelaxation(noFit(), family(1)) { witness })
     }
 
     @Test
@@ -92,5 +108,13 @@ class PlanningSelectionTest {
         offsets,
     )
     private fun noFit() = Verdict.NoFit(basis(Proof.NONE_ANYWHERE), emptyList())
+    private fun joined(id: JoinId) = LayoutCandidate(
+        Verdict.FitsWithJoin(
+            Layout(emptyList(), emptyList(), null), FoldScheme.LENGTHWISE,
+            JoinProposal(id, JoinKind.HIDDEN, PieceId("back"), Um(1), emptyList(), "side"),
+            Um(10), basis(Proof.SAFE_LAYOUT),
+        ),
+        null,
+    )
     private fun basis(proof: Proof) = SearchBasis(Um(1), emptySet(), Um(2), Um(1), proof, 0, 0, 0)
 }
