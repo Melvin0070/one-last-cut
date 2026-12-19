@@ -46,7 +46,7 @@ internal sealed interface FlatMarkingResult {
 }
 
 /**
- * Renders the unchanged witness for a bounded subset, not a solver or a replacement for GuidanceBuilder.
+ * Renders an unchanged rectangle witness, not a solver or a replacement for GuidanceBuilder.
  * The caller supplies the original problem, its exact verified verdict, the corresponding drafts and the
  * approved physical pair of edges. This check cannot authenticate the source of those records.
  */
@@ -124,6 +124,13 @@ private fun renderVerifiedFlatMarking(
     val steps = MarkingSteps()
     steps.add(null, StepKind.REFERENCE, "mark.reference.flat_square", listOf(Reference.Border, Reference.Selvedge))
     val regions = mutableListOf<PolygonRegionUm>()
+    val markedRegions = mutableListOf<PolygonRegionUm>()
+    // Problem flaws have already been grown. A positive gap also forbids boundary-only contact.
+    val flawGap = Um(if (straightDraft) 1 else 0)
+    fun PolygonRegionUm.isSafeAgainst(others: List<PolygonRegionUm>): Boolean =
+        cloth.coversWithClearance(this, guard) && flaws.all { it.isSeparatedFrom(this, flawGap) } &&
+            others.all { it.isSeparatedFrom(this, problem.pieceGap) }
+
     for ((index, pose) in placements.withIndex()) {
         val draft = drafted.getValue(pose.pieceId)
         val packed = solved.getValue(pose.pieceId)
@@ -155,12 +162,7 @@ private fun renderVerifiedFlatMarking(
         if (!region.coversWithClearance(PolygonRegionUm(PolygonUm(seamRing)))) {
             return refuse(FlatMarkingRefusal.GEOMETRY)
         }
-        val flawGap = Um(if (straightDraft) 1 else 0)
-        if (!cloth.coversWithClearance(region, guard) || flaws.any { !it.isSeparatedFrom(region, flawGap) } ||
-            regions.any { !it.isSeparatedFrom(region, problem.pieceGap) }
-        ) {
-            return refuse(FlatMarkingRefusal.NOT_VERIFIED)
-        }
+        if (!region.isSafeAgainst(regions)) return refuse(FlatMarkingRefusal.NOT_VERIFIED)
         regions += region
 
         val args = mapOf("piece" to SpokenArg.Count(index + 1), "name" to SpokenArg.Term(draft.name))
@@ -168,9 +170,20 @@ private fun renderVerifiedFlatMarking(
         if (straightDraft) {
             // Flaws block the cut but are not missing material along a tape path. Holes are.
             if (!cloth.coversWorkArea(placedCut, referenceBounds)) return refuse(FlatMarkingRefusal.REFERENCES)
-            if (!steps.polygon(draft.id, placedCut.corners.first(), seamRing, cutRing, args)) {
-                return refuse(FlatMarkingRefusal.OFF_TAPE)
+            val tape = PolygonTape.from(placedCut.corners.first(), seamRing, cutRing)
+                ?: return refuse(FlatMarkingRefusal.OFF_TAPE)
+            val markedCut = tape.replay(tape.cut) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+            val markedSeam = tape.replay(tape.seam) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+            if (!cloth.coversWorkArea(markedCut.bounds(), referenceBounds)) {
+                return refuse(FlatMarkingRefusal.REFERENCES)
             }
+            val markedRegion = PolygonRegionUm(PolygonUm(markedCut))
+            if (!markedRegion.coversWithClearance(PolygonRegionUm(PolygonUm(markedSeam)))) {
+                return refuse(FlatMarkingRefusal.GEOMETRY)
+            }
+            if (!markedRegion.isSafeAgainst(markedRegions)) return refuse(FlatMarkingRefusal.NOT_VERIFIED)
+            markedRegions += markedRegion
+            steps.polygon(draft.id, tape, args)
             continue
         }
 
@@ -217,35 +230,50 @@ private fun renderVerifiedFlatMarking(
     return FlatMarkingResult.Ready(MarkingPlan(null, steps.finish(cutLast = straightDraft)))
 }
 
-private fun MarkingSteps.polygon(
-    id: PieceId,
-    anchor: PointUm,
-    seam: List<PointUm>,
-    cut: List<PointUm>,
-    args: Map<String, SpokenArg>,
-): Boolean {
-    val anchorTape = tape(anchor.x.value, anchor.y.value) ?: return false
-    val tapes = (seam + cut).map { at ->
-        tape(at.x.value - anchor.x.value, at.y.value - anchor.y.value) ?: return false
+private class PolygonTape private constructor(
+    val anchor: List<TapeDistance>,
+    val seam: List<List<TapeDistance>>,
+    val cut: List<List<TapeDistance>>,
+) {
+    fun replay(ring: List<List<TapeDistance>>): List<PointUm>? = ring.map { distances ->
+        point(
+            (anchor[0].count.toLong() + distances[0].count) * EIGHTH_UM,
+            (anchor[1].count.toLong() + distances[1].count) * EIGHTH_UM,
+        ).takeIf(PointUm::inRange) ?: return null
     }
+
+    companion object {
+        fun from(anchor: PointUm, seam: List<PointUm>, cut: List<PointUm>): PolygonTape? {
+            // Work-area validation already established nonnegative bounded coordinates. Odd-sized
+            // eighths have no integral tie: remainders 0..1587 go down, 1588..3174 go up.
+            fun nearest(value: Long) = (value + EIGHTH_UM / 2) / EIGHTH_UM * EIGHTH_UM
+            val anchorTape = tape(nearest(anchor.x.value), nearest(anchor.y.value)) ?: return null
+            fun offsets(ring: List<PointUm>): List<List<TapeDistance>>? = ring.map { at ->
+                tape(at.x.value - anchor.x.value, at.y.value - anchor.y.value) ?: return null
+            }
+            return PolygonTape(anchorTape, offsets(seam) ?: return null, offsets(cut) ?: return null)
+        }
+    }
+}
+
+private fun MarkingSteps.polygon(id: PieceId, tape: PolygonTape, args: Map<String, SpokenArg>) {
     add(
         id, StepKind.ANCHOR, "anchor.flat_polygon_square", listOf(Reference.Border, Reference.Selvedge),
-        anchorTape, args + axes(anchorTape),
+        tape.anchor, args + axes(tape.anchor),
     )
-    val refs = tapes.mapIndexed { index, distances ->
+    val refs = (tape.seam + tape.cut).mapIndexed { index, distances ->
         val number = takePointNumber()
-        val key = if (index < seam.size) "mark.flat_polygon.seam_vertex" else "mark.flat_polygon.cut_vertex"
+        val key = if (index < tape.seam.size) "mark.flat_polygon.seam_vertex" else "mark.flat_polygon.cut_vertex"
         add(
             id, StepKind.POINT, key, List(2) { Reference.PieceCorner }, distances,
             args + axes(distances) + ("point" to SpokenArg.Count(number)),
         )
         Reference.Point(number.toString())
     }
-    val cutRefs = refs.drop(seam.size)
-    add(id, StepKind.REFERENCE, "mark.flat_polygon.close_seam", refs.take(seam.size), args = args)
+    val cutRefs = refs.drop(tape.seam.size)
+    add(id, StepKind.REFERENCE, "mark.flat_polygon.close_seam", refs.take(tape.seam.size), args = args)
     add(id, StepKind.REFERENCE, "mark.flat_polygon.close_cut", cutRefs, args = args)
     add(id, StepKind.CUT, "cut.flat_polygon", cutRefs, args = args)
-    return true
 }
 
 private fun PolygonRegionUm.coversWorkArea(cutBounds: Rectangle, referenceBounds: PointUm): Boolean {

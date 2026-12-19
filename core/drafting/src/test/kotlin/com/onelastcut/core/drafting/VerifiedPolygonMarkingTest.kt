@@ -160,6 +160,55 @@ class VerifiedPolygonMarkingTest {
         assertTrue(region(-1).isSeparatedFrom(region(11 * 3175L + 1), gap))
         assertTrue(!region(0).isSeparatedFrom(region(11 * 3175L), gap))
         assertEquals(FlatMarkingRefusal.NOT_VERIFIED, f.reason(problem, verdict))
+
+        val safeGap = Um(3175)
+        val safe = assertIs<FlatMarkingResult.Ready>(
+            f.marking(problem.copy(pieceGap = safeGap), verdict.copy(basis = verdict.basis.copy(pieceGap = safeGap))),
+        ).plan.steps
+        assertEquals(listOf(point(58, 50), point(69, 50)), safe.filter { it.kind == StepKind.ANCHOR }.map { it.readFrom(point(0, 0)) })
+        assertTrue(safe.takeLast(2).all { it.kind == StepKind.CUT })
+    }
+
+    @Test
+    fun `safe original refuses when snapped cut touches a grown flaw or violates the cloth guard`() {
+        val f = Panel()
+        val pose = f.pose.copy(at = f.pose.at.translated(1, 1))
+        val verdict = f.fit.copy(layout = f.fit.layout.copy(placements = listOf(pose)))
+        val original = PolygonRegionUm(PolygonUm(f.expectedCut.map { it.translated(1, 1) }))
+        val snapped = PolygonRegionUm(PolygonUm(f.expectedCut))
+        assertIs<FlatMarkingResult.Ready>(f.marking(verdict = verdict))
+
+        val flaw = rect(57, 52, 58, 53)
+        assertTrue(PolygonRegionUm(flaw).isSeparatedFrom(original, Um(1)))
+        assertTrue(PolygonRegionUm(flaw).isSeparatedFrom(snapped))
+        assertTrue(!PolygonRegionUm(flaw).isSeparatedFrom(snapped, Um(1)))
+        assertEquals(FlatMarkingRefusal.NOT_VERIFIED, f.reason(f.problem.copy(flaws = listOf(flaw)), verdict))
+
+        val guard = Um(50 * 3175L + 1)
+        val guarded = f.problem.copy(edgeGuard = List(4) { guard })
+        assertTrue(PolygonRegionUm(guarded.cloth).coversWithClearance(original, guard))
+        assertTrue(!PolygonRegionUm(guarded.cloth).coversWithClearance(snapped, guard))
+        assertEquals(FlatMarkingRefusal.NOT_VERIFIED, f.reason(guarded, verdict.copy(basis = verdict.basis.copy(guard = guard))))
+    }
+
+    @Test
+    fun `snapped tape area cannot extend past a finite reference or over a hole`() {
+        val f = Panel()
+        val pose = f.pose.copy(at = f.pose.at.translated(-1, 0))
+        val verdict = f.fit.copy(layout = f.fit.layout.copy(placements = listOf(pose)))
+        val end = point(68, 0).translated(-1, 0)
+        val step = point(68, 20).translated(-1, 0)
+        val cloth = PolygonUm(listOf(point(0, 0), end, step, point(160, 20), point(160, 120), point(0, 120)))
+        val references = f.references.copy(selvedge = LineUm(point(0, 0), end))
+        assertEquals(
+            FlatMarkingRefusal.REFERENCES,
+            f.reason(f.problem.copy(cloth = cloth, edgeGuard = List(6) { f.guard }), verdict, references = references),
+        )
+
+        val hole = PolygonUm(rect(68, 10, 69, 12).vertices.map { it.translated(-1, 0) })
+        val problem = f.problem.copy(holes = listOf(hole), edgeGuard = List(8) { f.guard })
+        assertTrue(PolygonRegionUm(problem.cloth, problem.holes).coversWithClearance(PolygonRegionUm(PolygonUm(f.expectedCut)), f.guard))
+        assertEquals(FlatMarkingRefusal.REFERENCES, f.reason(problem, verdict))
     }
 
     @Test

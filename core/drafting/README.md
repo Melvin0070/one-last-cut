@@ -15,8 +15,14 @@ from the approved edges and measure each numbered point from it along the two cl
 through the points in the specified order, using a straightedge, before cutting anything. Where both outlines share a
 vertex, their labels designate the same physical mark. The cut loop already includes allowances.
 
-Only exact eighth-inch distances are emitted. Rounding, folds, curves, darts, pairs, joins, partially completed orders,
-and border or print matching are not supported. No app, localized prompts, or physical paper trial is included.
+Only exact eighth-inch distances are emitted. For a trusted straight draft, the measuring corner can move to the nearest
+1/8 inch on each axis (half-up, using 3175 µm per eighth). Every seam and cut offset from that corner must already be an
+exact eighth. The two outlines move together without changing allowances, dimensions or shape. Both the original and
+replayed layouts must independently pass the reference, work-area and geometry checks, including gaps between replayed
+pieces. The piece-only rectangle path still refuses off-tape placements. No post-snap solver proof or clearance is reported.
+
+Folds, curves, darts, pairs, joins, partially completed orders, and border or print matching are not supported. No app,
+localized prompts, or physical paper trial is included.
 
 T-301 takes a JSON document as text using `TemplateLoader.load`. It returns a parsed
 `Template` or `Invalid(field, reason)`. Paths are relative to the document root
