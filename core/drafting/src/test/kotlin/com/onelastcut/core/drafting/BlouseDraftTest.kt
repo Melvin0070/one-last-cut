@@ -354,6 +354,35 @@ class BlouseDraftTest {
     }
 
     @Test
+    fun bundledEnvelopeUsesTheSameNominalMarksAsDrawnWithoutChangingSolverGeometry() {
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        for (row in REFERENCE) {
+            val order = row.order()
+            val envelope = assertIs<DraftResult.Drafted>(bundled.draft(order)).pieces.associateBy { it.id }
+            val drawn = assertIs<DraftResult.Drafted>(bundled.draft(order.drawn())).pieces.associateBy { it.id }
+            val baseline = draft(order).associateBy { it.id }
+            assertEquals(baseline.keys, envelope.keys)
+            assertEquals(drawn.keys, envelope.keys)
+            for (piece in envelope.values) {
+                val other = drawn.getValue(piece.id)
+                val original = baseline.getValue(piece.id)
+                val label = "${row.size} ${piece.id.value}"
+                assertEquals(original, piece.copy(draftPoints = original.draftPoints), "$label envelope geometry")
+                assertTrue(piece.seamLine.vertices.size < other.seamLine.vertices.size, label)
+                assertEquals(piece.draftPoints.size, piece.draftPoints.map { it.id }.toSet().size, label)
+                val edges = if (piece.foldEdge == null) listOf("cap") else listOf("neck", "armhole")
+                for (edge in edges) {
+                    assertTrue(piece.draftPoints.count { it.edges == setOf(edge) } > 2, "$label $edge samples")
+                }
+                assertEquals(other.draftPoints, piece.draftPoints, "$label nominal marks")
+                for (mark in original.draftPoints) {
+                    assertEquals(mark, piece.draftPoints.single { it.id == mark.id }, "$label ${mark.id}")
+                }
+            }
+        }
+    }
+
+    @Test
     fun drawnCapMarksFollowTheNominalQuadraticsWithoutSolverPaddingOrClosures() {
         val order = REFERENCE[1].order()
         val sleeves = draft(order.drawn()).filter { it.id.value in setOf("sleeve", "sleeve_r") }
