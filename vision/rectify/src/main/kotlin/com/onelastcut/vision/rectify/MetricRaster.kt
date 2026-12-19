@@ -75,7 +75,9 @@ internal fun warpMetricRaster(
     val sourcePixels = sourceWidth.toLong() * sourceHeight
     if (sourceWidth !in 1..MAX_AXIS || sourceHeight !in 1..MAX_AXIS || sourcePixels > MAX_SOURCE_PIXELS ||
         source.size.toLong() != sourcePixels * RGBA_CHANNELS
-    ) return refuse(MetricRasterRefusal.INVALID_SOURCE)
+    ) {
+        return refuse(MetricRasterRefusal.INVALID_SOURCE)
+    }
 
     val xMin = bounds.xMin.value
     val yMax = bounds.yMax.value
