@@ -109,6 +109,7 @@ class CameraXSessionTest {
             val jpeg = assertIs<CameraOutcome.Available<CameraJpeg>>(outcomes.single()).value
             assertContentEquals(byteArrayOf(1, 2, 3, 4), jpeg.bytes)
             assertEquals(2, frame.buffer.position())
+            assertEquals(4, frame.buffer.limit())
             assertEquals(listOf(4000, 3000, 90), listOf(jpeg.widthPx, jpeg.heightPx, jpeg.rotationDegrees))
             assertEquals(1234L, jpeg.proxyTimestampNanos)
             assertEquals(CameraSessionState.Idle, session.state.value)
@@ -148,6 +149,27 @@ class CameraXSessionTest {
         ready(session)
         val outcomes = mutableListOf<CameraOutcome<CameraJpeg>>()
         val frame = JpegProxy(ImageFormat.YUV_420_888)
+        session.takePicture {
+            assertEquals(1, frame.closes)
+            outcomes += it
+        }
+        provider.shots.single().deliver(frame)
+        drainMain()
+        assertEquals(CameraOutcome.Failed(CameraFailure.STILL), outcomes.single())
+        assertEquals(CameraSessionState.Failed(CameraFailure.STILL), session.state.value)
+        assertEquals(provider.bound, provider.released.single())
+    }
+
+    @Test
+    fun `empty JPEG is refused and closed before callback`() = refusesJpegSize(0)
+
+    @Test
+    fun `oversized JPEG is refused and closed before callback`() = refusesJpegSize(24 * 1024 * 1024 + 1)
+
+    private fun refusesJpegSize(size: Int) = withSession { session ->
+        ready(session)
+        val frame = JpegProxy(buffer = ByteBuffer.allocate(size))
+        val outcomes = mutableListOf<CameraOutcome<CameraJpeg>>()
         session.takePicture {
             assertEquals(1, frame.closes)
             outcomes += it
@@ -209,9 +231,14 @@ class CameraXSessionTest {
         fun deliver(frame: ImageProxy) = executor.execute { callback.onCaptureSuccess(frame) }
     }
 
-    private class JpegProxy(override val format: Int = ImageFormat.JPEG) : ImageProxy {
+    private class JpegProxy(
+        override val format: Int = ImageFormat.JPEG,
+        val buffer: ByteBuffer = ByteBuffer.allocateDirect(8).put(byteArrayOf(1, 2, 3, 4)).apply {
+            limit(4)
+            position(2)
+        },
+    ) : ImageProxy {
         var closes = 0
-        val buffer = ByteBuffer.allocateDirect(4).put(byteArrayOf(1, 2, 3, 4)).apply { position(2) }
         private val plane = object : ImageProxy.PlaneProxy {
             override val buffer get() = this@JpegProxy.buffer
             override val pixelStride = 1
@@ -221,7 +248,7 @@ class CameraXSessionTest {
         override fun close() {
             closes++
             assertEquals(Looper.getMainLooper(), Looper.myLooper())
-            buffer.put(0, 0)
+            if (buffer.limit() > 0) buffer.put(0, 0)
         }
 
         override val cropRect get() = Rect(0, 0, width, height)
