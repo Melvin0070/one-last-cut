@@ -363,6 +363,119 @@ class BlouseDraftTest {
         assertEquals(listOf("back"), result.errors.map { it.field })
     }
 
+    @Test
+    fun frontWaistDartUsesExactIntakeTransitionsInBothInputUnits() {
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        val units = listOf<(Double) -> Mm>(::inch, { Mm(it * 2.54 * 10) })
+        val cases = listOf(
+            40.0 to 1.0, 32.000001 to 1.0, 32.0 to 1.0, 31.999999 to 2.0,
+            30.000001 to 2.0, 30.0 to 2.0, 29.999999 to 3.0, 22.0 to 3.0,
+        )
+        for (toMm in units) {
+            for ((waist, intake) in cases) {
+                val order = REFERENCE[1].order()
+                val measured = order.copy(
+                    measurements =
+                    order.measurements + mapOf("B" to toMm(36.0), "W" to toMm(waist)),
+                )
+                for (input in listOf(measured, measured.drawn())) {
+                    val front = assertIs<DraftResult.Drafted>(bundled.draft(input)).pieces.single {
+                        it.id.value ==
+                            "front"
+                    }
+                    val original = draft(input).single { it.id.value == "front" }
+                    val marks = front.draftPoints.filter { it.textKey.startsWith("mark.dart") }
+                    assertEquals(original, front.copy(draftPoints = front.draftPoints - marks.toSet()))
+                    assertEquals(3, marks.size, "waist $waist, ${input.options.curveMode}")
+                    val (left, centre, right) = marks.sortedBy { it.at.x.value }
+                    assertEquals("mark.dart_centre", centre.textKey)
+                    assertEquals("mark.dart_intake", left.textKey)
+                    assertEquals("mark.dart_intake", right.textKey)
+                    assertEquals(95.25, centre.at.x.value, 0.001)
+                    assertEquals(intake * 25.4, right.at.x.value - left.at.x.value, 0.001)
+                    assertEquals(centre.at.x.value, (left.at.x.value + right.at.x.value) / 2, 0.001)
+                    for (mark in marks) {
+                        assertEquals(setOf("hem"), mark.edges)
+                        assertEquals(front.point("CFW").y, mark.at.y)
+                        assertTrue(mark.at.x.value > 0 && mark.at.x.value < front.point("WP").x.value)
+                        assertTrue(mark.at !in front.seamLine.vertices)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun frontWaistDartKeepsInclusiveIntakeWhenUnitConversionMovesTheDifferenceUp() {
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        val cases = listOf(
+            Triple(Mm(30.01 * 2.54 * 10), Mm(26.01 * 2.54 * 10), 25.4),
+            Triple(inch(30.0), inch(24.0), 50.8),
+        )
+        for ((bust, waist, intakeMm) in cases) {
+            val order = REFERENCE[1].order()
+            val input = order.copy(measurements = order.measurements + mapOf("B" to bust, "W" to waist))
+            val front = assertIs<DraftResult.Drafted>(bundled.draft(input)).pieces.single { it.id.value == "front" }
+            val (left, right) = front.draftPoints.filter { it.textKey == "mark.dart_intake" }.sortedBy { it.at.x.value }
+            assertEquals(intakeMm, right.at.x.value - left.at.x.value, 0.001)
+        }
+    }
+
+    @Test
+    fun frontWaistDartOmittedOutsideSourcedBustBands() {
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        for (bust in listOf(Mm(711.2), inch(29.999999), inch(45.0), Mm(1219.2))) {
+            val order = REFERENCE[1].order()
+            val input = order.copy(measurements = order.measurements + mapOf("B" to bust, "SH" to inch(13.0)))
+            val result = assertIs<DraftResult.Drafted>(bundled.draft(input))
+            assertTrue(result.warnings.any { it.field == "B" && it.message.textKey == "draft.no_apex" })
+            val front = result.pieces.single { it.id.value == "front" }
+            assertTrue(front.draftPoints.none { it.textKey.startsWith("mark.dart") })
+        }
+    }
+
+    @Test
+    fun frontWaistDartCentreFollowsEachSourcedBustBand() {
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        val cases = listOf(
+            30.0 to 3.25, 32.999999 to 3.25, 33.0 to 3.5, 36.0 to 3.75, 39.0 to 4.0, 42.0 to 4.25,
+            44.999999 to 4.25,
+        )
+        for ((bust, offset) in cases) {
+            val order = REFERENCE[1].order()
+            val input = order.copy(measurements = order.measurements + mapOf("B" to inch(bust), "W" to inch(22.0)))
+            val front = assertIs<DraftResult.Drafted>(bundled.draft(input)).pieces.single { it.id.value == "front" }
+            assertEquals(offset * 25.4, front.draftPoints.single { it.textKey == "mark.dart_centre" }.at.x.value, 0.001)
+        }
+    }
+
+    @Test
+    fun frontWaistDartDoesNotLabelAnUnusableHem() {
+        val source = templateSource()
+        val order = REFERENCE[1].order()
+        for (modified in listOf(
+            source.replace(
+                "\"CFW\": [\n          0,\n          \"frontL\"",
+                "\"CFW\": [\n          0,\n          \"frontL-1\"",
+            ),
+            source.replace(
+                "\"WP\": [\n          \"waistX\",\n          \"frontL\"",
+                "\"WP\": [\n          4,\n          \"frontL\"",
+            ),
+        )) {
+            assertTrue(modified != source)
+            val template = assertIs<TemplateLoadResult.Loaded>(TemplateLoader.load(modified)).template
+            val spec = template.pieces.getValue("front")
+            val result = assertIs<DraftResult.Drafted>(drafter(modified).draft(order))
+            val front = result.pieces.single { it.id.value == "front" }
+            val points = front.draftPoints.associate { mark ->
+                mark.id to
+                    PointUm(Um((mark.at.x.value * 1000).roundToLong()), Um((mark.at.y.value * 1000).roundToLong()))
+            }
+            assertEquals(null, frontWaistDartMarks(spec, points, order.measurements))
+        }
+    }
+
     private fun Order.drawn() = copy(options = options.copy(curveMode = CurveMode.DRAWN))
 
     private fun draft(order: Order): List<Piece> {
