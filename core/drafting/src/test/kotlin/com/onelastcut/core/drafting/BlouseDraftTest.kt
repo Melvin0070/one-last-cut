@@ -127,6 +127,69 @@ class BlouseDraftTest {
     }
 
     @Test
+    fun bindingUsesOnlyNominalNeckAndLeavesOtherPiecesUnchanged() {
+        val order = REFERENCE[1].order()
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        for (mode in CurveMode.entries) {
+            val base = order.copy(options = order.options.copy(curveMode = mode))
+            val optedIn = base.withBinding()
+            val original = assertIs<DraftResult.Drafted>(bundled.draft(base))
+            val changed = assertIs<DraftResult.Drafted>(bundled.draft(optedIn))
+            val binding = changed.pieces.single { it.id.value == "binding" }
+            assertEquals(original, changed.copy(pieces = changed.pieces - binding))
+            assertEquals(38.1, binding.cutLine.vertices.width())
+            assertEquals(binding.seamLine, binding.cutLine)
+            assertEquals(Axis.Y, binding.grain)
+            assertEquals(Turn.entries.toSet(), binding.turns)
+            assertEquals(null, binding.foldEdge)
+            assertEquals(null, binding.mirrorOf)
+            assertTrue(binding.cutLine.vertices.winding() > 0)
+            // Architecture 05 §§3.1/3.3: same marked neck in both modes, even when the solver uses chords.
+            // The orthogonal control legs total 5 + 7 in front and 5 + 5.5 in back; double each and add 1 in.
+            assertEquals(1168.4, binding.cutLine.vertices.height())
+            val wider = EdgeAllowances(order.allowances.byClass + (AllowanceClass.NECK to inch(0.5)))
+            val withAllowance = assertIs<DraftResult.Drafted>(bundled.draft(optedIn.copy(allowances = wider)))
+            assertEquals(binding, withAllowance.pieces.single { it.id.value == "binding" })
+        }
+    }
+
+    @Test
+    fun oversizedBindingRefusesBothCurveModesWithoutAffectingOptOut() {
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        val order = REFERENCE[2].order()
+        for (mode in CurveMode.entries) {
+            val deep = order.copy(
+                options = order.options.copy(curveMode = mode),
+                measurements = order.measurements + mapOf("SH" to inch(18.0), "FND" to inch(10.0), "BND" to inch(10.0)),
+            )
+            assertIs<DraftResult.Drafted>(bundled.draft(deep))
+            val invalid = assertIs<DraftResult.Invalid>(bundled.draft(deep.withBinding()))
+            assertEquals(listOf("binding"), invalid.errors.map { it.field })
+
+            val narrower = deep.copy(measurements = deep.measurements + ("FND" to inch(5.0)))
+            val result = assertIs<DraftResult.Drafted>(bundled.draft(narrower.withBinding()))
+            val binding = result.pieces.single { it.id.value == "binding" }
+            assertEquals(38.1, binding.cutLine.vertices.width())
+            assertEquals(1498.6, binding.cutLine.vertices.height())
+        }
+    }
+
+    @Test
+    fun bindingLeavesCustomAndUnsupportedOptionsInvalid() {
+        val order = REFERENCE[1].order().withBinding()
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        fun fields(result: DraftResult) = assertIs<DraftResult.Invalid>(result).errors.map { it.field }.toSet()
+        assertEquals(setOf("optionalPieces"), fields(drafter().draft(order)))
+        val unknown = order.copy(options = order.options.copy(optionalPieces = setOf("binding", "unknown")))
+        assertEquals(setOf("optionalPieces"), fields(bundled.draft(unknown)))
+        val piping = order.copy(options = order.options.copy(borderEdges = setOf(BorderChoice("neck_piping"))))
+        assertEquals(setOf("borderEdges"), fields(bundled.draft(piping)))
+        assertTrue("FND" in fields(bundled.draft(order.copy(measurements = order.measurements - "FND"))))
+    }
+
+    private fun Order.withBinding() = copy(options = options.copy(optionalPieces = setOf("binding")))
+
+    @Test
     fun sleeveAndBorderVariantsAndOptionalPattiChangeOnlyRelevantPieces() {
         val order = REFERENCE[1].order()
         val original = draft(order).associateBy { it.id }

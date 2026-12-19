@@ -5,6 +5,7 @@ import com.onelastcut.core.geometry.PolygonRegionUm
 import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.geometry.offsetEdges
 import com.onelastcut.core.model.AllowanceClass
+import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.DraftPoint
 import com.onelastcut.core.model.DraftResult
@@ -51,7 +52,7 @@ class TemplateDrafter private constructor(
         }
         val validation = MeasurementValidator.validate(template, measurements)
         val errors = validation.errors.toMutableList()
-        if (options.optionalPieces.any { template.pieces[it]?.optional != true }) {
+        if (options.optionalPieces.any { template.pieces[it]?.optional != true && !(bundledBlouse && it == BINDING) }) {
             errors += error("optionalPieces", "unsupported")
         }
         if (options.borderEdges.any { it !in template.variants.borders }) errors += error("borderEdges", "unsupported")
@@ -100,8 +101,47 @@ class TemplateDrafter private constructor(
                 }
             }
         }
+        if (bundledBlouse && BINDING in options.optionalPieces && errors.isEmpty()) {
+            val binding = binding(evaluator)
+            if (binding == null) errors += error(BINDING, "geometry") else pieces += binding
+        }
         if (pieces.map { it.id }.toSet().size != pieces.size) errors += error("pieces", "duplicate_id")
         return if (errors.isEmpty()) DraftResult.Drafted(pieces, validation.warnings) else DraftResult.Invalid(errors)
+    }
+
+    private fun binding(evaluator: Evaluator): Piece? {
+        val front = nominalHalfNeckBound("front", evaluator) ?: return null
+        val back = nominalHalfNeckBound("back", evaluator) ?: return null
+        val length = Um(2 * (front.value + back.value) + ONE_INCH_UM)
+        val width = Um(3 * ONE_INCH_UM / 2)
+        if (length.value > LIMIT_UM || width.value > LIMIT_UM) return null
+        val zero = Um(0)
+        val vertices = listOf(PointUm(zero, zero), PointUm(width, zero), PointUm(width, length), PointUm(zero, length))
+        val outline = Polygon(vertices.map { it.mm() })
+        val edges = listOf("top", "right", "bottom", "left")
+        val marks = listOf("TL", "TR", "BR", "BL").mapIndexed { index, corner ->
+            DraftPoint(corner, outline.vertices[index], setOf(edges[(index + 3) % 4], edges[index]), "mark.corner")
+        }
+        return Piece(
+            PieceId(BINDING), BINDING, outline, outline, null, null, Axis.Y, Turn.entries.toSet(),
+            emptySet(), null, marks,
+        )
+    }
+
+    private fun nominalHalfNeckBound(id: String, evaluator: Evaluator): Um? {
+        val body = template.pieces[id] ?: return null
+        val neck = body.edges.singleOrNull { it.id == "neck" } ?: return null
+        val shape = neck.shape as? EdgeShape.Concave ?: return null
+        val start = body.points[neck.from]?.let(evaluator::point) ?: return null
+        val end = body.points[neck.to]?.let(evaluator::point) ?: return null
+        val control = evaluator.point(shape.control) ?: return null
+        if (control.x != end.x || control.y != start.y) return null
+        if (start.x.value >= end.x.value || start.y.value <= end.y.value) return null
+        // Architecture 05 §3.3 marks the nominal quadratic even when ENVELOPE packs a chord.
+        // Integrating the triangle inequality for its derivative bounds arc length by the
+        // two control legs. These legs are orthogonal axis segments, exact in draft Um,
+        // so neither floating-point arc estimation nor rounded chords can shorten the strip.
+        return Um(end.x.value - start.x.value + start.y.value - end.y.value)
     }
 
     private fun construct(
@@ -219,6 +259,8 @@ class TemplateDrafter private constructor(
 }
 
 private val zeroAllowances = setOf(AllowanceClass.NONE, AllowanceClass.FOLD)
+private const val BINDING = "binding"
+private const val ONE_INCH_UM = 25_400L
 private const val LIMIT_MM = 60 * MM_PER_INCH
 private const val LIMIT_UM = 1_524_000L
 
