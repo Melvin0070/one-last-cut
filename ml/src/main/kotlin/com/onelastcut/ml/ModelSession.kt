@@ -48,8 +48,15 @@ internal class ModelSession<Model : Any, Input, Output>(
     private var releaseFailure: IOException? = null
     private var unexpectedReleaseFailure: Throwable? = null
 
-    suspend fun run(input: Input): SessionResult<Output> = withContext(dispatcher) {
-        gate.withLock { runLocked(input) }
+    suspend fun run(input: Input, releaseAfter: Boolean = false): SessionResult<Output> = withContext(dispatcher) {
+        gate.withLock {
+            val result = runLocked(input)
+            if (releaseAfter && result is SessionResult.Ok) {
+                releaseLoaded()?.let { SessionResult.ReleaseFailed(it) } ?: result
+            } else {
+                result
+            }
+        }
     }
 
     private suspend fun runLocked(input: Input): SessionResult<Output> {
@@ -99,11 +106,14 @@ internal class ModelSession<Model : Any, Input, Output>(
     suspend fun close(): SessionResult<Unit> {
         // Publish departure before queueing so even earlier waiters cannot start another invocation.
         departing.set(true)
-        return withContext(NonCancellable + dispatcher) {
-            gate.withLock {
-                unexpectedReleaseFailure?.let { throw it }
-                (releaseFailure ?: releaseLoaded())?.let { SessionResult.ReleaseFailed(it) } ?: SessionResult.Ok(Unit)
-            }
+        return discard()
+    }
+
+    /** Unload without forbidding a later load. The owner serializes delivery and discard. */
+    suspend fun discard(): SessionResult<Unit> = withContext(NonCancellable + dispatcher) {
+        gate.withLock {
+            unexpectedReleaseFailure?.let { throw it }
+            (releaseFailure ?: releaseLoaded())?.let { SessionResult.ReleaseFailed(it) } ?: SessionResult.Ok(Unit)
         }
     }
 
