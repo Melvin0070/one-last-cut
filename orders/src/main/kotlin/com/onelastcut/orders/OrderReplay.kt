@@ -173,7 +173,7 @@ private fun Payload.matches(event: OrderEvent): Boolean {
 
 private data class Presentation(val seq: Int, val image: Sha256)
 
-private enum class PhotoHold { STALE, RETAKEN }
+private enum class PhotoHold { STALE, STALE_RETAKEN, CHECK_CAPTURED }
 
 private class OrderReplay {
     private var state = INTAKE
@@ -216,8 +216,11 @@ private class OrderReplay {
                         state = READ
                     }
                     CapturePhase.RECHECK -> {
-                        if (state != CUTTING || hold != PhotoHold.STALE) return false
-                        hold = PhotoHold.RETAKEN
+                        if (state != CUTTING) return false
+                        hold = when (hold) {
+                            PhotoHold.STALE, PhotoHold.STALE_RETAKEN -> PhotoHold.STALE_RETAKEN
+                            else -> PhotoHold.CHECK_CAPTURED
+                        }
                         retakeRaster = payload.refs.getValue(RASTER)
                     }
                 }
@@ -301,7 +304,7 @@ private class OrderReplay {
             is Payload.CardIssued -> error("Handled before state transitions")
             is Payload.CutRecorded -> {
                 if (state != CUTTING || hold == PhotoHold.STALE || flawPending) return false
-                if (hold == PhotoHold.RETAKEN && payload.refs[RASTER] != retakeRaster) return false
+                if (retakeRaster != null && payload.refs[RASTER] != retakeRaster) return false
                 if (payload.pieceIds.isEmpty() || payload.pieceIds.any { it in done }) return false
                 if (!payload.slid &&
                     (payload.slide.dx.value != 0L || payload.slide.dy.value != 0L || payload.rotMicroDeg != 0L)
@@ -327,7 +330,7 @@ private class OrderReplay {
                     return false
                 }
                 if (hold == PhotoHold.STALE) return false
-                if (hold == PhotoHold.RETAKEN && payload.reason != ReplanReason.CLOTH_CHANGED &&
+                if (hold == PhotoHold.STALE_RETAKEN && payload.reason != ReplanReason.CLOTH_CHANGED &&
                     !(flawPending && payload.reason == ReplanReason.FLAW_FOUND)
                 ) {
                     return false
@@ -419,7 +422,7 @@ private class OrderReplay {
         CUTTING -> when {
             hold == PhotoHold.STALE -> ResumeStep.RETAKE_PHOTO
             flawPending -> ResumeStep.RECHECK_FLAW
-            hold == PhotoHold.RETAKEN -> ResumeStep.CHECK_RETAKE
+            hold != null -> ResumeStep.CHECK_RETAKE
             done.isEmpty() -> ResumeStep.APPROVED
             else -> ResumeStep.CUTTING
         }

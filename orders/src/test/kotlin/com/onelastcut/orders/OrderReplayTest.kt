@@ -207,7 +207,7 @@ class OrderReplayTest {
         val stale = Payload.StalePlanRefused(Um(3001), Um(3000), clothHash, mapOf(BlobRole.CLOTH_NOW to newCloth))
         val retake = capture.copy(phase = CapturePhase.RECHECK)
         val changed = Payload.Replanned(ReplanReason.CLOTH_CHANGED, layout, 7, replanRefs)
-        refused(approved, retake)
+        refused(presented, retake)
         refused(approved, stale.copy(plannedClothHash = newCloth))
         refused(approved, stale.copy(residual = Um(3000)))
         val locked = approved + stale
@@ -223,6 +223,24 @@ class OrderReplayTest {
         val replanned = project(locked + retake + changed)
         assertEquals(REVIEW_OPTIONS, replanned.resume)
         assertNull(replanned.approvalSeq)
+    }
+
+    @Test
+    fun `ordinary cutting recheck holds until real cut or replan without stale refusal`() {
+        val recheck = capture.copy(phase = CapturePhase.RECHECK)
+        val pending = approved + recheck
+        val changed = Payload.Replanned(ReplanReason.OPTION_CHANGED, layout, 7, replanRefs)
+        assertEquals(CHECK_RETAKE, project(pending).resume)
+        assertEquals(emptySet(), project(pending).piecesDone)
+        refused(pending, cut.copy(pieceIds = emptySet()))
+        refused(pending, cut.copy(refs = cut.refs + (BlobRole.RASTER to hash(99))))
+        assertEquals(CUTTING, project(pending + cut).resume)
+        assertEquals(REVIEW_OPTIONS, project(pending + changed).resume)
+        val nextRaster = hash(98)
+        val second = recheck.copy(refs = recheck.refs + (BlobRole.RASTER to nextRaster))
+        refused(pending + second, cut)
+        val latestCut = cut.copy(refs = cut.refs + (BlobRole.RASTER to nextRaster))
+        assertEquals(CUTTING, project(pending + second + latestCut).resume)
     }
 
     @Test
@@ -248,6 +266,13 @@ class OrderReplayTest {
         assertEquals(RECHECK_FLAW, project(lateFlaw).resume)
         refused(lateFlaw, cut)
         assertEquals(REVIEW_OPTIONS, project(lateFlaw + changed).resume)
+        for (ordinary in listOf(approved + retake + flaw, approved + flaw + retake)) {
+            assertEquals(RECHECK_FLAW, project(ordinary).resume)
+            refused(ordinary, cut)
+            assertEquals(REVIEW_OPTIONS, project(ordinary + changed).resume)
+        }
+        refused(approved + stale + retake, changed.copy(reason = ReplanReason.OPTION_CHANGED))
+        refused(approved + stale + retake + retake, changed.copy(reason = ReplanReason.OPTION_CHANGED))
     }
 
     @Test
