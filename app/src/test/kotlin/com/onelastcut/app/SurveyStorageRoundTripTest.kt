@@ -76,7 +76,7 @@ class SurveyStorageRoundTripTest {
             }
 
             openSurveyStore(context).use { store ->
-                val reopened = assertIs<SurveyRead.Found>(store.read(SurveyId("missing-table")))
+                val reopened = assertIs<SurveyRead.Found>(store.read(id))
                 val expectedCentres = centresMm.mapIndexed { tag, (x, y) ->
                     TagId(tag) to PointUm(Um((x * 1000).toLong()), Um((y * 1000).toLong()))
                 }.toMap()
