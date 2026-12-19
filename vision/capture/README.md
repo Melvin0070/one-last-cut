@@ -8,6 +8,10 @@ In addition to the specified 1.0 mm RMS limit, the prototype refuses any individ
 
 Before the anchor we refuse centres closer than 120 mm, because their black-border squares overlap regardless of rotation. Before writing, we check positive separation of the actual 120 mm rotated squares using the stored centres. These checks do not replace the anchor's physical print and image audit.
 
+`aggregateAnchorRotations` implements only the rotation median from capture architecture §3. It takes exactly three reports from a future trusted per-exposure audit, each bound to the same solved draft with exactly one finite table-frame orientation for each of T0–T5. It refuses repeated exposure IDs or repeated original-still hash metadata. A producer must use a stable ID for the physical exposure and metadata from the original still, not mint a new ID when an image is reprocessed or copied. Distinct metadata is a consistency check, not proof of independent captures. The median cuts the circle at the unique gap larger than a half-turn and returns angles in `[-π, π)`. If there is no such gap, it refuses rather than picking a branch. This is not a physical agreement tolerance.
+
+The aggregate leaves the tape-fit centres unchanged and does not choose an anchor photo. It produces no `AcceptedSurveyAnchor`, does not audit pixels, and does not wire any camera or persistence path. A real anchor still needs the original capture and photo acceptance requirements, and `saveSurvey` still checks the rotated footprints. `CameraJpeg`, readiness, or three metadata records alone are not audit evidence. The JVM tests exercise the aggregation using synthetic reports only.
+
 Still required to close #33:
 
 - App navigation to the survey and replacement of `Canned.survey` with the current table's saved survey.
