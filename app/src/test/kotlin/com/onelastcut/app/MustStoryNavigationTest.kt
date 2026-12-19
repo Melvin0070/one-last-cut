@@ -62,7 +62,7 @@ class MustStoryNavigationTest {
             ).all { it in visited },
             "Missing Must route: $visited",
         )
-        val context = RuntimeEnvironment.getApplication<android.app.Application>()
+        val context = RuntimeEnvironment.getApplication()
         visited.forEach { route ->
             assertTrue(context.getString(route.title).isNotBlank())
             assertTrue(context.getString(route.description).isNotBlank())
