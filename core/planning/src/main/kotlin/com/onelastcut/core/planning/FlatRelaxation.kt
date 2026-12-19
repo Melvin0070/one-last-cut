@@ -52,14 +52,18 @@ internal suspend fun checkFlatRelaxation(
     val unchanged = problem.flatSnapshot()
         ?: return FlatRelaxation.Unsupported("Flat relaxation requires unique pieces without links, folds or pairs")
     val relaxed = unchanged.withCrossGrain(permission)
-        ?: return FlatRelaxation.Unsupported("Cross-grain permission must add a named quarter turn to a grainwise-only piece")
+        ?: return FlatRelaxation.Unsupported(
+            "Cross-grain permission must add a named quarter turn to a grainwise-only piece",
+        )
     val baseline = run.solve(unchanged) ?: return FlatRelaxation.BudgetExhausted
     if (baseline.verdict !is Verdict.NoFit || baseline.verdict.basis.proof != Proof.NONE_ANYWHERE) {
         return FlatRelaxation.Checked(baseline, null, RelaxationSelection.Inconclusive)
     }
 
     val probe = run.solve(relaxed) ?: return FlatRelaxation.Checked(baseline, null, RelaxationSelection.Inconclusive)
-    val selection = smallestRelaxation(baseline.verdict, CertifiedMonotoneFamily(listOf(permission.change))) { probe.verdict }
+    val selection = smallestRelaxation(baseline.verdict, CertifiedMonotoneFamily(listOf(permission.change))) {
+        probe.verdict
+    }
     checkFlatCancellation()
     return FlatRelaxation.Checked(baseline, probe, selection)
 }

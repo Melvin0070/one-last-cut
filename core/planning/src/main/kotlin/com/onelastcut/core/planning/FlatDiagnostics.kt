@@ -74,7 +74,9 @@ suspend fun diagnoseFlat(
             ?: return FlatDiagnostics.Unsupported("Expected an authorized nested redraft or a named quarter turn")
     }
     if (prepared.map { it.first }.distinct().size != prepared.size || !orderedRedrafts(prepared.map { it.first })) {
-        return FlatDiagnostics.Unsupported("Changes must be unique and scalar redrafts must be offered least reduction first")
+        return FlatDiagnostics.Unsupported(
+            "Changes must be unique and scalar redrafts must be offered least reduction first",
+        )
     }
 
     val baseline = run.solve(original) ?: return FlatDiagnostics.BudgetExhausted

@@ -58,7 +58,9 @@ suspend fun rankFlat(problem: Problem, budget: Budget): RankedFlat {
             LayoutCandidate(fit.copy(remnant = remnant.takeIf { run.start.elapsedNow() < run.timeLimit }), null)
         }.frozenList()
     // The kernel reports residual slack, so its target excludes the already-accounted-for guard.
-    return RankedFlat.Checked(baseline, alternative, candidates, rankLayouts(candidates, Um(5_000), listOf(FoldScheme.FLAT)))
+    return RankedFlat.Checked(
+        baseline, alternative, candidates, rankLayouts(candidates, Um(5_000), listOf(FoldScheme.FLAT)),
+    )
 }
 
 private fun Problem.remnantFor(fit: Verdict.Fits): RectUm? {
