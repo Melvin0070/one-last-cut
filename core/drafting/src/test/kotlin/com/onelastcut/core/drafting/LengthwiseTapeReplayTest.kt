@@ -55,7 +55,9 @@ class LengthwiseTapeReplayTest {
             expected,
             replay(
                 panels = listOf(rotated),
-                refs = LengthwiseReferences(refs.nearSelvedge.reversed(), refs.farSelvedge.reversed(), refs.border.reversed()),
+                refs = LengthwiseReferences(
+                    refs.nearSelvedge.reversed(), refs.farSelvedge.reversed(), refs.border.reversed(),
+                ),
                 fold = LineUm(q(30, 20), q(0, 20)),
             ),
         )

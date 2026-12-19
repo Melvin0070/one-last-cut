@@ -21,7 +21,10 @@ internal data class PlacedFoldHalf(val seam: PolygonUm, val cut: PolygonUm, val 
 /** Measure the same fold depth inward from each selvedge before bringing the far edge over the near edge. */
 internal data class LengthwiseTape(val foldDepth: TapeDistance, val panels: List<FoldHalfTape>)
 
-/** Anchor from border then crease. Path offsets from anchor, along the crease and toward the selvedge. Never close a path. */
+/**
+ * Anchor from border then crease. Path offsets from anchor, along the crease and toward the selvedge.
+ * Never close a path.
+ */
 internal data class FoldHalfTape(
     val anchor: List<TapeDistance>,
     val seam: List<List<TapeDistance>>,
@@ -45,7 +48,9 @@ internal fun replayLengthwiseTape(
 ): LengthwiseTape? {
     if (panels.size !in 1..32 || guard.value !in 1..LIMIT || gap.value !in 1..LIMIT ||
         cloth.holes.size + grownFlaws.size > 64 || !cloth.valid()
-    ) return null
+    ) {
+        return null
+    }
     val flaws = grownFlaws.map { PolygonRegionUm(it).takeIf(PolygonRegionUm::valid) ?: return null }
     val (length, width) = cloth.outer.rectangularExtent() ?: return null
     val crease = width / 2
@@ -53,7 +58,9 @@ internal fun replayLengthwiseTape(
         !references.farSelvedge.joins(point(0, width), point(length, width)) ||
         !references.border.joins(point(0, 0), point(0, width)) ||
         !fold.joins(point(0, crease), point(length, crease))
-    ) return null
+    ) {
+        return null
+    }
     // A rounded crease changes selvedge alignment. Only exact midpoints can be spoken.
     val foldDepth = exactTape(crease) ?: return null
     val original = mutableListOf<PolygonRegionUm>()
@@ -84,7 +91,9 @@ internal fun replayLengthwiseTape(
                 cloth.holes.any { !PolygonRegionUm(it).isSeparatedFrom(workArea, Um(1)) } ||
                 !wholeCut.coversWithClearance(wholeSeam) || !cloth.coversWithClearance(wholeCut, guard) ||
                 flaws.any { !it.isSeparatedFrom(wholeCut, Um(1)) } || others.any { !it.isSeparatedFrom(wholeCut, gap) }
-            ) return false
+            ) {
+                return false
+            }
             others += wholeCut
             return true
         }
@@ -123,7 +132,9 @@ private fun PolygonUm.rectangularExtent(): Pair<Long, Long>? {
             val b = vertices[(i + 1) % vertices.size]
             a.x != b.x && a.y != b.y
         }
-    ) return null
+    ) {
+        return null
+    }
     return length to width
 }
 
@@ -140,7 +151,13 @@ private fun PolygonRegionUm.valid() = (listOf(outer) + holes).all { ring ->
 } && offset(Um(0)) is OffsetResult.Offset
 
 private fun exactTape(value: Long): TapeDistance? =
-    if (value in 0..LIMIT && value % EIGHTH == 0L) TapeDistance((value / EIGHTH).toInt(), TapeUnit.EIGHTH_INCH) else null
+    if (value in 0..LIMIT &&
+        value % EIGHTH == 0L
+    ) {
+        TapeDistance((value / EIGHTH).toInt(), TapeUnit.EIGHTH_INCH)
+    } else {
+        null
+    }
 
 private const val EIGHTH = 3175L
 private const val LIMIT = 100_000_000L
