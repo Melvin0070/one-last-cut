@@ -5,6 +5,7 @@ import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.SearchBasis
 import com.onelastcut.core.model.Verdict
 import kotlin.time.Duration
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** One shared cap across both probe passes. The already-proven baseline costs no probes. */
@@ -39,8 +40,15 @@ fun detectShortfall(
     budget: ShortfallBudget,
     timeSource: TimeSource = TimeSource.Monotonic,
     probe: (retained: Set<PieceId>, remaining: Duration) -> Verdict?,
+): ShortfallDetection = detectShortfallWithin(pieces, baseline, budget, timeSource.markNow(), probe)
+
+internal inline fun detectShortfallWithin(
+    pieces: List<PieceId>,
+    baseline: Verdict,
+    budget: ShortfallBudget,
+    start: TimeMark,
+    probe: (retained: Set<PieceId>, remaining: Duration) -> Verdict?,
 ): ShortfallDetection {
-    val start = timeSource.markNow()
     val ordered = pieces.sortedBy(PieceId::value).toSet()
     val safety = baseline.basis
     if (ordered.isEmpty() || ordered.size != pieces.size || baseline !is Verdict.NoFit ||
@@ -51,21 +59,10 @@ fun detectShortfall(
     }
     if (ordered.size == 1) return ShortfallDetection.SinglePiece(ordered.single())
 
-    val cache = mutableMapOf<Set<PieceId>, Evidence>()
-    var probesLeft = budget.maxProbes
-    fun evidence(retained: Set<PieceId>): Evidence? {
-        val remaining = budget.timeLimit - start.elapsedNow()
-        if (remaining <= Duration.ZERO) return null
-        cache[retained]?.let { return it }
-        if (probesLeft == 0) return null
-        probesLeft--
-        val verdict = probe(retained.toSet(), remaining)
-        if (start.elapsedNow() >= budget.timeLimit) return null
-        return classify(verdict, safety).also { cache[retained] = it }
-    }
+    val evidence = ProbeEvidence(budget, start, safety)
 
     for (piece in ordered) {
-        when (evidence(setOf(piece))) {
+        when (evidence.check(setOf(piece), probe)) {
             null -> return ShortfallDetection.BudgetExhausted
             Evidence.MISS -> return ShortfallDetection.SinglePiece(piece)
             else -> Unit
@@ -77,7 +74,7 @@ fun detectShortfall(
         var allDeletionsFit = true
         for (piece in candidate) {
             val retained = candidate - piece
-            when (evidence(retained)) {
+            when (evidence.check(retained, probe)) {
                 null -> return ShortfallDetection.BudgetExhausted
                 Evidence.MISS -> {
                     // Earlier fits were for a different retained set, not these exact deletions.
@@ -96,9 +93,25 @@ fun detectShortfall(
     }
 }
 
-private enum class Evidence { FIT, MISS, UNKNOWN }
+internal class ProbeEvidence(val budget: ShortfallBudget, val start: TimeMark, val safety: SearchBasis) {
+    val cache = mutableMapOf<Set<PieceId>, Evidence>()
+    var probesLeft = budget.maxProbes
 
-private fun classify(verdict: Verdict?, safety: SearchBasis): Evidence {
+    inline fun check(retained: Set<PieceId>, probe: (Set<PieceId>, Duration) -> Verdict?): Evidence? {
+        val remaining = budget.timeLimit - start.elapsedNow()
+        if (remaining <= Duration.ZERO) return null
+        cache[retained]?.let { return it }
+        if (probesLeft == 0) return null
+        probesLeft--
+        val verdict = probe(retained.toSet(), remaining)
+        if (start.elapsedNow() >= budget.timeLimit) return null
+        return classify(verdict, safety).also { cache[retained] = it }
+    }
+}
+
+internal enum class Evidence { FIT, MISS, UNKNOWN }
+
+internal fun classify(verdict: Verdict?, safety: SearchBasis): Evidence {
     val basis = verdict?.basis ?: return Evidence.UNKNOWN
     if (basis.guard != safety.guard || basis.pieceGap != safety.pieceGap) return Evidence.UNKNOWN
     return when {
