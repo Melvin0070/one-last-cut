@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val kitViewModel: MarkerKitViewModel by viewModels()
+    private val ordersTimeline: OrdersTimelineViewModel by viewModels()
     private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
 
     private fun chooseMarkerKitDestination() {
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
                     }
+                    StoryRoute.ORDERS -> OrdersTimelineScreen(ordersTimeline.timeline, firstRun::back)
                     else -> FirstRunScreen(setup, firstRun)
                 }
             }

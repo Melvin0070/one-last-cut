@@ -24,6 +24,7 @@ internal enum class StoryRoute(val title: Int, val description: Int) {
     TIMELINE(R.string.story_timeline_title, R.string.story_timeline_body),
     SETTINGS(R.string.story_settings_title, R.string.story_settings_body),
     LOG(R.string.story_log_title, R.string.story_log_body),
+    ORDERS(R.string.story_orders_title, R.string.story_orders_body),
     PROBE(R.string.story_probe_title, R.string.story_probe_body),
     KIT_EXPORT(R.string.story_kit_export_title, R.string.story_kit_export_body),
     SOLVER(R.string.story_solver_title, R.string.story_solver_body),

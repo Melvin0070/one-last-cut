@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="orders_title">Orders on this phone</string>
+    <string name="orders_empty">No orders on this phone.</string>
+    <string name="orders_row">Order %1$d %2$s · %3$s</string>
+    <string name="orders_event">%1$d · %2$s · %3$s</string>
+    <string name="orders_delete_one">Delete this order</string>
+    <string name="orders_delete_all">Delete all orders</string>
+    <string name="orders_confirm_one">Delete order %1$d?</string>
+    <string name="orders_confirm_all">Delete all %1$d orders?</string>
+    <string name="orders_confirm_shared_cards">Its photos and records are removed from this phone. Cards already shared with customers are outside the app and are not deleted.</string>
+    <string name="orders_confirm_delete">Delete</string>
+    <string name="orders_cancel">Cancel</string>
+    <string name="orders_delete_failed">Could not delete. Nothing was confirmed as removed; try again.</string>
+    <string name="story_orders_title">Orders</string>
+    <string name="story_orders_body">Order timelines with delete one and delete all.</string>
+    <string name="story_action_orders">Orders and deletion</string>
+</resources>
