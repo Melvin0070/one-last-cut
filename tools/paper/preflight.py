@@ -12,6 +12,8 @@ from tools.oracle.oracle import array, fields, integer, parse_problem, unique_ke
 
 CASE_IDS = tuple(f"{group}{n}" for group, count in (("F", 8), ("J", 6), ("N", 6)) for n in range(1, count + 1))
 CONSTRAINTS = ("fold", "joins", "border", "repeat", "other")
+NON_ORACLE_CONSTRAINTS = ("fold", "border", "repeat", "other")
+GUARDS = (("5", 5000), ("10", 10000))
 MAX_BYTES = 2 * 1024 * 1024
 
 
@@ -44,8 +46,8 @@ def source(value, manifest, manifest_id):
 def check_case(case, manifest, manifest_id, key_refs):
     fields(case, ("id", "input_source", "key", "constraints", "oracle_v1"))
     source(case["input_source"], manifest, manifest_id)
-    keys = fields(case["key"], ("5", "10"))
-    for guard in ("5", "10"):
+    keys = fields(case["key"], tuple(guard for guard, _ in GUARDS))
+    for guard, _ in GUARDS:
         entry = fields(keys[guard], ("verdict", "source"))
         if entry["verdict"] not in ("fit", "join", "no_fit"):
             raise ValueError(f"guard {guard} needs a decided hand verdict (fit, join, no_fit)")
@@ -64,7 +66,7 @@ def check_case(case, manifest, manifest_id, key_refs):
 
     problem = case["oracle_v1"]
     if problem is not None:
-        if any(constraints[name] is not None for name in ("fold", "border", "repeat", "other")):
+        if any(constraints[name] is not None for name in NON_ORACLE_CONSTRAINTS):
             raise ValueError("active constraints not represented by oracle v1")
         if isinstance(problem, dict) and "boundary_guard_um" in problem:
             raise ValueError("oracle_v1 must omit boundary_guard_um; the two guard keys supply it")
@@ -76,6 +78,9 @@ def check_case(case, manifest, manifest_id, key_refs):
 
 
 def read_manifest(manifest):
+    manifest = manifest.resolve(strict=True)
+    if not manifest.is_file():
+        raise ValueError(f"{manifest} is not a regular file")
     with manifest.open("rb") as stream:
         manifest_id = file_identity(os.fstat(stream.fileno()))
         raw = stream.read(MAX_BYTES + 1)
@@ -107,10 +112,7 @@ def main():
     parser.add_argument("manifest", type=Path)
     args = parser.parse_args()
     try:
-        path = args.manifest.resolve(strict=True)
-        if not path.is_file():
-            raise ValueError(f"{path} is not a regular file")
-        output = read_manifest(path)
+        output = read_manifest(args.manifest)
         status = 0
     except (OSError, ValueError, ShapelyError, RecursionError, RuntimeError) as exc:
         output = {"status": "unresolved", "reason": str(exc) or type(exc).__name__}
