@@ -94,14 +94,16 @@ class FlawStickerThreshold(private val record: (FlawStickerThresholdLog) -> Unit
     private fun open(mask: BooleanArray, width: Int, height: Int): BooleanArray {
         val opened = BooleanArray(mask.size)
         // Dilate each surviving erosion centre directly. The 3x3 cross removes specks and narrow threads.
-        for (y in 1 until height - 1) for (x in 1 until width - 1) {
-            val i = y * width + x
-            if (mask[i] && mask[i - 1] && mask[i + 1] && mask[i - width] && mask[i + width]) {
-                opened[i] = true
-                opened[i - 1] = true
-                opened[i + 1] = true
-                opened[i - width] = true
-                opened[i + width] = true
+        for (y in 1 until height - 1) {
+            for (x in 1 until width - 1) {
+                val i = y * width + x
+                if (mask[i] && mask[i - 1] && mask[i + 1] && mask[i - width] && mask[i + width]) {
+                    opened[i] = true
+                    opened[i - 1] = true
+                    opened[i + 1] = true
+                    opened[i - width] = true
+                    opened[i + width] = true
+                }
             }
         }
         return opened

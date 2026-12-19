@@ -97,8 +97,10 @@ class FlawStickerThresholdTest {
     fun `kit-sized synthetic red disc gives its authored table bounds`() {
         // A 12.5 mm disc at raster (36, 19), on a nonzero table-frame crop.
         val pixels = IntArray(72 * 44) { 0xa6ad94 }
-        for (dy in -12..12) for (dx in -12..12) {
-            if (dx * dx + dy * dy <= 144) pixels[(19 + dy) * 72 + 36 + dx] = 0xc41720
+        for (dy in -12..12) {
+            for (dx in -12..12) {
+                if (dx * dx + dy * dy <= 144) pixels[(19 + dy) * 72 + 36 + dx] = 0xc41720
+            }
         }
         val raster = FlawStickerRoi(72, 44, pixels, Mm(-12.0), Mm(100.0))
         val settings = red.copy(minAreaMm2 = 75.0, maxAreaMm2 = 180.0)
@@ -121,7 +123,11 @@ class FlawStickerThresholdTest {
     private fun scene() = IntArray(WIDTH * HEIGHT) { 0x303030 }
 
     private fun paint(pixels: IntArray, left: Int, top: Int, width: Int, height: Int, rgb: Int) {
-        for (y in top until top + height) for (x in left until left + width) pixels[y * WIDTH + x] = rgb
+        for (y in top until top + height) {
+            for (x in left until left + width) {
+                pixels[y * WIDTH + x] = rgb
+            }
+        }
     }
 
     private companion object {
