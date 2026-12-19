@@ -33,7 +33,7 @@ class CameraXLiveSession internal constructor(
     private val onCapture: (manualShutter: Boolean, result: CameraOutcome<CameraJpeg>) -> Unit,
     private val onTimeout: (Refused) -> Unit,
     private val providerRequest: CameraXProviderRequest?,
-    clock: () -> Long,
+    private val clock: () -> Long,
 ) : AutoCloseable {
     constructor(
         context: Context,
@@ -98,7 +98,7 @@ class CameraXLiveSession internal constructor(
         session = if (providerRequest == null) {
             CameraXSession(context, owner, surfaceProvider, analysisExecutor, analyze)
         } else {
-            CameraXSession(context, owner, surfaceProvider, analysisExecutor, analyze, providerRequest)
+            CameraXSession(context, owner, surfaceProvider, analysisExecutor, analyze, providerRequest, clock)
         }
         running = true
         session?.start()

@@ -58,6 +58,7 @@ class CameraXSession internal constructor(
     analysisExecutor: Executor,
     analyze: (ImageProxy) -> Unit,
     providerRequest: CameraXProviderRequest,
+    clock: () -> Long = SystemClock::elapsedRealtimeNanos,
 ) : AutoCloseable {
     constructor(
         context: Context,
@@ -76,6 +77,7 @@ class CameraXSession internal constructor(
                 analysisExecutor,
                 analyze,
                 providerRequest,
+                clock,
             ),
         )
     private var closed = false
@@ -173,6 +175,7 @@ private class CameraXBackend(
     private val analysisExecutor: Executor,
     private val analyze: (ImageProxy) -> Unit,
     private val providerRequest: CameraXProviderRequest,
+    private val clock: () -> Long,
 ) : CameraBackend<CameraJpeg> {
     private val main = context.mainExecutor
 
@@ -229,7 +232,7 @@ private class CameraXBackend(
         preview.setSurfaceProvider(surfaceProvider)
         analysis.setAnalyzer(analysisExecutor) { frame ->
             try {
-                val now = SystemClock.elapsedRealtimeNanos()
+                val now = clock()
                 val last = lastFrameNanos
                 if (active.get() && (last == null || now - last >= FRAME_INTERVAL_NANOS)) {
                     lastFrameNanos = now

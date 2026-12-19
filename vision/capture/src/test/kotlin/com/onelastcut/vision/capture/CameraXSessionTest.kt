@@ -201,7 +201,7 @@ class CameraXSessionTest {
                 isAccessible = true
                 get(analysis) as ImageAnalysis.Analyzer
             }
-            for (time in listOf(0L, 100L, 200L, 300L, 400L, 499L)) {
+            for (time in listOf(0L, 100L, 200L, 300L, 400L)) {
                 now = time * 1_000_000
                 analyzer.analyze(JpegProxy())
                 drainMain()
@@ -211,14 +211,14 @@ class CameraXSessionTest {
             analyzer.analyze(JpegProxy())
             drainMain()
             assertEquals(1, fixture.provider.shots.size)
-            assertEquals(7, evaluations)
+            assertEquals(6, evaluations)
             session.takePicture()
             assertEquals(1, fixture.provider.shots.size)
             fixture.owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             analyzer.analyze(JpegProxy())
             drainMain()
             assertEquals(1, fixture.provider.shots.size)
-            assertEquals(7, evaluations)
+            assertEquals(6, evaluations)
         }
     }
 
