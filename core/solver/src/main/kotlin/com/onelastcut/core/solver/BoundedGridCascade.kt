@@ -9,6 +9,7 @@ import com.onelastcut.core.model.SearchBasis
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Verdict
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -27,9 +28,10 @@ class BackgroundGridResult internal constructor(val foreground: GridCascadeResul
 /**
  * Opt-in flat solve starting at 10 mm. Only a completed coarse Tight triggers the 5 mm stage.
  * A refused 5 mm stage is Unresolved, with the coarse Tight retained only in the stage log.
- * Cautious and generous run sequentially at 10 and 5 mm.
+ * Cautious and generous run sequentially by default. [parallelStages] opts into a same-grid race
+ * at 10 and 5 mm. The 2.5 mm exact-lattice refinement is unchanged.
  */
-class BoundedGridCascade {
+class BoundedGridCascade(private val parallelStages: Boolean = false) {
     private val kernel = BitLayoutSolver()
 
     /** Input collections must not be changed while the initial snapshot is taken. */
@@ -39,7 +41,9 @@ class BoundedGridCascade {
         bandReferences: List<BandReferenceSegment> = emptyList(),
     ): GridCascadeResult {
         val context = coroutineContext
-        return decide(problem, Limit(budget) { !context.isActive }, bandReferences)
+        return foreground(problem, Limit(budget) { !context.isActive }, bandReferences).result.also {
+            if (parallelStages) context.ensureActive()
+        }
     }
 
     /**
@@ -57,7 +61,8 @@ class BoundedGridCascade {
     ): BackgroundGridResult {
         val context = coroutineContext
         val limit = Limit(budget) { !context.isActive }
-        val (foreground, input) = runForeground(problem, limit, bandReferences, kernel::decide)
+        val (foreground, input) = foreground(problem, limit, bandReferences)
+        if (parallelStages) context.ensureActive()
         onForeground(foreground)
         val refinement = input?.let {
             withContext(Dispatchers.Default) {
@@ -74,11 +79,23 @@ class BoundedGridCascade {
         solveStage: (Problem, Limit, List<BandReferenceSegment>) -> Verdict = kernel::decide,
     ): GridCascadeResult = runForeground(problem, limit, bandReferences, solveStage).result
 
+    private suspend fun foreground(
+        problem: Problem,
+        limit: Limit,
+        bandReferences: List<BandReferenceSegment>,
+    ): ForegroundRun = runForeground(problem, limit, bandReferences) { stage, shared, references ->
+        if (parallelStages) {
+            parallelGridStage(stage, shared) { kind, local -> kernel.searchBranch(stage, local, references, kind) }
+        } else {
+            kernel.decide(stage, shared, references)
+        }
+    }
+
     private class Snapshot(val problem: Problem, val references: List<BandReferenceSegment>)
 
     private data class ForegroundRun(val result: GridCascadeResult, val refinementInput: Snapshot? = null)
 
-    private fun runForeground(
+    private inline fun runForeground(
         problem: Problem,
         limit: Limit,
         bandReferences: List<BandReferenceSegment>,
@@ -87,13 +104,13 @@ class BoundedGridCascade {
         val stages = mutableListOf<Verdict>()
         var snapshot: Problem? = null
         var grid = problem.grid
-        fun unresolved(reason: String): ForegroundRun {
+        val unresolved = { reason: String ->
             val basis = SearchBasis(
                 grid, snapshot?.pieces?.flatMap { it.turns }.orEmpty().frozenSet(),
                 snapshot?.edgeGuard?.maxByOrNull { it.value } ?: Um(0),
                 problem.pieceGap, Proof.INCOMPLETE, 0, limit.nodes, limit.elapsedMillis(),
             )
-            return ForegroundRun(GridCascadeResult(Verdict.Unresolved(basis, reason), stages))
+            ForegroundRun(GridCascadeResult(Verdict.Unresolved(basis, reason), stages))
         }
         return try {
             limit.poll()
@@ -119,6 +136,8 @@ class BoundedGridCascade {
             } else {
                 ForegroundRun(GridCascadeResult(coarse, stages))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (refusal: Refusal) {
             unresolved(refusal.message ?: "Cascade refused")
         } catch (failure: RuntimeException) {

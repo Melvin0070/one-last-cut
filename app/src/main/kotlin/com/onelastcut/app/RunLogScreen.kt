@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.onelastcut.core.model.Backend
 import kotlinx.coroutines.flow.Flow
 
 @Composable
@@ -49,11 +51,29 @@ internal fun RunLogScreen(states: Flow<RunLogReadState>, usesDisk: Boolean, writ
                                 } else if (row.details.isNotEmpty()) {
                                     Text(row.details.joinToString(" · "))
                                 }
+                                row.inferenceBadge?.let { InferenceBadgeLabel(it) }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InferenceBadgeLabel(badge: InferenceBadge) {
+    val backend = stringResource(
+        when (badge.backend) {
+            Backend.NPU_QNN -> R.string.log_inference_npu
+            Backend.GPU -> R.string.log_inference_gpu
+            Backend.CPU -> R.string.log_inference_cpu
+        },
+    )
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(
+            stringResource(R.string.log_inference_badge, backend, badge.runMs),
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }

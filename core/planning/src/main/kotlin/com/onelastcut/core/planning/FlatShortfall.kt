@@ -120,11 +120,11 @@ internal class FlatSolveRun(
     val validBudget = budget.millis >= 0 && !timeLimit.isInfinite() && budget.nodes >= 0
     private var nodesLeft = budget.nodes
 
-    suspend fun solve(input: Problem): FlatSolve? {
+    suspend fun solve(input: Problem, engine: LayoutSolver = solver, maxMillis: Long = Long.MAX_VALUE): FlatSolve? {
         checkFlatCancellation()
-        val millisLeft = (timeLimit - start.elapsedNow()).inWholeMilliseconds
+        val millisLeft = minOf((timeLimit - start.elapsedNow()).inWholeMilliseconds, maxMillis)
         if (nodesLeft <= 0 || millisLeft <= 0) return null
-        val verdict = solver.decide(input, Budget(millisLeft, nodesLeft))
+        val verdict = engine.decide(input, Budget(millisLeft, nodesLeft))
         checkFlatCancellation()
         if (verdict.basis.nodes !in 0..nodesLeft) return null
         nodesLeft -= verdict.basis.nodes

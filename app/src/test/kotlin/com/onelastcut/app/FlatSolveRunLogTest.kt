@@ -51,13 +51,15 @@ class FlatSolveRunLogTest {
     private val budget = Budget(5_000, 200_000)
 
     @Test
-    fun `real flat solver results reach the current order Room report in submission order`() = runBlocking<Unit> {
-        val owner = Job()
+    fun `completed flat solves remain in viewer order after reopening Room`() = runBlocking<Unit> {
+        val context = RuntimeEnvironment.getApplication()
         val failures = ConcurrentLinkedQueue<RunLogWriteFailure>()
-        try {
-            val log = openRunLog(RuntimeEnvironment.getApplication(), CoroutineScope(owner)) { failures.add(it) }
-            val other = OrderId("another-order")
-            val capture = CaptureId("solve-capture")
+        val other = OrderId("another-order")
+        // A test-only identifier checks passthrough. No camera or rectifier produced this problem.
+        val capture = CaptureId("solve-capture")
+        val writer = Job()
+        val (ownEntries, otherEntry) = try {
+            val log = openRunLog(context, CoroutineScope(writer)) { failures.add(it) }
             var tick = 3L
             val solver = FlatSolveRunLog(
                 log,
@@ -72,40 +74,56 @@ class FlatSolveRunLogTest {
             val unresolved = assertIs<Verdict.Unresolved>(solver.decide(order, variant, problem, Budget(0, 0)))
             assertEquals(Proof.INCOMPLETE, unresolved.basis.proof)
 
-            val entries = withTimeout(10_000) { log.forOrder(order).first { it.size >= 2 } }
-            assertEquals(
-                listOf(
-                    LogEntry.Solve(
-                        Instant.fromEpochSeconds(3), order, capture, variant, "BitLayoutSolver (unversioned)",
-                        fit.basis, FoldScheme.FLAT, 1, VerdictKind.FITS, fit.minClearance, null, false,
-                    ),
-                    LogEntry.Solve(
-                        Instant.fromEpochSeconds(1), order, null, variant, "BitLayoutSolver (unversioned)",
-                        unresolved.basis, FoldScheme.FLAT, 1, VerdictKind.UNRESOLVED, null, null, false,
-                    ),
+            // record() is enqueue-only. Wait for the final write to be observable before closing the writer.
+            val committed = withTimeout(10_000) { log.forOrder(order).first { it.size >= 2 } }
+            val expected = listOf(
+                LogEntry.Solve(
+                    Instant.fromEpochSeconds(3), order, capture, variant, "BitLayoutSolver (unversioned)",
+                    fit.basis, FoldScheme.FLAT, 1, VerdictKind.FITS, fit.minClearance, null, false,
                 ),
-                entries,
-            )
-            assertEquals(
-                listOf(
-                    RunLogRow(entries[0].time, R.string.log_solve, details = listOf("FITS", "SAFE_LAYOUT", "FLAT")),
-                    RunLogRow(
-                        entries[1].time,
-                        R.string.log_solve,
-                        details = listOf("UNRESOLVED", "INCOMPLETE", "FLAT"),
-                    ),
+                LogEntry.Solve(
+                    Instant.fromEpochSeconds(1), order, null, variant, "BitLayoutSolver (unversioned)",
+                    unresolved.basis, FoldScheme.FLAT, 1, VerdictKind.UNRESOLVED, null, null, false,
                 ),
-                OrderRunLog(log).availableRows(order),
             )
+            assertEquals(expected, committed)
             val foreign = assertIs<LogEntry.Solve>(log.forOrder(other).first().single())
             assertEquals(other, foreign.orderId)
             assertEquals(unrelated.basis, foreign.basis)
             assertNull(foreign.captureId)
-            assertEquals(emptyList(), log.forOrder(OrderId("absent")).first())
-            assertEquals(emptyList(), failures.toList())
+            expected to foreign
         } finally {
-            owner.cancelAndJoin()
+            writer.cancelAndJoin()
         }
+
+        val reader = Job()
+        try {
+            val reopened = openRunLog(context, CoroutineScope(reader)) { failures.add(it) }
+            val viewer = OrderRunLog(reopened)
+            withTimeout(10_000) {
+                assertEquals(ownEntries, reopened.forOrder(order).first())
+                assertEquals(listOf(otherEntry), reopened.forOrder(other).first())
+                assertEquals(
+                    listOf(
+                        RunLogRow(
+                            ownEntries[0].time,
+                            R.string.log_solve,
+                            details = listOf("FITS", "SAFE_LAYOUT", "FLAT"),
+                        ),
+                        RunLogRow(
+                            ownEntries[1].time,
+                            R.string.log_solve,
+                            details = listOf("UNRESOLVED", "INCOMPLETE", "FLAT"),
+                        ),
+                    ),
+                    viewer.availableRows(order),
+                )
+                assertEquals(emptyList(), viewer.availableRows(OrderId("absent")))
+            }
+        } finally {
+            reader.cancelAndJoin()
+        }
+        assertEquals(emptyList(), failures.toList())
     }
 
     @Test
