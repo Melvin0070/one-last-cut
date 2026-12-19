@@ -15,18 +15,18 @@ import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.Verdict
 
 internal enum class SyntheticFixture(val widthMm: Int, val variantId: VariantId) {
-    WIDE(1_300, VariantId("synthetic-wide")),
-    NARROW(600, VariantId("synthetic-narrow")),
+    WIDE(190, VariantId("synthetic-wide")),
+    NARROW(55, VariantId("synthetic-narrow")),
 }
 
 internal data class SyntheticResult(val fixture: SyntheticFixture, val verdict: Verdict) {
     val canRehearseApproval get() = verdict is Verdict.Fits && verdict.basis.proof == Proof.SAFE_LAYOUT
 }
 
-/** Authored rectangles, not measurements, an order draft, or a field validation sample. */
+/** Small authored rectangles keep the teaching example bounded, not a real dress pattern or field sample. */
 internal object SyntheticSample {
-    const val HEIGHT_MM = 650
-    const val PANEL_MM = 550
+    const val HEIGHT_MM = 115
+    const val PANEL_MM = 60
     private const val GRID_UM = 10_000L
     private const val EDGE_GUARD_UM = 5_000L
     private const val GAP_UM = 10_000L
