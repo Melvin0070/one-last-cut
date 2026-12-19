@@ -95,7 +95,7 @@ class BackgroundGridRefinementTest {
     }
 
     @Test
-    fun `background uses the snapshot even if the caller changes the original during publication`() = runBlocking<Unit> {
+    fun `background uses the snapshot after source changes during publication`() = runBlocking<Unit> {
         val vertices = exactOnly.cloth.vertices.toMutableList()
         val id = ClothEdgeId("corner")
         val rule = BorderEdge(LineUm(point(0, 0), point(9_000, 0)), id, Um(500))

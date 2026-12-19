@@ -42,8 +42,11 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
     internal fun decide(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): Verdict =
         decide(problem, limit, bandReferences, GridKind.CAUTIOUS)
 
-    internal fun refineOnExactGrid(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): Verdict =
-        decide(problem, limit, bandReferences, GridKind.EXACT)
+    internal fun refineOnExactGrid(
+        problem: Problem,
+        limit: Limit,
+        bandReferences: List<BandReferenceSegment>,
+    ): Verdict = decide(problem, limit, bandReferences, GridKind.EXACT)
 
     private fun decide(
         problem: Problem,
