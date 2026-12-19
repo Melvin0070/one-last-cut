@@ -23,6 +23,7 @@ import com.onelastcut.core.model.SearchBasis
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.Verdict
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.isActive
 
@@ -54,25 +55,14 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
         bandReferences: List<BandReferenceSegment>,
         candidateKind: GridKind,
     ): Verdict {
-        fun basis(proof: Proof) = SearchBasis(
-            problem.grid, problem.pieces.flatMap { it.turns }.frozenSet(),
-            problem.edgeGuard.maxByOrNull { it.value } ?: Um(0),
-            problem.pieceGap, proof, 0, limit.nodes, limit.elapsedMillis(),
-        )
+        fun basis(proof: Proof) = problem.searchBasis(limit, proof)
         fun unresolved(reason: String) = Verdict.Unresolved(basis(Proof.INCOMPLETE), reason)
         return try {
             if (candidateKind == GridKind.EXACT) limit.requireRemainingNodes()
             val input = Inputs(problem, limit, bandReferences)
             val witness = input.search(candidateKind, push)
             if (witness != null) {
-                val layout = Layout(
-                    witness.mapIndexed { i, anchor ->
-                        Placement(problem.pieces[i].id, anchor.shape.turn, false, anchor.at(input.h), 1)
-                    }.frozenList(),
-                    emptyList<LineUm>().frozenList(), null,
-                )
-                val slack = input.verify(layout)
-                Verdict.Fits(layout, FoldScheme.FLAT, slack, null, basis(Proof.SAFE_LAYOUT))
+                input.verifiedFit(witness)
             } else if (candidateKind == GridKind.EXACT) {
                 limit.poll()
                 // Even complete enumeration of this lattice cannot rule out off-lattice fits.
@@ -90,6 +80,23 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
             unresolved(refusal.message ?: "Solver refused")
         } catch (failure: RuntimeException) {
             unresolved("Solver failed: ${failure.javaClass.simpleName}")
+        }
+    }
+
+    internal fun searchBranch(
+        problem: Problem,
+        limit: Limit,
+        bandReferences: List<BandReferenceSegment>,
+        kind: GridKind,
+    ): BranchResult {
+        check(kind != GridKind.EXACT)
+        val input = Inputs(problem, limit, bandReferences)
+        val witness = input.search(kind, push)
+        limit.poll()
+        return when {
+            witness == null -> BranchResult.Exhausted
+            kind == GridKind.CAUTIOUS -> BranchResult.VerifiedFit(input.verifiedFit(witness))
+            else -> BranchResult.RelaxedWitness
         }
     }
 }
@@ -114,29 +121,59 @@ internal fun requireSolver(condition: Boolean, reason: String) {
     if (!condition) throw Refusal(reason)
 }
 
-internal class Limit(private val budget: Budget, private val cancelled: () -> Boolean = { false }) {
-    private val start = System.nanoTime()
-    var nodes = 0L
-        private set
+internal class Limit private constructor(private val shared: Shared, private val cancelled: () -> Boolean) {
+    constructor(
+        budget: Budget,
+        nanoTime: () -> Long = System::nanoTime,
+        cancelled: () -> Boolean = { false },
+    ) : this(Shared(budget, nanoTime), cancelled)
 
-    fun elapsedMillis(): Long = (System.nanoTime() - start) / 1_000_000
+    private class Shared(val budget: Budget, val nanoTime: () -> Long) {
+        val start = nanoTime()
+        val nodes = AtomicLong()
+    }
+
+    val nodes: Long get() = shared.nodes.get()
+
+    fun elapsedMillis(): Long = (shared.nanoTime() - shared.start) / 1_000_000
+
+    fun child(cancelled: () -> Boolean): Limit = Limit(shared) { this.cancelled() || cancelled() }
 
     fun poll() {
         requireSolver(!cancelled() && !Thread.currentThread().isInterrupted, "Search cancelled")
-        requireSolver(elapsedMillis() < budget.millis, "Time budget exhausted")
-        requireSolver(budget.nodes > 0L, "Node budget exhausted")
+        requireSolver(elapsedMillis() < shared.budget.millis, "Time budget exhausted")
+        requireSolver(shared.budget.nodes > 0L, "Node budget exhausted")
     }
 
     fun step() {
-        poll()
-        requireSolver(nodes < budget.nodes, "Node budget exhausted")
-        nodes++
+        while (true) {
+            poll()
+            val taken = nodes
+            requireSolver(taken < shared.budget.nodes, "Node budget exhausted")
+            if (shared.nodes.compareAndSet(taken, taken + 1)) return
+        }
     }
 
     fun requireRemainingNodes() {
         poll()
-        requireSolver(nodes < budget.nodes, "Node budget exhausted")
+        requireSolver(nodes < shared.budget.nodes, "Node budget exhausted")
     }
+}
+
+internal fun Problem.searchBasis(limit: Limit, proof: Proof) = SearchBasis(
+    grid, pieces.flatMap { it.turns }.frozenSet(),
+    edgeGuard.maxByOrNull { it.value } ?: Um(0),
+    pieceGap, proof, 0, limit.nodes, limit.elapsedMillis(),
+)
+
+private fun Inputs.verifiedFit(witness: List<Anchor>): Verdict.Fits {
+    val layout = Layout(
+        witness.mapIndexed { i, anchor ->
+            Placement(problem.pieces[i].id, anchor.shape.turn, false, anchor.at(h), 1)
+        }.frozenList(),
+        emptyList<LineUm>().frozenList(), null,
+    )
+    return Verdict.Fits(layout, FoldScheme.FLAT, verify(layout), null, problem.searchBasis(limit, Proof.SAFE_LAYOUT))
 }
 
 internal class Inputs(
