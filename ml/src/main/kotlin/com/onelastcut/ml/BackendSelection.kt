@@ -5,6 +5,7 @@ import com.onelastcut.core.model.ModelId
 import com.onelastcut.core.model.Sha256
 import java.io.IOException
 import java.io.InputStream
+import java.util.Collections
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -21,6 +22,7 @@ internal sealed interface TrialOutcome {
     data object SocUnsupported : TrialOutcome
     data object BackendUnavailable : TrialOutcome
     data object SessionClosed : TrialOutcome
+    data class InvocationRefused(val refusal: ProviderRefusal) : TrialOutcome
     data class Assessed(val eligibility: SelfTestEligibility) : TrialOutcome
     data class LoadFailed(val cause: IOException) : TrialOutcome
     data class RunFailed(val cause: IOException) : TrialOutcome
@@ -86,65 +88,91 @@ internal class BackendSelector<Model : Any>(
             val preflight = verifyModel(asset.trustedPin, asset.open)
             if (preflight != ModelPreflight.Verified) return@withLock BackendSelfTest.AssetRefused(preflight)
 
-            val attempts = mutableListOf<BackendAttempt>()
-            for (backend in Backend.entries) {
-                currentCoroutineContext().ensureActive()
-                val attempt = if (backend == Backend.NPU_QNN && qnnUnsupported) {
-                    BackendAttempt(backend, TrialOutcome.SocUnsupported)
-                } else {
-                    trial(asset, preflight, backend)
-                }
-                attempts += attempt
-                if (attempt.outcome.isTerminal()) return@withLock BackendSelfTest.Aborted(attempts.toList())
+            runBackendTrials(dispatcher, monotonicMillis, asset.model, checkNotNull(asset.trustedPin), qnnUnsupported) {
+                clientFor(asset, it)
             }
-            BackendSelfTest.Completed(asset.model, checkNotNull(asset.trustedPin), attempts.toList())
         }
     }
+}
 
-    private suspend fun trial(asset: SelfTestAsset, preflight: ModelPreflight, backend: Backend): BackendAttempt {
-        val client = clientFor(asset, backend) ?: return BackendAttempt(backend, TrialOutcome.BackendUnavailable)
-        val session = ModelSession(dispatcher, monotonicMillis, client)
-        val result = try {
-            session.run(Unit)
-        } catch (failure: Throwable) {
-            // Cancellation may happen at the dispatcher boundary, after a successful run.
-            closeAfterException(session, failure)
-            throw failure
+internal suspend fun <Model : Any> runBackendTrials(
+    dispatcher: CoroutineDispatcher,
+    monotonicMillis: () -> Long,
+    model: ModelId,
+    pin: Sha256,
+    qnnUnsupported: Boolean,
+    client: (Backend) -> ModelSessionClient<Model, Unit, TrialEvidence>?,
+): BackendSelfTest {
+    val attempts = mutableListOf<BackendAttempt>()
+    for (backend in Backend.entries) {
+        currentCoroutineContext().ensureActive()
+        val attempt = if (backend == Backend.NPU_QNN && qnnUnsupported) {
+            BackendAttempt(backend, TrialOutcome.SocUnsupported)
+        } else {
+            val prepared = client(backend)
+            if (prepared == null) {
+                BackendAttempt(backend, TrialOutcome.BackendUnavailable)
+            } else {
+                trial(model, backend, ModelSession(dispatcher, monotonicMillis, prepared))
+            }
         }
+        attempts += attempt
+        if (attempt.outcome.isTerminal()) return BackendSelfTest.Aborted(Collections.unmodifiableList(attempts))
+    }
+    return BackendSelfTest.Completed(model, pin, Collections.unmodifiableList(attempts))
+}
+
+private suspend fun <Model : Any> trial(
+    model: ModelId,
+    backend: Backend,
+    session: ModelSession<Model, Unit, TrialEvidence>,
+): BackendAttempt {
+    val result = try {
+        session.run(Unit)
+    } catch (failure: Throwable) {
+        // Cancellation may happen at the dispatcher boundary, after a successful run.
+        closeAfterException(session, failure)
+        throw failure
+    }
+    val closed = session.close()
+    val evidence = (result as? SessionResult.Ok)?.value
+    if (closed is SessionResult.ReleaseFailed) {
+        val runFailure = (result as? SessionResult.RunFailed)?.cause
+        return BackendAttempt(backend, TrialOutcome.ReleaseFailed(closed.cause, runFailure), evidence)
+    }
+    val outcome = when (result) {
+        is SessionResult.Ok -> TrialOutcome.Assessed(
+            if (result.value.reference.fits(model)) {
+                assessSelfTest(ModelPreflight.Verified, backend, result.value.reference, result.value.delegation)
+            } else {
+                SelfTestEligibility.InvalidReference
+            },
+        )
+        is SessionResult.LoadFailed -> TrialOutcome.LoadFailed(result.cause)
+        is SessionResult.RunFailed -> {
+            val refusal = (result.cause as? RejectedInvocation)?.refusal
+            if (refusal == null) TrialOutcome.RunFailed(result.cause) else TrialOutcome.InvocationRefused(refusal)
+        }
+        is SessionResult.ReleaseFailed -> TrialOutcome.ReleaseFailed(result.cause, null)
+        SessionResult.Closed -> TrialOutcome.SessionClosed
+    }
+    return BackendAttempt(backend, outcome, evidence)
+}
+
+private suspend fun <Model : Any> closeAfterException(
+    session: ModelSession<Model, Unit, TrialEvidence>,
+    failure: Throwable,
+) {
+    try {
         val closed = session.close()
-        val evidence = (result as? SessionResult.Ok)?.value
-        if (closed is SessionResult.ReleaseFailed) {
-            val runFailure = (result as? SessionResult.RunFailed)?.cause
-            return BackendAttempt(backend, TrialOutcome.ReleaseFailed(closed.cause, runFailure), evidence)
+        if (closed is SessionResult.ReleaseFailed &&
+            closed.cause !== failure &&
+            failure.suppressed.none { it === closed.cause }
+        ) {
+            failure.addSuppressed(closed.cause)
         }
-        val outcome = when (result) {
-            is SessionResult.Ok -> TrialOutcome.Assessed(
-                if (result.value.reference.fits(asset.model)) {
-                    assessSelfTest(preflight, backend, result.value.reference, result.value.delegation)
-                } else {
-                    SelfTestEligibility.InvalidReference
-                },
-            )
-            is SessionResult.LoadFailed -> TrialOutcome.LoadFailed(result.cause)
-            is SessionResult.RunFailed -> TrialOutcome.RunFailed(result.cause)
-            is SessionResult.ReleaseFailed -> TrialOutcome.ReleaseFailed(result.cause, null)
-            SessionResult.Closed -> TrialOutcome.SessionClosed
-        }
-        return BackendAttempt(backend, outcome, evidence)
-    }
-
-    private suspend fun closeAfterException(session: ModelSession<Model, Unit, TrialEvidence>, failure: Throwable) {
-        try {
-            val closed = session.close()
-            if (closed is SessionResult.ReleaseFailed &&
-                closed.cause !== failure &&
-                failure.suppressed.none { it === closed.cause }
-            ) {
-                failure.addSuppressed(closed.cause)
-            }
-        } catch (cleanup: Throwable) {
-            if (cleanup !== failure) failure.addSuppressed(cleanup)
-        }
+    } catch (cleanup: Throwable) {
+        if (cleanup !== failure) failure.addSuppressed(cleanup)
     }
 }
 
@@ -160,6 +188,7 @@ private fun TrialOutcome.isTerminal(): Boolean = when (this) {
     is TrialOutcome.Assessed -> eligibility == SelfTestEligibility.ModelNotVerified
     TrialOutcome.SocUnsupported,
     TrialOutcome.BackendUnavailable,
+    is TrialOutcome.InvocationRefused,
     is TrialOutcome.LoadFailed,
     is TrialOutcome.RunFailed,
     -> false

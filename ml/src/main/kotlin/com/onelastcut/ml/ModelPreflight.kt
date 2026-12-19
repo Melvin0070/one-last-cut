@@ -14,9 +14,7 @@ internal enum class ModelPreflight { Verified, Unavailable, Corrupt }
  * Only [ModelPreflight.Verified] permits continuing to a backend trial.
  */
 internal fun verifyModel(trustedPin: Sha256?, openAsset: () -> InputStream?): ModelPreflight {
-    val hex = trustedPin?.hex ?: return ModelPreflight.Unavailable
-    if (hex.length != 64 || hex.any { it !in '0'..'9' && it !in 'a'..'f' }) return ModelPreflight.Unavailable
-    val expected = hex.hexToByteArray()
+    val expected = trustedPin?.digestBytes() ?: return ModelPreflight.Unavailable
     val digest = MessageDigest.getInstance("SHA-256")
     try {
         val asset = openAsset() ?: return ModelPreflight.Unavailable
@@ -31,3 +29,6 @@ internal fun verifyModel(trustedPin: Sha256?, openAsset: () -> InputStream?): Mo
     }
     return if (MessageDigest.isEqual(expected, digest.digest())) ModelPreflight.Verified else ModelPreflight.Corrupt
 }
+
+internal fun Sha256.digestBytes(): ByteArray? =
+    if (hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }) hex.hexToByteArray() else null

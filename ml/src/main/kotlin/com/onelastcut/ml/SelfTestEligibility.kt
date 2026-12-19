@@ -42,11 +42,15 @@ internal fun assessSelfTest(
         }
     }
     if (!matchesReference) return SelfTestEligibility.ReferenceMismatch
-    if (backend == Backend.CPU) return SelfTestEligibility.Eligible
-    if (delegation == null) return SelfTestEligibility.DelegationUnavailable
-    if (delegation.total <= 0 || delegation.delegated !in 0..delegation.total) {
+    return delegationEligibility(backend, delegation)
+}
+
+internal fun delegationEligibility(backend: Backend, delegation: DelegationCounts?): SelfTestEligibility {
+    if (delegation != null && (delegation.total <= 0 || delegation.delegated !in 0..delegation.total)) {
         return SelfTestEligibility.InvalidDelegation
     }
+    if (backend == Backend.CPU) return SelfTestEligibility.Eligible
+    if (delegation == null) return SelfTestEligibility.DelegationUnavailable
     // Keep the inclusive 90% boundary exact, even for large node counts.
     return if (delegation.delegated * 10L >= delegation.total * 9L) {
         SelfTestEligibility.Eligible

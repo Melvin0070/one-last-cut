@@ -2,6 +2,7 @@ package com.onelastcut.ml
 
 import com.onelastcut.core.model.Backend
 import com.onelastcut.core.model.ModelId
+import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.Tensor
 import com.onelastcut.core.model.TensorType
 import java.io.InputStream
@@ -22,12 +23,17 @@ class BoundModelTest {
     @Test
     fun `corruption stops before provider and capture loads the same authenticated snapshot`() = runTest {
         val h = Harness(this)
-        assertEquals(BindResult.SelfTestRefused(BackendSelfTest.AssetRefused(ModelPreflight.Corrupt)), h.bind { byteArrayOf(0).inputStream() })
+        assertEquals(
+            BindResult.SelfTestRefused(BackendSelfTest.AssetRefused(ModelPreflight.Corrupt)),
+            h.bind { byteArrayOf(0).inputStream() },
+        )
         assertTrue(h.loaded.isEmpty())
         var opened = 0
-        val model = assertIs<BindResult.Ready>(h.bind {
-            (if (++opened == 1) syntheticBytes() else byteArrayOf(0)).inputStream()
-        }).model
+        val model = assertIs<BindResult.Ready>(
+            h.bind {
+                (if (++opened == 1) syntheticBytes() else byteArrayOf(0)).inputStream()
+            },
+        ).model
         assertIs<InvocationResult.Ok>(model.invoke(input(2f)))
         assertEquals(1, opened)
         assertEquals(listOf(Backend.CPU, Backend.CPU), h.loaded)
@@ -46,14 +52,23 @@ class BoundModelTest {
         val result = assertIs<InvocationResult.Ok>(model.invoke(input(2f), EncodeThermal.Moderate))
         assertEquals(EncodeSelection.Ready(Backend.CPU, thermalStepDown = true), result.selection)
         assertEquals(null, result.delegation)
-        assertEquals(InvocationResult.SelectionRefused(EncodeSelection.ThermalSevere), model.invoke(input(2f), EncodeThermal.Severe))
+        assertEquals(
+            InvocationResult.SelectionRefused(EncodeSelection.ThermalSevere),
+            model.invoke(input(2f), EncodeThermal.Severe),
+        )
     }
 
     @Test
-    fun `invalid input never loads capture handle and provider drift cannot silently fall back`() = runTest {
+    fun `invalid input blocks load and provider drift blocks capture`() = runTest {
         val h = Harness(this).apply { available += Backend.NPU_QNN }
         val model = assertIs<BindResult.Ready>(h.bind()).model
-        for (invalid in listOf(input(Float.NaN), embedding(1f, 2f), mapOf("image" to tensor(listOf(1, 1), 1f)), mapOf("image" to tensor(listOf(1), 1f, 2f)))) {
+        val invalidInputs = listOf(
+            input(Float.NaN),
+            embedding(1f, 2f),
+            mapOf("image" to tensor(listOf(1, 1), 1f)),
+            mapOf("image" to tensor(listOf(1), 1f, 2f)),
+        )
+        for (invalid in invalidInputs) {
             assertIs<InvocationResult.InvalidInput>(model.invoke(invalid))
         }
         assertEquals(listOf(Backend.NPU_QNN, Backend.CPU), h.loaded)
@@ -66,6 +81,34 @@ class BoundModelTest {
         h.outputs[Backend.NPU_QNN] = input(0f)
         assertIs<InvocationResult.InvalidOutput>(model.invoke(input(2f)))
         assertEquals(listOf(Backend.NPU_QNN, Backend.CPU) + List(3) { Backend.NPU_QNN }, h.loaded)
+        assertEquals(h.loaded, h.released)
+    }
+
+    @Test
+    fun `fixture must match verified export and retain a meaningful reference`() = runTest {
+        val h = Harness(this)
+        assertIs<BindResult.InvalidReference>(h.bind(referencePin = Sha256("a".repeat(64))))
+        assertIs<BindResult.InvalidReference>(h.bind(reference = embedding(0f, 0f)))
+        assertIs<BindResult.InvalidReference>(h.bind(reference = embedding(Float.POSITIVE_INFINITY, 0f)))
+        assertIs<BindResult.InvalidContract>(h.bind(image = spec(Int.MAX_VALUE, Int.MAX_VALUE)))
+        assertTrue(h.loaded.isEmpty())
+    }
+
+    @Test
+    fun `reported execution backend is checked separately from the loaded backend`() = runTest {
+        val h = Harness(this).apply {
+            available += Backend.NPU_QNN
+            executedOn = Backend.CPU
+        }
+        val model = assertIs<BindResult.Ready>(h.bind()).model
+        val wrong = ProviderRefusal.WrongBackend(Backend.NPU_QNN, Backend.CPU)
+        assertEquals(TrialOutcome.InvocationRefused(wrong), model.report.attempts.first().outcome)
+        assertEquals(Backend.CPU, model.report.chosen)
+        h.executedOn = Backend.GPU
+        assertEquals(
+            InvocationResult.BackendRefused(ProviderRefusal.WrongBackend(Backend.CPU, Backend.GPU)),
+            model.invoke(input(2f)),
+        )
         assertEquals(h.loaded, h.released)
     }
 
@@ -100,36 +143,66 @@ class BoundModelTest {
         val loaded = mutableListOf<Backend>()
         val released = mutableListOf<Backend>()
         var actual: Backend? = null
+        var executedOn: Backend? = null
         var counts = DelegationCounts(9, 10)
-        private val binder = ModelBinder(StandardTestDispatcher(scope.testScheduler), { scope.testScheduler.currentTime }) { _, backend ->
-            if (backend !in available) null else object : InvocationProvider<Unit> {
-                override suspend fun load(model: VerifiedModel): LoadedInvocation<Unit> {
-                    val data = model.bytes()
-                    assertTrue(data.isReadOnly)
-                    assertContentEquals(syntheticBytes(), ByteArray(data.remaining()).also { data.get(it) })
-                    loaded += backend
-                    return LoadedInvocation(Unit, actual ?: backend)
-                }
+        private val binder =
+            ModelBinder(StandardTestDispatcher(scope.testScheduler), { scope.testScheduler.currentTime }) {
+                    _,
+                    backend,
+                ->
+                if (backend !in available) {
+                    null
+                } else {
+                    object : InvocationProvider<Unit> {
+                        override suspend fun load(model: VerifiedModel): LoadedInvocation<Unit> {
+                            val data = model.bytes()
+                            assertTrue(data.isReadOnly)
+                            assertContentEquals(syntheticBytes(), ByteArray(data.remaining()).also { data.get(it) })
+                            loaded += backend
+                            return LoadedInvocation(Unit, actual ?: backend)
+                        }
 
-                override suspend fun run(handle: Unit, input: Map<String, Tensor>): ProviderOutput =
-                    ProviderOutput(outputs[backend] ?: embedding(1f, 0f), counts.takeUnless { backend == Backend.CPU })
+                        override suspend fun run(handle: Unit, input: Map<String, Tensor>): ProviderOutput {
+                            val data = input.getValue("image").data
+                            assertTrue(data.isReadOnly)
+                            assertTrue(data.float >= 1f)
+                            return ProviderOutput(
+                                outputs[backend] ?: embedding(1f, 0f),
+                                executedOn ?: backend,
+                                counts.takeUnless { backend == Backend.CPU },
+                            )
+                        }
 
-                override fun release(handle: Unit) {
-                    released += backend
+                        override fun release(handle: Unit) {
+                            released += backend
+                        }
+                    }
                 }
             }
-        }
 
-        suspend fun bind(open: () -> InputStream? = { syntheticBytes().inputStream() }) = binder.bind(
+        suspend fun bind(
+            referencePin: Sha256 = syntheticPin,
+            reference: Map<String, Tensor> = embedding(1f, 0f),
+            image: TensorSpec = spec(1),
+            open: () -> InputStream? = { syntheticBytes().inputStream() },
+        ) = binder.bind(
             SelfTestAsset(ModelId.MOBILESAM_ENC, syntheticPin, open),
-            InferenceContract(imageSpec, mapOf("embedding" to spec(2)), ReferenceOutputs.Encoder("embedding")),
-            ReferenceFixture(input(1f), embedding(1f, 0f)),
+            InferenceContract(
+                mapOf("image" to image),
+                mapOf("embedding" to spec(2)),
+                ReferenceOutputs.Encoder("embedding"),
+            ),
+            ReferenceFixture(ModelId.MOBILESAM_ENC, referencePin, input(1f), reference),
         )
 
         suspend fun bindDecoder() = binder.bind(
             SelfTestAsset(ModelId.MOBILESAM_DEC, syntheticPin) { syntheticBytes().inputStream() },
-            InferenceContract(imageSpec, mapOf("masks" to spec(2, 1, 2), "scores" to spec(2)), ReferenceOutputs.Decoder("masks", "scores")),
-            ReferenceFixture(input(1f), masks(0.5f, 0f, 0f, 1f)),
+            InferenceContract(
+                imageSpec,
+                mapOf("masks" to spec(2, 1, 2), "scores" to spec(2)),
+                ReferenceOutputs.Decoder("masks", "scores"),
+            ),
+            ReferenceFixture(ModelId.MOBILESAM_DEC, syntheticPin, input(1f), masks(0.5f, 0f, 0f, 1f)),
         )
     }
 }
@@ -138,7 +211,10 @@ private fun spec(vararg shape: Int) = TensorSpec(TensorType.FLOAT32, shape.toLis
 private val imageSpec = mapOf("image" to spec(1))
 private fun input(value: Float) = mapOf("image" to tensor(listOf(1), value))
 private fun embedding(first: Float, second: Float) = mapOf("embedding" to tensor(listOf(2), first, second))
-private fun masks(vararg values: Float) = mapOf("masks" to tensor(listOf(2, 1, 2), *values), "scores" to tensor(listOf(2), 0.9f, 0.8f))
+private fun masks(vararg values: Float) = mapOf(
+    "masks" to tensor(listOf(2, 1, 2), *values),
+    "scores" to tensor(listOf(2), 0.9f, 0.8f),
+)
 
 private fun tensor(shape: List<Int>, vararg values: Float) = Tensor(
     TensorType.FLOAT32,
