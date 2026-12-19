@@ -31,6 +31,7 @@ if [ "${1:-}" != --force ]; then
 fi
 
 python3 tools/check_module_graph.py
+python3 -m unittest discover -s kit -p test_pdf_geometry.py -v
 ./gradlew check --console=plain -q
 mkdir -p build
 echo "$fingerprint" > "$stamp"
