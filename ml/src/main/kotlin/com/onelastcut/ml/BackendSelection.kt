@@ -156,16 +156,8 @@ private fun ReferenceMatch?.fits(model: ModelId) = when (this) {
 
 private fun TrialOutcome.isTerminal(): Boolean = when (this) {
     is TrialOutcome.ReleaseFailed, TrialOutcome.SessionClosed -> true
-    is TrialOutcome.Assessed -> when (eligibility) {
-        // Unverifiable reference evidence cannot certify a different backend for this model.
-        SelfTestEligibility.ModelNotVerified,
-        SelfTestEligibility.ReferenceUnavailable,
-        SelfTestEligibility.InvalidReference,
-        -> true
-        SelfTestEligibility.Eligible, SelfTestEligibility.ReferenceMismatch, SelfTestEligibility.DelegationUnavailable,
-        SelfTestEligibility.InvalidDelegation, SelfTestEligibility.PartialDelegation,
-        -> false
-    }
+    // A failed comparison describes this invocation, not the shared reference fixture.
+    is TrialOutcome.Assessed -> eligibility == SelfTestEligibility.ModelNotVerified
     TrialOutcome.SocUnsupported,
     TrialOutcome.BackendUnavailable,
     is TrialOutcome.LoadFailed,

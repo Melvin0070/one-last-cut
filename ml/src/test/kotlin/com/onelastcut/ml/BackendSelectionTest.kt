@@ -81,24 +81,35 @@ class BackendSelectionTest {
     }
 
     @Test
-    fun `reference mismatch may fall back but missing invalid or wrong-kind reference stops`() = runTest {
+    fun `reference mismatch may fall back`() = runTest {
         val mismatch = Harness().apply {
             evidence[Backend.NPU_QNN] = TrialEvidence(ReferenceMatch.Encoder(0.99), DelegationCounts(90, 100))
         }
         val completed = assertIs<BackendSelfTest.Completed>(mismatch.selector.selfTest(asset()))
         assertEquals(Backend.GPU, completed.chosen)
         assertEquals(TrialOutcome.Assessed(SelfTestEligibility.ReferenceMismatch), completed.attempts.first().outcome)
+    }
 
-        for ((reference, refusal) in listOf(
-            null to SelfTestEligibility.ReferenceUnavailable,
-            ReferenceMatch.Encoder(Double.NaN) to SelfTestEligibility.InvalidReference,
-            ReferenceMatch.Decoder(1.0, 0.0) to SelfTestEligibility.InvalidReference,
-        )) {
+    @Test
+    fun `missing invalid or wrong-kind NPU evidence rejects only NPU`() = runTest {
+        for ((reference, refusal) in invalidReferenceCases) {
             val harness = Harness().apply { evidence[Backend.NPU_QNN] = TrialEvidence(reference, null) }
-            val aborted = assertIs<BackendSelfTest.Aborted>(harness.selector.selfTest(asset()))
-            assertEquals(TrialOutcome.Assessed(refusal), aborted.attempts.single().outcome)
-            assertEquals(listOf(Backend.NPU_QNN), harness.prepared)
-            assertEquals("release:NPU_QNN", harness.events.last())
+            val report = assertIs<BackendSelfTest.Completed>(harness.selector.selfTest(asset()))
+            assertEquals(TrialOutcome.Assessed(refusal), report.attempts.first().outcome)
+            assertEquals(Backend.GPU, report.chosen)
+            assertEquals(chain, harness.prepared)
+            assertEquals(chain.map { "release:$it" }, harness.events.filter { it.startsWith("release:") })
+        }
+    }
+
+    @Test
+    fun `missing invalid or wrong-kind GPU evidence preserves the earlier eligible NPU`() = runTest {
+        for ((reference, refusal) in invalidReferenceCases) {
+            val harness = Harness().apply { evidence[Backend.GPU] = TrialEvidence(reference, null) }
+            val report = assertIs<BackendSelfTest.Completed>(harness.selector.selfTest(asset()))
+            assertEquals(TrialOutcome.Assessed(refusal), report.attempts[1].outcome)
+            assertEquals(Backend.NPU_QNN, report.chosen)
+            assertEquals(chain, harness.prepared)
         }
     }
 
@@ -221,4 +232,10 @@ class BackendSelectionTest {
     ): SelfTestAsset = SelfTestAsset(ModelId.MOBILESAM_ENC, syntheticPin, open)
 
     private val chain = listOf(Backend.NPU_QNN, Backend.GPU, Backend.CPU)
+
+    private val invalidReferenceCases = listOf(
+        null to SelfTestEligibility.ReferenceUnavailable,
+        ReferenceMatch.Encoder(Double.NaN) to SelfTestEligibility.InvalidReference,
+        ReferenceMatch.Decoder(1.0, 0.0) to SelfTestEligibility.InvalidReference,
+    )
 }
