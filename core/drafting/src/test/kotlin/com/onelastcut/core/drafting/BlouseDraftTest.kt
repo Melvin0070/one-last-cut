@@ -383,6 +383,20 @@ class BlouseDraftTest {
     }
 
     @Test
+    fun bundledArmholeRoundedToVerticalHasNoSpuriousCurveMarks() {
+        val base = REFERENCE[1].order()
+        val order = base.copy(measurements = base.measurements + ("SH" to inch(17.999999)))
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        for (input in listOf(order, order.drawn())) {
+            val result = assertIs<DraftResult.Drafted>(bundled.draft(input))
+            for (body in result.pieces.filter { it.foldEdge != null }) {
+                assertEquals(body.point("SP").x, body.point("CP").x)
+                assertEquals(listOf("SP", "CP"), body.draftPoints.filter { "armhole" in it.edges }.map { it.id })
+            }
+        }
+    }
+
+    @Test
     fun drawnCapMarksFollowTheNominalQuadraticsWithoutSolverPaddingOrClosures() {
         val order = REFERENCE[1].order()
         val sleeves = draft(order.drawn()).filter { it.id.value in setOf("sleeve", "sleeve_r") }
