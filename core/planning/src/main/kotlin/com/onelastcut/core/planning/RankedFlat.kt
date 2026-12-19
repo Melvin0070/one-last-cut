@@ -89,9 +89,11 @@ internal fun Problem.largestClearGridRectangle(used: List<PolygonUm> = emptyList
         edgeGuard.subList(offset, offset + hole.vertices.size).also { offset += hole.vertices.size }
     }
     val empty = RectUm(Um(0), Um(0), Um(0), Um(0))
-    return when (val mask = RasterGrid(origin, grid).cloth(
-        PolygonRegionUm(cloth, holes), edgeGuard.take(cloth.vertices.size), guards, exclusions,
-    )) {
+    return when (
+        val mask = RasterGrid(origin, grid).cloth(
+            PolygonRegionUm(cloth, holes), edgeGuard.take(cloth.vertices.size), guards, exclusions,
+        )
+    ) {
         RasterBuild.Empty -> empty
         is RasterBuild.Indeterminate -> null
         is RasterBuild.Ready -> when (val remnant = mask.value.free.largestFreeRectangle()) {
