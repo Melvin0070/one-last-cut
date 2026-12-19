@@ -83,6 +83,19 @@ class ModelMaskAdmissionTest {
     }
 
     @Test
+    fun equallyLargeComponentsUseTheGreaterPerimeterContact() {
+        val ambiguous = mask(1.0) { x, y ->
+            when {
+                y in 3..5 && x in 4..7 -> 1f // 12 interior pixels, scanned first.
+                y == 10 && x in 1..10 -> 1f
+                x == 1 && y in 8..9 -> 1f // 12 pixels total, 14 boundary sides.
+                else -> 0f
+            }
+        }
+        assertRefused(ambiguous)
+    }
+
+    @Test
     fun occlusionDoesNotMergeDiagonalFragmentsOrFillMissingPixels() {
         val fragmented = mask(1.0) { x, y ->
             if ((y == 4 && x in 3..6) || (y == 5 && x in 7..10)) 1f else 0f
