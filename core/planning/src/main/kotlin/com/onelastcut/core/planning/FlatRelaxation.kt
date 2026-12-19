@@ -51,33 +51,28 @@ internal suspend fun checkFlatRelaxation(
     if (!run.validBudget) return FlatRelaxation.InvalidBudget
     val unchanged = problem.flatSnapshot()
         ?: return FlatRelaxation.Unsupported("Flat relaxation requires unique pieces without links, folds or pairs")
-    val change = permission.change
-    val piece = unchanged.pieces.firstOrNull { it.id == change.pieceId }
-        ?: return FlatRelaxation.Unsupported("Cross-grain permission must name an existing piece")
-    if (!permission.turn.crosswise || piece.turns.isEmpty() || piece.turns.any { it.crosswise }) {
-        return FlatRelaxation.Unsupported("Cross-grain permission must add a quarter turn to a grainwise-only piece")
-    }
+    val relaxed = unchanged.withCrossGrain(permission)
+        ?: return FlatRelaxation.Unsupported(
+            "Cross-grain permission must add a named quarter turn to a grainwise-only piece",
+        )
     val baseline = run.solve(unchanged) ?: return FlatRelaxation.BudgetExhausted
     if (baseline.verdict !is Verdict.NoFit || baseline.verdict.basis.proof != Proof.NONE_ANYWHERE) {
         return FlatRelaxation.Checked(baseline, null, RelaxationSelection.Inconclusive)
     }
 
-    val relaxedPiece = piece.copy(turns = (piece.turns + permission.turn).frozenSet())
-    val relaxed = unchanged.copy(
-        pieces = unchanged.pieces.map {
-            if (it.id ==
-                piece.id
-            ) {
-                relaxedPiece
-            } else {
-                it
-            }
-        }.frozenList(),
-    )
     val probe = run.solve(relaxed) ?: return FlatRelaxation.Checked(baseline, null, RelaxationSelection.Inconclusive)
-    val selection = smallestRelaxation(baseline.verdict, CertifiedMonotoneFamily(listOf(change))) { probe.verdict }
+    val selection = smallestRelaxation(baseline.verdict, CertifiedMonotoneFamily(listOf(permission.change))) {
+        probe.verdict
+    }
     checkFlatCancellation()
     return FlatRelaxation.Checked(baseline, probe, selection)
+}
+
+internal fun Problem.withCrossGrain(permission: CrossGrainPermission): Problem? {
+    val piece = pieces.firstOrNull { it.id == permission.change.pieceId } ?: return null
+    if (!permission.turn.crosswise || piece.turns.isEmpty() || piece.turns.any { it.crosswise }) return null
+    val relaxed = piece.copy(turns = (piece.turns + permission.turn).frozenSet())
+    return copy(pieces = pieces.map { if (it.id == piece.id) relaxed else it }.frozenList())
 }
 
 private val Turn.crosswise: Boolean get() = this == Turn.DEG_90 || this == Turn.DEG_270
