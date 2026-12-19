@@ -48,7 +48,7 @@ class DifferentialTest {
         var maxSolverMillis = 0L
         var maxSolverNodes = 0L
         for ((i, p) in cases.withIndex()) {
-            val label = "seed $seed case $i"
+            val label = "seed $SEED case $i"
             val plain = plainGrid(p)
             val expected = if (plain) GridOutcome.Found else GridOutcome.Exhausted
             assertEquals(expected, exactGrid(p, budget, push = false), "ordinary DFS $label")
@@ -77,17 +77,17 @@ class DifferentialTest {
         run.assertComplete(compared, live)
         assertTrue(fits > 100 && misses > 100, "$fits fits, $misses misses")
         println(
-            "seed=$seed compared=$compared live=$live gridFits=$fits gridMisses=$misses " +
+            "seed=$SEED compared=$compared live=$live gridFits=$fits gridMisses=$misses " +
                 "cautiousMisses=$cautiousMisses unsafe=0 unresolved=0 " +
                 "maxSolverMillis=$maxSolverMillis maxSolverNodes=$maxSolverNodes",
         )
     }
 }
 
-private const val seed = 202
+private const val SEED = 202
 
 private fun generated(sampleCount: Int): List<Problem> {
-    val rng = Random(seed)
+    val rng = Random(SEED)
     return List(sampleCount) { i ->
         val x = rng.nextLong(-8, 3)
         val y = rng.nextLong(-8, 3)
