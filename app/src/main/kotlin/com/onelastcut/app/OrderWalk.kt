@@ -13,6 +13,7 @@ import com.onelastcut.core.model.EnteredOptions
 import com.onelastcut.core.model.EntryReason
 import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
+import com.onelastcut.core.model.GateState
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.Order
@@ -25,6 +26,7 @@ import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.ReadEdit
 import com.onelastcut.core.model.ReadHints
 import com.onelastcut.core.model.RectifiedPlan
+import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.RepeatKind
 import com.onelastcut.core.model.StaleResult
 import com.onelastcut.core.model.StatedBasis
@@ -66,8 +68,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         val notice = mapOf(BlobRole.NOTICE to BlobSource.InMemory(Bytes("Canned notice".toByteArray())))
         opened.value = graph.orders.open(EventDraft(EventType.CONSENT_TICKED, clock.now(), consent, notice))
 
-        awaitGo(WalkStep.CAPTURE)
-        val (still, plan) = photograph()
+        val (still, plan) = photograph(WalkStep.CAPTURE, awaitGo)
         append(EventType.INTAKE_CAPTURED, intake(still, plan))
 
         awaitGo(WalkStep.READ)
@@ -117,10 +118,10 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         )
         issueCard(approved.event)
 
-        awaitGo(WalkStep.CUT)
+        val (_, recheck) = photograph(WalkStep.CUT, awaitGo)
         val marking = graph.guidance.marking(cloth, fit.layout, pieces)
         marking.steps.forEach { graph.speaker.say(it.text, Locale.ENGLISH) }
-        val after = read(photograph().second, previous = cloth)
+        val after = read(recheck, previous = cloth)
         val stale = graph.staleCheck.compare(cloth, after, plan.baseGuard)
         check(stale is StaleResult.Same) { "The canned cloth does not move" }
         val cuts = graph.cutVerifier.check(fit.layout, cloth, after)
@@ -157,14 +158,42 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
     private suspend fun append(type: EventType, payload: Payload, docs: Map<String, BlobSource> = emptyMap()) =
         graph.orders.append(checkNotNull(opened.value), EventDraft(type, clock.now(), payload, docs))
 
-    private suspend fun photograph(): Pair<Still, RectifiedPlan> {
+    private suspend fun photograph(step: WalkStep, awaitGo: suspend (WalkStep) -> Unit): Pair<Still, RectifiedPlan> {
+        val orderId = checkNotNull(opened.value)
+        var attempt = 0
+        while (true) {
+            awaitGo(step)
+            val still = capture(orderId, ++attempt) ?: continue
+            val result = graph.rectifier.rectify(still, graph.survey)
+            val plan = result as? RectifiedPlan
+            graph.runLog.record(
+                LogEntry.Rectify(
+                    clock.now(), orderId, still.meta.captureId, plan?.audit,
+                    // Refused rectification has no guard. The non-null field is unused without a plan.
+                    plan?.baseGuard ?: Mm(0.0), plan?.partial ?: (still.partial != null), result as? Refused,
+                ),
+            )
+            if (plan != null) return still to plan
+        }
+    }
+
+    private suspend fun capture(orderId: OrderId, attempt: Int): Still? {
         graph.capture.start(CaptureConfig.Full)
-        val still = try {
-            graph.capture.capture() as Still
+        val result = try {
+            graph.capture.capture()
         } finally {
             graph.capture.stop()
         }
-        return still to graph.rectifier.rectify(still, graph.survey) as RectifiedPlan
+        val still = result as? Still
+        graph.runLog.record(
+            LogEntry.CaptureGate(
+                clock.now(), orderId, still?.meta?.captureId,
+                // A refusal carries no shutter snapshot. Do not substitute readings from the canned success.
+                still?.meta?.gatesAtShutter ?: GateState(emptyList(), emptySet(), ready = false),
+                result as? Refused, attempt, autoShutterMs = null,
+            ),
+        )
+        return still
     }
 
     private suspend fun read(plan: RectifiedPlan, previous: ClothRecord?): ClothRecord {

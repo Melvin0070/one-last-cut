@@ -28,7 +28,8 @@ data class WalkState(
 }
 
 class WalkViewModel(app: Application) : AndroidViewModel(app) {
-    private val graph = (app as OneLastCutApp).graph
+    private val olc = app as OneLastCutApp
+    private val graph = olc.graph
     private val taps = Channel<Unit>(Channel.RENDEZVOUS)
     private val current = MutableStateFlow(WalkState(null, emptyList(), null))
     private var walk = OrderWalk(graph)
@@ -37,6 +38,8 @@ class WalkViewModel(app: Application) : AndroidViewModel(app) {
 
     val state: StateFlow<WalkState> = current
     internal val runLog = OrderRunLog(graph.runLog)
+    internal val usesDiskForSkeletonLog = olc.usesDiskForSkeletonLog
+    internal val skeletonLogWriteFailed = olc.skeletonLogWriteFailed
 
     init {
         restart()

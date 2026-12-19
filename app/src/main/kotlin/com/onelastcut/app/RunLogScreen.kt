@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.Flow
 
 @Composable
-internal fun RunLogScreen(rows: Flow<List<RunLogRow>>, onBack: () -> Unit) {
+internal fun RunLogScreen(rows: Flow<List<RunLogRow>>, usesDisk: Boolean, writeFailed: Boolean, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val entries by rows.collectAsState(initial = null)
     Scaffold { insets ->
@@ -30,7 +30,9 @@ internal fun RunLogScreen(rows: Flow<List<RunLogRow>>, onBack: () -> Unit) {
         ) {
             OutlinedButton(onBack) { Text(stringResource(R.string.log_back)) }
             Text(stringResource(R.string.log_title), style = MaterialTheme.typography.headlineLarge)
-            Text(stringResource(R.string.log_temporary))
+            Text(stringResource(R.string.log_skeleton_sources))
+            Text(stringResource(if (usesDisk) R.string.log_debug_disk else R.string.log_temporary))
+            if (writeFailed) Text(stringResource(R.string.log_write_failed))
             when (val recorded = entries) {
                 null -> Text(stringResource(R.string.log_loading))
                 else -> if (recorded.isEmpty()) {

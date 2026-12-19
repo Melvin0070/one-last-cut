@@ -44,7 +44,8 @@ class MainActivity : ComponentActivity() {
                 if (orderId != null && openLogFor == orderId.value) {
                     key(orderId) {
                         val rows = remember(orderId) { viewModel.runLog.rows(orderId) }
-                        RunLogScreen(rows) { openLogFor = null }
+                        val writeFailed by viewModel.skeletonLogWriteFailed.collectAsState()
+                        RunLogScreen(rows, viewModel.usesDiskForSkeletonLog, writeFailed) { openLogFor = null }
                     }
                 } else {
                     WalkScreen(
