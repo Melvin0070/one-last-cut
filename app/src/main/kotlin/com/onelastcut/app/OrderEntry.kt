@@ -11,8 +11,15 @@ internal data class QuarterInput(val text: String, val mm: Mm, val um: Um)
 internal fun quarterInput(text: String): QuarterInput? = null
 
 internal enum class OrderField(val key: String) {
-    BUST("B"), WAIST("W"), SHOULDER("SH"), BLOUSE_LENGTH("BL"), SLEEVE_LENGTH("SL"),
-    SLEEVE_ROUND("SG"), ARMHOLE("AH"), FRONT_NECK("FND"), BACK_NECK("BND"),
+    BUST("B"),
+    WAIST("W"),
+    SHOULDER("SH"),
+    BLOUSE_LENGTH("BL"),
+    SLEEVE_LENGTH("SL"),
+    SLEEVE_ROUND("SG"),
+    ARMHOLE("AH"),
+    FRONT_NECK("FND"),
+    BACK_NECK("BND"),
 }
 
 internal data class OrderEntryState(
