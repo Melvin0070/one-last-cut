@@ -407,7 +407,9 @@ class OrderReplayTest {
         malformed[3] = malformed[3].copy(event = malformed[3].event.copy(seq = 99))
         assertEquals(
             ReplayMarkingResult.Blocked,
-            replayMarkingInstructions(order, malformed, layout) { error("Rejected replay must not build instructions") },
+            replayMarkingInstructions(order, malformed, layout) {
+                error("Rejected replay must not build instructions")
+            },
         )
     }
 
