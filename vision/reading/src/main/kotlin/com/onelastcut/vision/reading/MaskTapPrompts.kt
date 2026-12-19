@@ -44,7 +44,14 @@ internal class MaskTapRevision(points: List<MaskTapPoint>) {
     val points: List<MaskTapPoint> = Collections.unmodifiableList(ArrayList(points))
 }
 
-internal enum class MaskTapRefusal { WRONG_RASTER, STALE_REVISION, LIMIT_REACHED, NONFINITE_POINT, OUTSIDE_CROP, OUTSIDE_OCCUPIED_MODEL }
+internal enum class MaskTapRefusal {
+    WRONG_RASTER,
+    STALE_REVISION,
+    LIMIT_REACHED,
+    NONFINITE_POINT,
+    OUTSIDE_CROP,
+    OUTSIDE_OCCUPIED_MODEL,
+}
 
 internal sealed interface MaskTapUpdate {
     data class Appended(val revision: MaskTapRevision) : MaskTapUpdate
