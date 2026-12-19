@@ -354,6 +354,55 @@ class BlouseDraftTest {
     }
 
     @Test
+    fun bundledEnvelopeUsesTheSameNominalMarksAsDrawnWithoutChangingSolverGeometry() {
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        for (row in REFERENCE) {
+            val order = row.order()
+            val envelope = assertIs<DraftResult.Drafted>(bundled.draft(order)).pieces.associateBy { it.id }
+            val drawn = assertIs<DraftResult.Drafted>(bundled.draft(order.drawn())).pieces.associateBy { it.id }
+            val baseline = draft(order).associateBy { it.id }
+            assertEquals(baseline.keys, envelope.keys)
+            assertEquals(drawn.keys, envelope.keys)
+            for (piece in envelope.values) {
+                val other = drawn.getValue(piece.id)
+                val original = baseline.getValue(piece.id)
+                val label = "${row.size} ${piece.id.value}"
+                assertEquals(original, piece.copy(draftPoints = original.draftPoints), "$label envelope geometry")
+                assertTrue(piece.seamLine.vertices.size < other.seamLine.vertices.size, label)
+                assertEquals(piece.draftPoints.size, piece.draftPoints.map { it.id }.toSet().size, label)
+                val edges = if (piece.foldEdge == null) listOf("cap") else listOf("neck", "armhole")
+                for (edge in edges) {
+                    assertTrue(piece.draftPoints.count { it.edges == setOf(edge) } > 2, "$label $edge samples")
+                }
+                assertEquals(other.draftPoints, piece.draftPoints, "$label nominal marks")
+                for (mark in original.draftPoints) {
+                    assertEquals(mark, piece.draftPoints.single { it.id == mark.id }, "$label ${mark.id}")
+                }
+                val source = piece.mirrorOf?.let(envelope::getValue) ?: continue
+                for ((left, right) in source.draftPoints.zip(piece.draftPoints)) {
+                    assertEquals(left.copy(at = right.at), right, label)
+                    assertEquals(left.at.y, right.at.y, label)
+                    assertEquals(source.seamLine.vertices.width(), left.at.x.value + right.at.x.value, 0.001, label)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun bundledArmholeRoundedToVerticalHasNoSpuriousCurveMarks() {
+        val base = REFERENCE[1].order()
+        val order = base.copy(measurements = base.measurements + ("SH" to inch(17.999999)))
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        for (input in listOf(order, order.drawn())) {
+            val result = assertIs<DraftResult.Drafted>(bundled.draft(input))
+            for (body in result.pieces.filter { it.foldEdge != null }) {
+                assertEquals(body.point("SP").x, body.point("CP").x)
+                assertEquals(listOf("SP", "CP"), body.draftPoints.filter { "armhole" in it.edges }.map { it.id })
+            }
+        }
+    }
+
+    @Test
     fun drawnCapMarksFollowTheNominalQuadraticsWithoutSolverPaddingOrClosures() {
         val order = REFERENCE[1].order()
         val sleeves = draft(order.drawn()).filter { it.id.value in setOf("sleeve", "sleeve_r") }
@@ -447,8 +496,12 @@ class BlouseDraftTest {
                             "front"
                     }
                     val original = draft(input).single { it.id.value == "front" }
+                    val nominal = draft(input.drawn()).single { it.id.value == "front" }.draftPoints
                     val marks = front.draftPoints.filter { it.textKey.startsWith("mark.dart") }
-                    assertEquals(original, front.copy(draftPoints = front.draftPoints - marks.toSet()))
+                    assertEquals(
+                        original.copy(draftPoints = nominal),
+                        front.copy(draftPoints = front.draftPoints - marks.toSet()),
+                    )
                     assertEquals(3, marks.size, "waist $waist, ${input.options.curveMode}")
                     val (left, centre, right) = marks.sortedBy { it.at.x.value }
                     assertEquals("mark.dart_centre", centre.textKey)

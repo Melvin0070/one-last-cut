@@ -55,8 +55,8 @@ IDs for pieces, edges and text keys
 may contain `.` or `-`; measurement and derived names must be expression
 identifiers. The YAML-like example in architecture 05 is illustrative, not an
 accepted file. Its `neck_seam_length` notation is not part of the closed v1
-expression grammar. A binding depending on evaluated seam geometry needs a
-separate representation before it can be added, not an arbitrary function call.
+expression grammar. The bundled binding uses a separate checked calculation,
+not an arbitrary function call in the template.
 
 ## Pre-draft checks
 
@@ -79,8 +79,13 @@ turns for the sleeve pair. Fold layouts, joins, allowance defaults and box mode
 are outside this change. Callers must supply each allowance class used by an
 active piece; explicit zero is accepted, and `FOLD` and `NONE` may be omitted.
 ENVELOPE remains the default. Explicit DRAWN orders use flattened neck and
-armhole scoops and the supported symmetric two-quadratic sleeve cap. Their
-curve marks follow the nominal curves, not the padded solver boundary.
+armhole scoops and the supported symmetric two-quadratic sleeve cap for
+packing. With `TemplateDrafter.bundledPlainDartedBlouse()`, both modes produce
+the same nominal marks without shrinking the envelope or using the padded
+solver boundary for marking. The sampled marks use `curve:<edge>:<index>` IDs,
+scoped to each piece. Named points, including the sleeve peak `CT`, keep their
+IDs. The mirror reflects the positions, not the IDs. Generic templates keep
+their existing behavior: sampled curve marks are emitted only in DRAWN mode.
 
 Use `TemplateDrafter.bundledPlainDartedBlouse()` to enable the bundled v1 front
 waist dart rule. Loading JSON via the generic constructor does not enable that
@@ -95,8 +100,10 @@ centre line is inferred. The centre point uses the drafting label key
 `mark.dart_centre`, distinct from `mark.dart_intake` at the endpoints. This
 does not add a spoken phrase or integrate marking into the app. Neither outline
 nor allowances change. The expression grammar and its inclusive `band` are
-unchanged. Neck binding and piping are
-omitted because v1 expressions cannot read the drafted neck length.
+unchanged. The bundled drafter also supports the optional `binding`: a
+straight-grain, 1.5 in strip sized with a conservative upper bound on the two
+nominal neck curves plus 1 in. Neck piping remains unsupported: the drafter
+does not assign a binding edge to a cloth border.
 
 The reference values are from architecture 05 §5.1, not physical measurements.
 The exact formula results are checked within 5 mm. For S, §4's perpendicular

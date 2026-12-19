@@ -167,6 +167,8 @@ class TemplateDrafter private constructor(
         }.toMutableMap()
         val marks = mutableListOf<DraftPoint>()
         val drawn = order.options.curveMode == CurveMode.DRAWN
+        // Both bundled modes describe the same chalked outline, regardless of what is packed.
+        val markCurves = drawn || bundledBlouse
         for (edge in spec.edges) {
             val start = points.getValue(edge.from)
             val end = points.getValue(edge.to)
@@ -176,8 +178,10 @@ class TemplateDrafter private constructor(
                 EdgeShape.Line -> listOf(start)
                 is EdgeShape.Concave -> {
                     val control = evaluator.point(shape.control) ?: return null
-                    if (drawn) drawnRun = drawnConcave(start, control, end) ?: return null
-                    drawnRun?.solver ?: listOf(start)
+                    // The bundled right-angle armhole collapses to a line if SP and CP round to the same x.
+                    val straightArmhole = bundledBlouse && edge.id == "armhole" && start.x == end.x && control == end
+                    if (markCurves && !straightArmhole) drawnRun = drawnConcave(start, control, end) ?: return null
+                    if (drawn) drawnRun?.solver ?: listOf(start) else listOf(start)
                 }
                 is EdgeShape.Convex -> {
                     val peak = evaluator.point(shape.controls.singleOrNull() ?: return null) ?: return null
@@ -186,18 +190,21 @@ class TemplateDrafter private constructor(
                     ) {
                         return null
                     }
-                    if (drawn) {
+                    if (markCurves) {
                         val namedPeak = namedMarks.values.firstOrNull { it.at == peak.mm() && it.edges.isEmpty() }
                         if (namedPeak != null) namedMarks.remove(namedPeak.id)
                         peakMark = DraftPoint(
                             namedPeak?.id ?: "curve:${edge.id}:peak", peak.mm(), setOf(edge.id), "mark.curve_point",
                         )
                         drawnRun = drawnCap(start, peak, end) ?: return null
-                        drawnRun.solver
                     } else {
                         points.entries.firstOrNull { it.value == peak }?.let { (id, _) ->
                             namedMarks[id] = namedMarks.getValue(id).copy(edges = setOf(edge.id))
                         }
+                    }
+                    if (drawn) {
+                        checkNotNull(drawnRun).solver
+                    } else {
                         listOf(start, PointUm(start.x, peak.y), PointUm(end.x, peak.y))
                     }
                 }
@@ -207,7 +214,7 @@ class TemplateDrafter private constructor(
             } else {
                 order.allowances.byClass.getValue(edge.allowanceClass).value
             }
-            if (drawn) {
+            if (markCurves) {
                 marks += namedMarks.remove(edge.from) ?: return null
                 // The template identifier grammar excludes ':', so generated IDs cannot shadow named points.
                 drawnRun?.nominalInterior?.filter {
