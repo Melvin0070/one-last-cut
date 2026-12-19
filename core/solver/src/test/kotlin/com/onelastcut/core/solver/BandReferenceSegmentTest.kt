@@ -66,7 +66,7 @@ class BandReferenceSegmentTest {
     }
 
     @Test
-    fun `stale partial malformed and non touching references are refused without inferring a substitute`() = runBlocking<Unit> {
+    fun `invalid references are refused without inferring a substitute`() = runBlocking<Unit> {
         val input = constrained().copy(bands = listOf(corner.copy(polygon = rect(1, -1, 25, 25))))
         assertIs<Verdict.Fits>(solver.decide(input, budget))
         for (segment in listOf(
@@ -124,5 +124,10 @@ class BandReferenceSegmentTest {
         assertContains(refusal.reason, reason)
     }
 
-    private data class Case(val turn: Turn, val matches: BandReferenceSegment, val other: BandReferenceSegment, val expected: PointUm)
+    private data class Case(
+        val turn: Turn,
+        val matches: BandReferenceSegment,
+        val other: BandReferenceSegment,
+        val expected: PointUm,
+    )
 }
