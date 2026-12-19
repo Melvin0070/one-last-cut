@@ -89,7 +89,7 @@ class BitLayoutSolverTest {
         val invalid = listOf(
             p.copy(links = listOf(Link.SameTurn(a, b))),
             p.copy(edgeGuard = emptyList()),
-            p.copy(edgeGuard = listOf(Um(1), Um(0), Um(1), Um(0))),
+            p.copy(edgeGuard = listOf(Um(1), Um(0), Um(-1), Um(0))),
             p.copy(grid = Um(0)),
             p.copy(pieceGap = Um(-1)),
             p.copy(pieces = listOf(p.pieces[0], p.pieces[1].copy(id = a))),
