@@ -4,6 +4,14 @@
 
 ## Regenerate and verify
 
+Check the committed PDF's A4 pages and all six 100 mm bars in PDF points using only Python's standard library (also run by `scripts/verify.sh` and CI):
+
+```sh
+python3 -m unittest discover -s kit -p test_pdf_geometry.py -v
+```
+
+This checks vector geometry, not physical printer scale. The test follows the generator's uncompressed PDF drawing format; independent rendering checks below remain macOS-only.
+
 Use Python 3.12+ and the existing desktop OpenCV and NumPy pins from `tools/scenes/requirements.txt` (already credited in `THIRD_PARTY.md`). The generator uses Python standard-library PDF primitives, with OpenCV supplying the tag dictionary. The PDF is byte-for-byte reproducible and requires no Python or OpenCV to print.
 
 From the repository root:

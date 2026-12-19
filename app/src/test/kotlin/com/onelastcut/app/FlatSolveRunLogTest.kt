@@ -127,6 +127,61 @@ class FlatSolveRunLogTest {
     }
 
     @Test
+    fun `capture rectification and solver modules share persisted viewer order`() = runBlocking<Unit> {
+        val context = RuntimeEnvironment.getApplication()
+        val failures = ConcurrentLinkedQueue<RunLogWriteFailure>()
+        val writer = Job()
+        val capturedOrder = try {
+            val log = openRunLog(context, CoroutineScope(writer)) { failures.add(it) }
+            var tick = 4L
+            val walk = OrderWalk(
+                AppGraph(context.filesDir, runLog = log),
+                object : Clock {
+                    override fun now() = Instant.fromEpochSeconds(tick--)
+                },
+            )
+            try {
+                walk.run { if (it == WalkStep.READ) throw ReachedRead() }
+            } catch (_: ReachedRead) {
+            }
+            val id = checkNotNull(walk.orderId.value)
+            val solver = FlatSolveRunLog(
+                log,
+                object : Clock {
+                    override fun now() = Instant.fromEpochSeconds(1)
+                },
+            )
+            assertIs<Verdict.Fits>(solver.decide(id, variant, problem, budget))
+            // Wait for enqueue-only writes before closing; the unscoped self-test must stay out of the order.
+            withTimeout(10_000) { log.forOrder(id).first { it.size == 3 } }
+            id
+        } finally {
+            writer.cancelAndJoin()
+        }
+
+        val reader = Job()
+        try {
+            val reopened = openRunLog(context, CoroutineScope(reader)) { failures.add(it) }
+            assertEquals(
+                listOf(
+                    RunLogRow(Instant.fromEpochSeconds(2), R.string.log_capture_gate, R.string.log_passed),
+                    RunLogRow(Instant.fromEpochSeconds(1), R.string.log_rectify, R.string.log_passed),
+                    RunLogRow(
+                        Instant.fromEpochSeconds(1), R.string.log_solve,
+                        details = listOf("FITS", "SAFE_LAYOUT", "FLAT"),
+                    ),
+                ),
+                withTimeout(10_000) { OrderRunLog(reopened).availableRows(capturedOrder) },
+            )
+        } finally {
+            reader.cancelAndJoin()
+        }
+        assertEquals(emptyList(), failures.toList())
+    }
+
+    private class ReachedRead : RuntimeException()
+
+    @Test
     fun `already cancelled caller cannot publish a solve record`() = runBlocking<Unit> {
         val log = FakeRunLog()
         var returned = false

@@ -34,6 +34,9 @@ jobs:
       - name: Module graph
         run: python3 tools/check_module_graph.py
 
+      - name: Marker PDF geometry
+        run: python3 -m unittest discover -s kit -p test_pdf_geometry.py -v
+
       - name: Handset evidence collector tests
         run: python3 -m unittest discover -s tools -p test_camera_handset.py
 
