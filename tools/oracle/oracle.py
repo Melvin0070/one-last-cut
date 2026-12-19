@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from dataclasses import asdict, dataclass
 from enum import Enum
 import json
@@ -282,13 +283,8 @@ def decide(data: object, *, max_checks: int | None = None,
 ROUND1_TOTALS = {Verdict.FITS_INTACT: 4, Verdict.FITS_JOIN: 10, Verdict.NO_FIT_ON_GRID: 108}
 
 
-def replay(data: object, *, round1: bool = False, max_checks: int | None = None) -> dict:
-    totals = dict.fromkeys(Verdict, 0)
-    cases = []
+def replay_records(records: list) -> Iterator[tuple[str, object, Verdict]]:
     ids = set()
-    records = array(data)
-    if not records:
-        raise ValueError("replay requires at least one case")
     for value in records:
         record = fields(value, ("id", "problem", "expected"))
         name = identifier(record["id"])
@@ -296,7 +292,34 @@ def replay(data: object, *, round1: bool = False, max_checks: int | None = None)
         if name in ids or expected == Verdict.UNRESOLVED:
             raise ValueError("replay requires unique case IDs and decided expected verdicts")
         ids.add(name)
-        result = decide(record["problem"], max_checks=max_checks)
+        yield name, record["problem"], expected
+
+
+def round1_preflight(records: list) -> list[tuple[str, object, Verdict]]:
+    count = sum(ROUND1_TOTALS.values())
+    if len(records) != count:
+        raise ValueError(f"Round 1 requires exactly {count} cases, got {len(records)}")
+    checked = list(replay_records(records))
+    expected_totals = Counter(expected for _, _, expected in checked)
+    if expected_totals != ROUND1_TOTALS:
+        raise ValueError("Round 1 expected verdict histogram must be 4 intact, 10 join, 108 grid misses")
+    for name, problem, _ in checked:
+        try:
+            parse_problem(problem)
+        except (ValueError, ShapelyError) as exc:
+            raise ValueError(f"invalid Round 1 problem for {name!r}: {exc}") from exc
+    return checked
+
+
+def replay(data: object, *, round1: bool = False, max_checks: int | None = None) -> dict:
+    totals = dict.fromkeys(Verdict, 0)
+    cases = []
+    records = array(data)
+    if not records and not round1:
+        raise ValueError("replay requires at least one case")
+    validated = round1_preflight(records) if round1 else replay_records(records)
+    for name, problem, expected in validated:
+        result = decide(problem, max_checks=max_checks)
         totals[result.verdict] += 1
         cases.append({"id": name, "expected": expected, **asdict(result)})
         if result.verdict == Verdict.UNRESOLVED and result.reason == "KeyboardInterrupt":
