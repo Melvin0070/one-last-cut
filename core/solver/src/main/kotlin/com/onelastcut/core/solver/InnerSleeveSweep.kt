@@ -39,7 +39,7 @@ internal fun prepareInnerSleeveSweep(
     limit: Limit,
 ): List<PreparedJoin> {
     limit.requireRemainingNodes()
-    val parent = sweep.parent
+    val parent = sweep.parent.frozenDraft()
     val draft = BoundJoinDraft.of(problem, parent)
     val (_, seam, cut) = draft
     verifyReplacementIds(problem, sweep.stripId, sweep.mainId)

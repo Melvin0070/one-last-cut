@@ -16,6 +16,7 @@ import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Verdict
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -72,6 +73,25 @@ class InnerSleeveJoinTest {
             (x + 3_000)..(x + 53_000)
         }.sortedBy { it.first }
         assertTrue(boxes[1].first - boxes[0].last >= 1_000)
+    }
+
+    @Test
+    fun `sweep detaches inherited marks and turn sets from the original draft`() = runBlocking<Unit> {
+        val marks = parent.draftPoints.toMutableList()
+        val edges = marks.first().edges.toMutableSet()
+        marks[0] = marks.first().copy(edges = edges)
+        val mutableTurns = turns.toMutableSet()
+        val input = sweep.copy(parent = parent.copy(turns = mutableTurns, draftPoints = marks))
+        val run = solver.decide(base, budget, emptyList(), setOf(join), innerSleeve = input)
+        val fit = assertIs<Verdict.FitsWithJoin>(run.verdict)
+        mutableTurns.clear()
+        edges.clear()
+        marks.clear()
+        val strip = fit.join.pieces.single { it.id == sweep.stripId }
+        assertEquals(turns, strip.turns)
+        assertTrue(strip.draftPoints.containsAll(parent.draftPoints))
+        assertFailsWith<UnsupportedOperationException> { (strip.draftPoints.first().edges as MutableSet).clear() }
+        assertFailsWith<UnsupportedOperationException> { (fit.layout.placements as MutableList).clear() }
     }
 
     @Test

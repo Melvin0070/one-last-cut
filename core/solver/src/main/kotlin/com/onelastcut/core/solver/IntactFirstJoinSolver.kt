@@ -39,7 +39,7 @@ class IntactFirstJoinSolver {
         var joinsTried = 0
         fun unresolved(reason: String): JoinSearchResult {
             val basis = SearchBasis(
-                problem.grid, problem.pieces.take(32).flatMap { it.turns }.toSet(),
+                problem.grid, problem.pieces.take(32).flatMap { it.turns }.frozenSet(),
                 problem.edgeGuard.take(65 * 128).maxByOrNull { it.value } ?: Um(0),
                 problem.pieceGap, Proof.INCOMPLETE, joinsTried, limit.nodes, limit.elapsedMillis(),
             )

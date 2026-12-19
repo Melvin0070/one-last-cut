@@ -17,6 +17,7 @@ import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.SolvePiece
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
+import java.util.Collections
 import kotlin.math.roundToLong
 
 internal class PreparedJoin(
@@ -36,7 +37,8 @@ internal class PreparedJoin(
 
 /** Only a flat, already unfolded rectangular back has enough structure for these independent checks. */
 internal fun prepareCentreBack(problem: Problem, option: ApprovedJoinOption): PreparedJoin {
-    val (parent, proposal) = option
+    val parent = option.parent.frozenDraft()
+    val proposal = option.proposal
     requireSolver(
         proposal.join == JoinId("cb_seam") && proposal.kind == JoinKind.HIDDEN &&
             proposal.wornKey == "join.worn.centre_back",
@@ -56,15 +58,18 @@ internal fun prepareCentreBack(problem: Problem, option: ApprovedJoinOption): Pr
 internal fun prepareRectangularSplit(
     problem: Problem,
     draft: BoundJoinDraft,
-    proposal: JoinProposal,
+    candidate: JoinProposal,
     split: Long,
     exactAllowance: Um? = null,
 ): PreparedJoin {
     val (target, seam, cut) = draft
+    requireSolver(candidate.pieces.size == 2, "One join requires two replacement halves")
+    // Check the owned value that will be published, not a caller-owned draft that can change afterward.
+    val proposal = candidate.copy(pieces = candidate.pieces.map { it.frozenDraft() }.frozenList())
     requireSolver(proposal.splits == target.id && proposal.splitAt.value == split, "Proposal does not match the split")
     requireSolver(split in (seam.x0 + 1) until seam.x1, "Split must be inside the stitch rectangle")
-    requireSolver(proposal.pieces.size == 2, "One join requires two replacement halves")
     val halves = proposal.pieces
+    requireSolver(halves.size == 2, "One join requires two replacement halves")
     verifyReplacementIds(problem, halves[0].id, halves[1].id)
     halves.forEach { verifyFlatDraft(it, target) }
 
@@ -97,6 +102,29 @@ internal fun prepareRectangularSplit(
     }
     return PreparedJoin(problem, target, replacement, proposal)
 }
+
+internal fun Piece.frozenDraft(): Piece {
+    requireSolver(
+        seamLine.vertices.size == 4 && cutLine.vertices.size == 4,
+        "Only exact rectangular join drafts are supported",
+    )
+    requireSolver(draftPoints.size <= 128, "Draft point cap")
+    requireSolver(turns.size <= Turn.entries.size && borderEdges.isEmpty(), "Unsupported draft turns or borders")
+    return copy(
+        seamLine = Polygon(seamLine.vertices.frozenList()),
+        cutLine = Polygon(cutLine.vertices.frozenList()),
+        turns = turns.frozenSet(),
+        borderEdges = borderEdges.frozenSet(),
+        draftPoints = draftPoints.map {
+            requireSolver(it.edges.size <= 2, "Draft point edge cap")
+            it.copy(edges = it.edges.frozenSet())
+        }.frozenList(),
+    )
+}
+
+internal fun <T> Collection<T>.frozenList(): List<T> = Collections.unmodifiableList(ArrayList(this))
+
+internal fun <T> Collection<T>.frozenSet(): Set<T> = Collections.unmodifiableSet(LinkedHashSet(this))
 
 internal data class BoundJoinDraft(val target: SolvePiece, val seam: DraftRectangle, val cut: DraftRectangle) {
     companion object {
