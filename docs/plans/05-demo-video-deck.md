@@ -2,6 +2,8 @@
 
 Status: draft v1, 17 Dec 2026. Owner: P. Round 2 is scored from the repository, a team video and a deck by a mentor panel on 21–22 Dec. The portal asks for five links, listed next (form text read 18 Dec).
 
+**For today’s recording and submission, use the [Round 2 handoff](10-round2-handoff.md).** The feature beats below are goals, not claims about the APK.
+
 ## What the portal asks for
 
 | # | Link | Portal requirement | Ours |
@@ -13,7 +15,7 @@ Status: draft v1, 17 Dec 2026. Owner: P. Round 2 is scored from the repository, 
 | 5 | Pitch deck | Google Slides, a PDF on Drive, or similar | PDF on Drive, anyone with the link |
 | + | Anything else (optional) | Up to 1000 characters: a test login, what works and what does not yet | Filled in; see below |
 
-Deadline: Dec 20; two other teams' public repositories say 23:59 IST, which the portal text we have does not confirm. We still submit by 14:00.
+The portal screenshot shows Dec 20, 23:59. The team target is the evening of Dec 19 IST.
 
 ## What Round 2 scores, and the evidence for each line
 
