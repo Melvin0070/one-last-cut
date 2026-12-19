@@ -101,15 +101,17 @@ private fun paint(luma: ByteArray, id: Int, raised: Boolean = false, location: P
     // Nadir pinhole, 2 px/mm on the table. Raised plane is 20 mm above the table, depth 1000 mm.
     val scale = if (raised) 1000.0 / 980 else 1.0
     fun edge(c: Int, origin: Int, delta: Int) = (origin + scale * (c - origin + delta)).roundToInt()
-    for (y in 0..7) for (x in 0..7) {
-        val row = if (id == 4) 7 - x else y
-        val col = if (id == 4) y else x
-        if ((kitPattern[id][row] and (1 shl (7 - col))) == 0) continue
-        val left = edge(cx, WIDTH / 2, 30 * x - 120)
-        val right = edge(cx, WIDTH / 2, 30 * (x + 1) - 120)
-        val top = edge(cy, HEIGHT / 2, 30 * y - 120)
-        val bottom = edge(cy, HEIGHT / 2, 30 * (y + 1) - 120)
-        for (line in top until bottom) luma.fill(0, line * WIDTH + left, line * WIDTH + right)
+    for (y in 0..7) {
+        for (x in 0..7) {
+            val row = if (id == 4) 7 - x else y
+            val col = if (id == 4) y else x
+            if ((kitPattern[id][row] and (1 shl (7 - col))) == 0) continue
+            val left = edge(cx, WIDTH / 2, 30 * x - 120)
+            val right = edge(cx, WIDTH / 2, 30 * (x + 1) - 120)
+            val top = edge(cy, HEIGHT / 2, 30 * y - 120)
+            val bottom = edge(cy, HEIGHT / 2, 30 * (y + 1) - 120)
+            for (line in top until bottom) luma.fill(0, line * WIDTH + left, line * WIDTH + right)
+        }
     }
 }
 

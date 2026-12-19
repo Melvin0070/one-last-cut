@@ -22,7 +22,12 @@ internal sealed interface StillTagDetection {
 }
 
 internal enum class StillTagRefusal {
-    INPUT_EXTENT, BUSY, NATIVE_UNAVAILABLE, NATIVE_FAILURE, INVALID_CORNERS, INCOMPLETE_OR_DUPLICATE_SET,
+    INPUT_EXTENT,
+    BUSY,
+    NATIVE_UNAVAILABLE,
+    NATIVE_FAILURE,
+    INVALID_CORNERS,
+    INCOMPLETE_OR_DUPLICATE_SET,
 }
 
 /**
