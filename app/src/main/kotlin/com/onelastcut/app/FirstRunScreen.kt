@@ -41,11 +41,14 @@ internal fun FirstRunScreen(state: FirstRunState, model: FirstRunViewModel) {
                 PrimaryAction(model::chooseEnglish) { Text(stringResource(R.string.story_action_english)) }
             }
             StoryRoute.KIT -> {
+                KitChecklist()
                 Text(stringResource(R.string.kit_print))
                 Text(stringResource(R.string.kit_check_bars))
                 Text(stringResource(R.string.kit_field_limits))
                 PrimaryAction(model::openKit) { Text(stringResource(R.string.story_action_save_kit)) }
                 SecondaryAction(model::openSurvey) { Text(stringResource(R.string.story_action_survey)) }
+                Text(stringResource(R.string.kit_no_printer_note))
+                SecondaryAction(model::openPractice) { Text(stringResource(R.string.kit_no_printer)) }
             }
             StoryRoute.PRACTICE -> {
                 StatusLabel(stringResource(R.string.sample_banner))

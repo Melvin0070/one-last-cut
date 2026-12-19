@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kit_need_title">You will need</string>
+    <string name="kit_need_sheets">The six printed marker sheets, T0 to T5</string>
+    <string name="kit_need_rule">A steel rule, to check the 100 mm bars</string>
+    <string name="kit_need_tape">A measuring tape, for the table survey</string>
+    <string name="kit_need_mat">A matte dark mat, for classic reading</string>
+    <string name="kit_need_fixing">Tape to hold each sheet flat on the table</string>
+    <string name="kit_layout">Place T0, T1, T2 along the near long edge and T3, T4, T5 along the far edge, each left to right.</string>
+    <string name="kit_no_printer">No printer? Try practice cloth</string>
+    <string name="kit_no_printer_note">Practice uses invented geometry and needs no kit. It never measures your table or cloth.</string>
+</resources>
