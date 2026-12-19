@@ -117,12 +117,28 @@ class PhysicalFoldReplayPropertyTest {
             val split = result.stripBoundaryX?.value
             assertEquals(crease, zone.crease.to.y.value)
             for ((id, turn, at, cut) in zone.placements) {
+                val original = uncut.getValue(id)
+                val authoredHalf = Box.of(original.cutLine).placed(turn, at)
+                val reflectedHalf = authoredHalf.reflectedAt(crease)
+                val approval = original.fold!!.onto.single { it.from.y.value == crease }
+                assertEquals(crease, approval.to.y.value)
+                assertEquals(cloth.left, approval.from.x.value)
+                assertEquals(cloth.right, approval.to.x.value)
                 assertEquals(crease, at.y.value)
                 val whole = admit(id, turn, at, cut.unfoldedCutLine, fold = true)
-                val marked = Box.of(cut.placedHalf)
-                val reflected = Box.of(cut.reflectedHalf)
-                assertEquals(marked.copy(bottom = 2 * crease - marked.top, top = 2 * crease - marked.bottom), reflected)
-                assertEquals(whole.bottom + whole.top, 2 * crease)
+                assertEquals(4, cut.placedHalf.vertices.size)
+                assertEquals(4, cut.reflectedHalf.vertices.size)
+                assertEquals(authoredHalf.polygon().vertices.toSet(), cut.placedHalf.vertices.toSet())
+                assertEquals(reflectedHalf.polygon().vertices.toSet(), cut.reflectedHalf.vertices.toSet())
+                assertEquals(authoredHalf.areaTwice(), cut.placedHalf.areaTwice())
+                assertEquals(reflectedHalf.areaTwice(), cut.reflectedHalf.areaTwice())
+                assertEquals(
+                    authoredHalf.copy(
+                        bottom = min(authoredHalf.bottom, reflectedHalf.bottom),
+                        top = max(authoredHalf.top, reflectedHalf.top),
+                    ),
+                    whole,
+                )
                 assertTrue(whole.left >= x0 && whole.right <= x1)
                 if (split != null) assertTrue(whole.right <= split - slip || whole.left >= split + slip)
             }
@@ -132,7 +148,7 @@ class PhysicalFoldReplayPropertyTest {
                 assertEquals(front.turn, back.turn)
                 val a = admit(front.pieceId, front.turn, front.at, front.cut, fold = false)
                 val b = admit(back.pieceId, back.turn, back.at, back.cut, fold = false)
-                assertEquals(a.copy(bottom = 2 * crease - a.top, top = 2 * crease - a.bottom), b)
+                assertEquals(a.reflectedAt(crease), b)
                 assertTrue(a.left >= x0 && a.right <= x1)
                 if (split != null) assertTrue(a.right <= split - slip || a.left >= split + slip)
             }
@@ -168,6 +184,7 @@ class PhysicalFoldReplayPropertyTest {
         }
 
         fun areaTwice() = 2 * (right - left) * (top - bottom)
+        fun reflectedAt(y: Long) = copy(bottom = 2 * y - top, top = 2 * y - bottom)
 
         companion object {
             fun of(p: PolygonUm) = Box(
