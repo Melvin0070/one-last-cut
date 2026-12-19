@@ -42,8 +42,9 @@ class CameraJpeg internal constructor(
  * the session. Resume never starts it implicitly. A still request is explicit and ends the session on completion.
  *
  * Supply a serial background executor for analysis. [analyze] borrows the frame for that call only: do not close it,
- * retain it, or retain its planes. An already executing analysis can finish during stop. The adapter itself performs
- * no measurement, memory or storage eligibility checks, persistence, or GPU work.
+ * retain it, or retain its planes. Analysis admitted just before stop may enter or finish the callback after stop
+ * returns. The screen/controller must discard results from old generations before any UI or measurement publication.
+ * The adapter itself performs no measurement, memory or storage eligibility checks, persistence, or GPU work.
  */
 class CameraXSession(
     context: Context,
