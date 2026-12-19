@@ -1,8 +1,16 @@
-# Public synthetic solver demo
+# Must-story navigation rehearsal (T-701)
 
-Launch One Last Cut, choose **Start sample solver**, acknowledge **Demo consent**, and select **Run layout solver**. The same two 550 × 550 mm panels are tried on 1300 × 650 mm and 600 × 650 mm cloth. The wide sample has room for two panels with the stated guard and gap. The narrow sample has less total area than the two panels, regardless of the grid. These are independent expectations, not the source of the displayed verdicts.
+Launcher opens Home. **New demo order** walks S06–S16; **Settings → Language / भाषा → English preview** walks setup S01–S04. Settings also reaches S21 Run log and S22 Phone check. Order screens reach S18 Timeline. S17 Cut verification and S19 Yardage are Should stories and are not added here.
 
-The result rows show what the bundled solver actually returned. Only a verified FIT enables a separate **Demo approval rehearsal**. NO FIT, TOO TIGHT and NOT DECIDED do not offer approval. Neither demo response can produce a cutting action, a customer record or a card. No camera, AI, network or disk-backed demo evidence is involved. The table marker kit is still available from home.
+Screens are explicitly labelled fake placeholders, not completed story implementations. No camera, measurements, geometry preview, card, export, record chain, voice or cutting distances are produced. Demo notice gates intake; front and back rehearsal gates demo response; proposal cards stay locked; changed plans clear demo approval. Back stays within current stage or returns Home without undoing progress; Resume restores process-local step. Rotation preserves ViewModel state; process death does not. Hindi localisation and real order persistence remain separate work. These screens do not create domain approvals or touch real customer records. Existing `WalkViewModel` fixture integration remains unchanged.
+
+`MustStoryNavigationTest` uses Robolectric to traverse every Must-story screen from Home through the same offered actions rendered by `StoryScreen`, and checks notice, approval, proposal, changed-plan, Back and Resume boundaries. The route table and strings describe future integrations honestly; they do not claim those integrations ran.
+
+## Public synthetic solver demo
+
+Launch One Last Cut, choose **Try practice cloth → Start sample solver**, acknowledge **Demo consent**, and select **Run layout solver**. The same two 550 × 550 mm panels are tried on 1300 × 650 mm and 600 × 650 mm cloth. The wide sample has room for two panels with the stated guard and gap. The narrow sample has less total area than the two panels, regardless of the grid. These are independent expectations, not the source of the displayed verdicts.
+
+The result rows show what the bundled solver actually returned. Only a verified FIT enables a separate **Demo approval rehearsal**. NO FIT, TOO TIGHT and NOT DECIDED do not offer approval. Neither demo response can produce a cutting action, a customer record or a card. No camera, AI, network or disk-backed demo evidence is involved. The table marker kit is available through **Settings → Save marker PDF** and the setup Kit screen.
 
 ## Internal skeleton order run log (T-006 app slice)
 

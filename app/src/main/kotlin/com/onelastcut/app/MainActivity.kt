@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: SyntheticSampleViewModel by viewModels {
         viewModelFactory { initializer { SyntheticSampleViewModel() } }
     }
+    private val navigation: StoryNavigationViewModel by viewModels()
     private val kitViewModel: MarkerKitViewModel by viewModels()
     private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
 
@@ -62,14 +63,33 @@ class MainActivity : ComponentActivity() {
         setContent {
             WorkwearTheme {
                 val state by viewModel.state.collectAsState()
-                BackHandler(enabled = state.route != SampleRoute.HOME, onBack = viewModel::back)
-                when (state.route) {
-                    SampleRoute.HOME -> SampleHome(state, viewModel)
-                    SampleRoute.SAMPLE -> SampleScreen(state, viewModel)
-                    SampleRoute.KIT -> {
-                        val save by kitViewModel.save.collectAsState()
-                        MarkerKitScreen(save, ::chooseMarkerKitDestination, viewModel::back)
+                val story by navigation.state.collectAsState()
+                val back = {
+                    if (story.route == StoryRoute.SOLVER && state.stage in setOf(
+                            SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED,
+                        )
+                    ) {
+                        viewModel.back()
+                    } else {
+                        navigation.back()
                     }
+                }
+                BackHandler(enabled = story.route != StoryRoute.HOME, onBack = back)
+                when (story.route) {
+                    StoryRoute.SOLVER -> SampleScreen(state, viewModel, back)
+                    StoryRoute.KIT_EXPORT -> {
+                        val save by kitViewModel.save.collectAsState()
+                        MarkerKitScreen(save, ::chooseMarkerKitDestination, navigation::back)
+                    }
+                    else -> StoryScreen(
+                        story, navigation.actions,
+                        onAction = {
+                            if (it == StoryAction.SOLVER) viewModel.openSample()
+                            navigation.act(it)
+                        },
+                        onConsent = navigation::setConsent,
+                        onBack = navigation::back,
+                    )
                 }
             }
         }
@@ -96,28 +116,7 @@ private fun SamplePage(title: Int, content: @Composable ColumnScope.() -> Unit) 
 }
 
 @Composable
-private fun SampleHome(state: SampleState, model: SyntheticSampleViewModel) {
-    SamplePage(R.string.app_name) {
-        Text(stringResource(R.string.sample_intro))
-        PrimaryAction(model::openSample) {
-            Text(
-                stringResource(
-                    if (state.stage ==
-                        SampleStage.CONSENT
-                    ) {
-                        R.string.sample_start
-                    } else {
-                        R.string.sample_resume
-                    },
-                ),
-            )
-        }
-        SecondaryAction(model::openKit) { Text(stringResource(R.string.kit_title)) }
-    }
-}
-
-@Composable
-private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel) {
+private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel, onBack: () -> Unit) {
     val title = when (state.stage) {
         SampleStage.CONSENT -> R.string.sample_consent_title
         SampleStage.READY, SampleStage.SOLVING -> R.string.sample_geometry
@@ -187,7 +186,7 @@ private fun SampleScreen(state: SampleState, model: SyntheticSampleViewModel) {
             SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_back_results
             else -> R.string.kit_back
         }
-        SecondaryAction(model::back) { Text(stringResource(backLabel)) }
+        SecondaryAction(onBack) { Text(stringResource(backLabel)) }
     }
 }
 
