@@ -34,7 +34,12 @@ class BoundedGridCascade {
         return decide(problem, Limit(budget) { !context.isActive }, bandReferences)
     }
 
-    internal fun decide(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): GridCascadeResult {
+    internal fun decide(
+        problem: Problem,
+        limit: Limit,
+        bandReferences: List<BandReferenceSegment>,
+        solveStage: (Problem, Limit, List<BandReferenceSegment>) -> Verdict = kernel::decide,
+    ): GridCascadeResult {
         val stages = mutableListOf<Verdict>()
         var snapshot: Problem? = null
         var grid = problem.grid
@@ -53,12 +58,15 @@ class BoundedGridCascade {
             val references = bandReferences.cascadeCopy(limit, 64)
             snapshot = stable
             limit.poll()
-            val coarse = kernel.decide(stable, limit, references)
+            val coarse = solveStage(stable, limit, references)
+            // A stage can finish on its last node, but cancellation or time expiry still veto its proof.
+            if (coarse !is Verdict.Unresolved) limit.poll()
             stages += coarse
             if (coarse is Verdict.Tight) {
                 grid = Um(5_000)
                 limit.requireRemainingNodes()
-                val fine = kernel.decide(stable.copy(grid = grid), limit, references)
+                val fine = solveStage(stable.copy(grid = grid), limit, references)
+                if (fine !is Verdict.Unresolved) limit.poll()
                 stages += fine
                 GridCascadeResult(fine, stages)
             } else {

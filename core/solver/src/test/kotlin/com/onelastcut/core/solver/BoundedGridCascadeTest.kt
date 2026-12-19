@@ -141,4 +141,29 @@ class BoundedGridCascadeTest {
         assertEquals(0L, unresolved.basis.nodes)
         assertTrue(result.stages.isEmpty())
     }
+
+    @Test
+    fun `cancellation after a verified stage prevents terminal verdict publication`() {
+        val kernel = BitLayoutSolver()
+        for (terminalGrid in listOf(10_000L, 5_000L)) {
+            var cancelled = false
+            val input = if (terminalGrid == 10_000L) {
+                nearThreshold.copy(cloth = rect(-1, -1, 20_001, 20_001))
+            } else {
+                nearThreshold
+            }
+            val result = solver.decide(input, Limit(budget) { cancelled }, emptyList()) { stage, limit, references ->
+                kernel.decide(stage, limit, references).also {
+                    if (stage.grid.value == terminalGrid) {
+                        assertIs<Verdict.Fits>(it)
+                        cancelled = true
+                    }
+                }
+            }
+            val verdict = assertIs<Verdict.Unresolved>(result.verdict)
+            assertEquals("Search cancelled", verdict.reason)
+            assertEquals(Um(terminalGrid), verdict.basis.grid)
+            assertTrue(result.stages.none { it is Verdict.Fits })
+        }
+    }
 }
