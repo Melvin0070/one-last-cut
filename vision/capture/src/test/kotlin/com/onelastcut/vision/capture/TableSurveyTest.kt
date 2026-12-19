@@ -120,6 +120,24 @@ class TableSurveyTest {
     }
 
     @Test
+    fun `extra readings name a single impossible diagonal even when the full fit fails`() {
+        val input = input(extra = true)
+        val impossible = input.copy(distances = input.distances + (wrong to Mm(1_000_000.0)))
+        val result = assertIs<SurveyResult.Refused>(solveSurvey(impossible))
+        assertEquals(SurveyAction.ReMeasureReading(wrong), result.action)
+    }
+
+    @Test
+    fun `failed full fit does not guess a reading when two distances are impossible`() {
+        val input = input(extra = true)
+        val impossible = input.copy(
+            distances = input.distances + (wrong to Mm(1_000_000.0)) + (TagPair.T1_T5 to Mm(1_000_000.0)),
+        )
+        val result = assertIs<SurveyResult.Refused>(solveSurvey(impossible))
+        assertEquals(SurveyAction.CheckLayout, result.action)
+    }
+
+    @Test
     fun `partial extra readings do not silently fall back to the required set`() {
         val complete = input(extra = true)
         val missing = TagPair.T2_T3
