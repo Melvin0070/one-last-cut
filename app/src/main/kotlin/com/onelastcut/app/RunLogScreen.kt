@@ -20,9 +20,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.Flow
 
 @Composable
-internal fun RunLogScreen(rows: Flow<List<RunLogRow>>, usesDisk: Boolean, writeFailed: Boolean, onBack: () -> Unit) {
+internal fun RunLogScreen(states: Flow<RunLogReadState>, usesDisk: Boolean, writeFailed: Boolean, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    val entries by rows.collectAsState(initial = null)
+    val state by states.collectAsState(initial = RunLogReadState.Loading)
     Scaffold { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).padding(24.dp),
@@ -33,13 +33,14 @@ internal fun RunLogScreen(rows: Flow<List<RunLogRow>>, usesDisk: Boolean, writeF
             Text(stringResource(R.string.log_skeleton_sources))
             Text(stringResource(if (usesDisk) R.string.log_debug_disk else R.string.log_temporary))
             if (writeFailed) Text(stringResource(R.string.log_write_failed))
-            when (val recorded = entries) {
-                null -> Text(stringResource(R.string.log_loading))
-                else -> if (recorded.isEmpty()) {
+            when (val recorded = state) {
+                RunLogReadState.Loading -> Text(stringResource(R.string.log_loading))
+                RunLogReadState.Unavailable -> Text(stringResource(R.string.log_read_unavailable))
+                is RunLogReadState.Available -> if (recorded.rows.isEmpty()) {
                     Text(stringResource(R.string.log_empty))
                 } else {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(recorded) { row ->
+                        items(recorded.rows) { row ->
                             Column {
                                 Text(stringResource(row.kind), style = MaterialTheme.typography.titleMedium)
                                 Text(row.time.toString())

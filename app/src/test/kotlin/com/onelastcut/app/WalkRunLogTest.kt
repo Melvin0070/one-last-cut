@@ -47,7 +47,7 @@ class WalkRunLogTest {
         throughIntake(first)
         throughIntake(second) { step ->
             if (step == WalkStep.CAPTURE) {
-                assertEquals(emptyList(), report.rows(checkNotNull(second.orderId.value)).first())
+                assertEquals(emptyList(), report.availableRows(checkNotNull(second.orderId.value)))
             }
         }
         assertNotEquals(first.orderId.value, second.orderId.value)
@@ -63,7 +63,7 @@ class WalkRunLogTest {
             assertEquals(gate.captureId, rectify.captureId)
             assertEquals(Canned.still.meta.gatesAtShutter, gate.gates)
             assertEquals(Canned.plan.audit, rectify.audit)
-            val rows = report.rows(id).first()
+            val rows = report.availableRows(id)
             assertEquals(listOf(R.string.log_capture_gate, R.string.log_rectify), rows.map { it.kind })
             assertEquals(listOf(R.string.log_passed, R.string.log_passed), rows.map { it.status })
             if (walk == first) assertEquals(listOf(2L, 1L), rows.map { it.time.epochSeconds })
@@ -83,7 +83,7 @@ class WalkRunLogTest {
             val row = assertIs<LogEntry.CaptureGate>(graph.runLog.forOrder(id).first().single())
             assertEquals(refusal, row.refusal)
             assertEquals(null, row.captureId)
-            assertEquals(R.string.log_refused, OrderRunLog(graph.runLog).rows(id).first().single().status)
+            assertEquals(R.string.log_refused, OrderRunLog(graph.runLog).availableRows(id).single().status)
             capture.result = Canned.still
         }
         val id = checkNotNull(walk.orderId.value)
@@ -109,7 +109,7 @@ class WalkRunLogTest {
             assertEquals(gate.captureId, rectify.captureId)
             assertEquals(refusal, rectify.refusal)
             assertEquals(null, rectify.audit)
-            val rows = OrderRunLog(graph.runLog).rows(id).first()
+            val rows = OrderRunLog(graph.runLog).availableRows(id)
             assertEquals(listOf(R.string.log_passed, R.string.log_refused), rows.map { it.status })
             rectifier.result = Canned.plan
         }
@@ -159,7 +159,7 @@ class WalkRunLogTest {
             }
         }
         val id = checkNotNull(walk.orderId.value)
-        val rows = OrderRunLog(graph.runLog).rows(id).first()
+        val rows = OrderRunLog(graph.runLog).availableRows(id)
         assertEquals(
             List(3) {
                 listOf(R.string.log_capture_gate, R.string.log_rectify)

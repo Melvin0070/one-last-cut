@@ -25,6 +25,7 @@
     <string name="log_temporary">Diagnostics are held only while the app process runs.</string>
     <string name="log_write_failed">Some debug diagnostics could not be saved. This log may be incomplete.</string>
     <string name="log_loading">Loading run log…</string>
+    <string name="log_read_unavailable">This run log could not be read. Go back and reopen it to retry.</string>
     <string name="log_empty">No run-log entries recorded for this order.</string>
     <string name="log_capture_gate">Capture gate</string>
     <string name="log_rectify">Rectification</string>
