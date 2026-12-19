@@ -1,0 +1,16 @@
+{
+  "template": "panels.straight",
+  "version": 1,
+  "units": "inch",
+  "measurements": {
+    "B": {"label": "bust", "range": [28, 48], "step": 0.25, "required": true},
+    "BL": {"label": "blouse_length", "range": [11, 20], "step": 0.25, "required": true},
+    "SG": {"label": "sleeve_round", "range": [8, 18], "step": 0.25, "required": true},
+    "SL": {"label": "sleeve_length", "range": [3, 24], "step": 0.25, "required": true}
+  },
+  "pieces": {
+    "body": {"name": "body", "grain": "warp", "turns": [0, 180], "rect": {"w": "B/4", "h": "BL", "class": "SIDE"}},
+    "sleeve": {"name": "sleeve", "grain": "warp", "turns": [0, 180], "rect": {"w": "SG/2", "h": "SL", "class": "SIDE"}}
+  },
+  "variants": {"sleeve_length": "from_order", "fold_schemes": ["flat"]}
+}

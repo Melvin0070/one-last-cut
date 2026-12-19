@@ -63,7 +63,11 @@ class OrderWalkTest {
 
     @Test
     fun `board without an eligible option never creates an approval or a cut`() = runTest {
-        val graph = AppGraph(filesDir, planner = FakeOptionPlanner(Canned.board.copy(variants = emptyList())))
+        val graph = AppGraph(
+            filesDir,
+            planner = FakeOptionPlanner(Canned.board.copy(variants = emptyList())),
+            plannerVersion = "fake",
+        )
         val walk = OrderWalk(graph)
         val steps = mutableListOf<WalkStep>()
         walk.run { steps += it }

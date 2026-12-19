@@ -24,7 +24,13 @@ class WalkNavigationTest {
 
     private fun respond(step: WalkStep, reply: WalkReply = WalkReply.CONTINUE) {
         model.respond(step, reply)
-        idle()
+        // The real option board solves on background threads, so one main-looper pass is not enough.
+        val deadline = System.currentTimeMillis() + 60_000
+        do {
+            idle()
+            if (state.next != null || state.closed) return
+            Thread.sleep(20)
+        } while (System.currentTimeMillis() < deadline)
     }
 
     @Test
