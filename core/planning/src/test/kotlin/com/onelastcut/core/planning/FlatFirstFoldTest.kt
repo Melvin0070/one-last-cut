@@ -14,6 +14,7 @@ import com.onelastcut.core.model.SolvePiece
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Verdict
+import com.onelastcut.core.solver.BoundedGridCascade
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -54,6 +55,49 @@ class FlatFirstFoldTest {
         val incompatible = plan(reversedOnly, setOf(FoldScheme.LENGTHWISE))
         assertIs<Verdict.Unresolved>(incompatible.flat)
         assertTrue(incompatible.attempts.isEmpty())
+    }
+
+    @Test
+    fun `later same-turn witness survives an incomplete earlier partition`() = runBlocking<Unit> {
+        val result = planAfterIncompletePartition(pairProblem())
+        val fit = assertIs<Verdict.Fits>(result.flat)
+        assertEquals(2, fit.layout.placements.size)
+        assertTrue(fit.layout.placements.all { it.turn == Turn.DEG_180 })
+        assertIs<Verdict.Unresolved>(result.flatStages.first())
+        assertIs<Verdict.Fits>(result.flatStages.last())
+    }
+
+    @Test
+    fun `later continuous miss cannot decide an incomplete partition union`() = runBlocking<Unit> {
+        val result = planAfterIncompletePartition(pairProblem().copy(cloth = rect(0, 0, 5, 5)))
+        assertIs<Verdict.Unresolved>(result.flat)
+        assertIs<Verdict.Unresolved>(result.flatStages.first())
+        assertIs<Verdict.NoFit>(result.flatStages.last())
+        assertTrue(result.attempts.isEmpty())
+    }
+
+    private suspend fun planAfterIncompletePartition(problem: Problem): FlatFirstFoldPlan {
+        val cascade = BoundedGridCascade()
+        return planFlatFirstFold(
+            problem, setOf(FoldScheme.LENGTHWISE), Um(0), Budget(10_000, 100_000), Budget(10_000, 100_000), null,
+        ) { candidate, limit ->
+            if (candidate.pieces.all { it.turns == setOf(Turn.DEG_0) }) {
+                // Exercise an actual inconclusive cascade without depending on wall-clock timing.
+                cascade.decide(candidate, limit.copy(nodes = 0)).let { run ->
+                    run.verdict to listOf(run.verdict)
+                }
+            } else {
+                cascade.decide(candidate, limit).let { it.verdict to it.stages }
+            }
+        }
+    }
+
+    private fun pairProblem(): Problem {
+        val a = SolvePiece(
+            PieceId("a"), rect(0, 0, 10, 10), setOf(Turn.DEG_0, Turn.DEG_180), emptyList(), null, PieceId("b"),
+        )
+        val b = SolvePiece(a.pairOf!!, rect(0, -10, 10, 0), a.turns, emptyList(), null, a.id)
+        return body().copy(pieces = listOf(a, b), links = listOf(Link.SameTurn(a.id, b.id)))
     }
 
     private suspend fun plan(p: Problem, schemes: Set<FoldScheme>) = planFlatFirstFold(
