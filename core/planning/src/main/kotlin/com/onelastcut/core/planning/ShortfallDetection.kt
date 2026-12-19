@@ -40,9 +40,7 @@ fun detectShortfall(
     budget: ShortfallBudget,
     timeSource: TimeSource = TimeSource.Monotonic,
     probe: (retained: Set<PieceId>, remaining: Duration) -> Verdict?,
-): ShortfallDetection {
-    return detectShortfallWithin(pieces, baseline, budget, timeSource.markNow(), probe)
-}
+): ShortfallDetection = detectShortfallWithin(pieces, baseline, budget, timeSource.markNow(), probe)
 
 internal inline fun detectShortfallWithin(
     pieces: List<PieceId>,

@@ -1,6 +1,9 @@
 package com.onelastcut.core.planning
 
+import com.onelastcut.core.model.Band
+import com.onelastcut.core.model.BorderEdge
 import com.onelastcut.core.model.Budget
+import com.onelastcut.core.model.ClothEdgeId
 import com.onelastcut.core.model.FoldMark
 import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.LayoutSolver
@@ -23,7 +26,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.nanoseconds
@@ -92,10 +94,52 @@ class FlatShortfallTest {
                 solver.decide(problem, budget).also { actual = it }
         }
         val result = assertIs<FlatShortfall.Checked>(checkFlatShortfall(input, budget, 0, recorder, TestTimeSource()))
-        assertSame(assertNotNull(actual), result.baseline.verdict)
+        assertEquals(assertNotNull(actual), result.baseline.verdict)
         assertEquals(b, assertIs<Verdict.Fits>(result.baseline.verdict).layout.placements.single().pieceId)
         assertNull(result.diagnosis)
         assertTrue(result.probes.isEmpty())
+    }
+
+    @Test
+    fun `retained pieces keep named border constraints and the cloth safety inputs`() = runBlocking<Unit> {
+        val edge = ClothEdgeId("bottom")
+        val input = conflict.copy(
+            bands = listOf(Band(edge, rect(0, -1, 59, 18))),
+            pieces = listOf(
+                panel(b),
+                panel(a).copy(borderEdges = listOf(BorderEdge(LineUm(point(2, 2), point(57, 2)), edge, Um(3)))),
+            ),
+        )
+        val result = assertIs<FlatShortfall.Checked>(checkFlatShortfall(input, budget, 2))
+        assertEquals(ShortfallDetection.IrreducibleConflict(setOf(a, b)), result.diagnosis)
+        val constrained = result.probes.first()
+        assertEquals(input.copy(pieces = listOf(input.pieces.last())), constrained.problem)
+        assertEquals(point(0, 0), assertIs<Verdict.Fits>(constrained.verdict).layout.placements.single().at)
+    }
+
+    @Test
+    fun `caller mutations cannot rewrite the scope of existing proofs`() = runBlocking<Unit> {
+        val clothVertices = conflict.cloth.vertices.toMutableList()
+        val guards = conflict.edgeGuard.toMutableList()
+        val vertices = conflict.pieces.last().cutLine.vertices.toMutableList()
+        val turns = conflict.pieces.last().turns.toMutableSet()
+        val pieces = conflict.pieces.toMutableList()
+        pieces[1] = pieces[1].copy(cutLine = PolygonUm(vertices), turns = turns)
+        val input = conflict.copy(cloth = PolygonUm(clothVertices), edgeGuard = guards, pieces = pieces)
+        val result = assertIs<FlatShortfall.Checked>(checkFlatShortfall(input, budget, 2))
+
+        clothVertices.clear()
+        guards.clear()
+        vertices.clear()
+        turns.clear()
+        pieces.clear()
+
+        assertEquals(conflict, result.baseline.problem)
+        assertEquals(conflict.copy(pieces = listOf(conflict.pieces.last())), result.probes.first().problem)
+        assertFailsWith<UnsupportedOperationException> { (result.baseline.problem.pieces as MutableList).clear() }
+        assertFailsWith<UnsupportedOperationException> { (result.probes as MutableList).clear() }
+        val fit = assertIs<Verdict.Fits>(result.probes.first().verdict)
+        assertFailsWith<UnsupportedOperationException> { (fit.layout.placements as MutableList).clear() }
     }
 
     @Test
@@ -109,7 +153,10 @@ class FlatShortfallTest {
             conflict.copy(pieces = emptyList()),
         )
         val forbidden = object : LayoutSolver {
-            override suspend fun decide(problem: Problem, budget: Budget): Verdict = error("Unsupported scope was solved")
+            override suspend fun decide(
+                problem: Problem,
+                budget: Budget,
+            ): Verdict = error("Unsupported scope was solved")
         }
         for (input in unsupported) {
             assertIs<FlatShortfall.Unsupported>(checkFlatShortfall(input, budget, 2, forbidden, TestTimeSource()))
@@ -136,7 +183,10 @@ class FlatShortfallTest {
         assertEquals(listOf(10_000L, 9_989L, 9_979L), budgets.map(Budget::millis))
         assertTrue(verdicts.first().basis.nodes > 0)
         assertEquals(
-            listOf(budget.nodes, budget.nodes - verdicts[0].basis.nodes, budget.nodes - verdicts[0].basis.nodes - verdicts[1].basis.nodes),
+            listOf(
+                budget.nodes, budget.nodes - verdicts[0].basis.nodes,
+                budget.nodes - verdicts[0].basis.nodes - verdicts[1].basis.nodes,
+            ),
             budgets.map(Budget::nodes),
         )
     }
@@ -146,7 +196,8 @@ class FlatShortfallTest {
         val solver = BitLayoutSolver()
         val miss = assertIs<Verdict.NoFit>(solver.decide(conflict, budget))
         assertTrue(miss.basis.nodes > 0)
-        val result = assertIs<FlatShortfall.Checked>(checkFlatShortfall(conflict, budget.copy(nodes = miss.basis.nodes), 2))
+        val result =
+            assertIs<FlatShortfall.Checked>(checkFlatShortfall(conflict, budget.copy(nodes = miss.basis.nodes), 2))
         assertEquals(Proof.NONE_ANYWHERE, result.baseline.verdict.basis.proof)
         assertEquals(ShortfallDetection.BudgetExhausted, result.diagnosis)
         assertTrue(result.probes.isEmpty())
@@ -168,6 +219,25 @@ class FlatShortfallTest {
         assertEquals(ShortfallDetection.BudgetExhausted, result.diagnosis)
         assertEquals(2, calls)
         assertTrue(result.probes.isEmpty())
+    }
+
+    @Test
+    fun `unfinished and late baselines do not authorize deletion searches`() = runBlocking<Unit> {
+        val countLimited = assertIs<FlatShortfall.Checked>(checkFlatShortfall(conflict, budget.copy(nodes = 1), 2))
+        assertIs<Verdict.Unresolved>(countLimited.baseline.verdict)
+        assertNull(countLimited.diagnosis)
+        assertTrue(countLimited.probes.isEmpty())
+
+        val clock = TestTimeSource()
+        val solver = BitLayoutSolver()
+        val late = object : LayoutSolver {
+            override suspend fun decide(problem: Problem, budget: Budget): Verdict {
+                val verdict = assertIs<Verdict.NoFit>(solver.decide(problem, budget))
+                clock += budget.millis.milliseconds
+                return verdict
+            }
+        }
+        assertEquals(FlatShortfall.BudgetExhausted, checkFlatShortfall(conflict, budget, 2, late, clock))
     }
 
     @Test
