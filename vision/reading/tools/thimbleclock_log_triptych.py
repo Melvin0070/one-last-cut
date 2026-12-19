@@ -109,7 +109,7 @@ def tabulate(lines, source):
             if not taps_ok:
                 issues.add('invalid_taps')
             if seconds_ok and taps_ok:
-                measurements[mode].append((float(seconds), taps))
+                measurements[mode].append((float(seconds) if seconds else 0.0, taps))
         missing = [mode for mode in MODES if not seen[mode]]
         issues.update(f'duplicate_{mode}' for mode in MODES if seen[mode] > 1)
         if issues or missing:

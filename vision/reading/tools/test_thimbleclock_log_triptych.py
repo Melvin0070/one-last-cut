@@ -69,6 +69,10 @@ class TriptychTest(unittest.TestCase):
         self.assertIn('invalid_taps', actual['captures'][0]['issues'])
         self.assertEqual([], actual['captures'][0]['records']['AI'])
 
+    def test_signed_zero_cannot_make_serialized_diagnostics_order_dependent(self):
+        rows = [reading('AI', 0), reading('AI', -0.0)]
+        self.assertEqual(json.dumps(report(*rows)), json.dumps(report(*reversed(rows))))
+
     def test_unlinked_reading_blocks_paired_summary(self):
         actual = report(reading('AI'), reading('CLASSIC'), reading('MANUAL'), reading('AI', capture=None))
         self.assertEqual(1, actual['unlinked_reading_count'])
