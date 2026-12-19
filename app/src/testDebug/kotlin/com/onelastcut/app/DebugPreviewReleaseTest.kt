@@ -50,7 +50,8 @@ class DebugPreviewReleaseTest {
 
     @Test
     fun `camera error timeout or abort wins over late CLOSED`() {
-        for (reason in listOf(DebugPreviewReason.CAMERA_ERROR, DebugPreviewReason.CLOSE_TIMEOUT, DebugPreviewReason.ABORTED)) {
+        val reasons = listOf(DebugPreviewReason.CAMERA_ERROR, DebugPreviewReason.CLOSE_TIMEOUT, DebugPreviewReason.ABORTED)
+        for (reason in reasons) {
             val release = DebugPreviewRelease(DebugPreviewTrigger.PAUSE)
             release.cameraOpened()
             assertTrue(release.beginStop(DebugPreviewTrigger.PAUSE, previewReadyAndOpen = true, nowNanos = 100))

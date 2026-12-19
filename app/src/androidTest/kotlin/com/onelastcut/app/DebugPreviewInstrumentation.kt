@@ -37,7 +37,11 @@ class DebugPreviewInstrumentation : Instrumentation() {
         val exited = activity.finished.await(5, TimeUnit.MINUTES)
         // A runner timeout must never stand in for a user stop, even if a previous pause was measured.
         if (!exited) runOnMainSync { activity.finish() }
-        val result = if (exited) activity.result else DebugPreviewOutcome.Inconclusive(DebugPreviewReason.RUNNER_TIMEOUT)
+        val result = if (exited) {
+            activity.result
+        } else {
+            DebugPreviewOutcome.Inconclusive(DebugPreviewReason.RUNNER_TIMEOUT)
+        }
         finish(
             if (exited) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply {

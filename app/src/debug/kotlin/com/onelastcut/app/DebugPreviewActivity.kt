@@ -180,7 +180,8 @@ internal class DebugPreviewActivity : ComponentActivity() {
             }
             when {
                 states == null -> failPreview(DebugPreviewReason.CAMERA_UNAVAILABLE, "Rear camera unavailable")
-                !hasCameraPermission() -> failPreview(DebugPreviewReason.PERMISSION_DENIED, "Camera permission not granted")
+                !hasCameraPermission() ->
+                    failPreview(DebugPreviewReason.PERMISSION_DENIED, "Camera permission not granted")
                 states.value?.let { it.type == CameraState.Type.CLOSED && it.error == null } != true ->
                     failPreview(DebugPreviewReason.CAMERA_UNAVAILABLE, "Camera not initially CLOSED")
                 else -> run.start(states)
