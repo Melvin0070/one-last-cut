@@ -66,7 +66,10 @@ class SurveyAnchorHandoffTest {
     @Test
     fun `public handoff validates three originals and preserves draft identity for storage`() {
         val slots = mutableListOf<Int>()
-        val result = acquire(capture = { slots += it; still(it) to hash(it) })
+        val result = acquire(capture = {
+            slots += it
+            still(it) to hash(it)
+        })
         val anchor = assertIs<SurveyAnchorResult.Verified>(result).anchor
         assertEquals(listOf(1, 2, 3), slots)
         assertEquals(still(1), anchor.originalStill)
@@ -85,11 +88,17 @@ class SurveyAnchorHandoffTest {
     @Test
     fun `capture and audit refusals keep their cause and action and stop immediately`() {
         var captures = 0
-        val capture = acquire(capture = { captures++; refusal to null }, audit = { _, _, _ -> error("Audit ran") })
+        val capture = acquire(capture = {
+            captures++
+            refusal to null
+        }, audit = { _, _, _ -> error("Audit ran") })
         assertEquals(SurveyAnchorResult.Refused(refusal.cause, refusal.action), capture)
         assertEquals(1, captures)
         captures = 0
-        val audit = acquire(capture = { captures++; still(it) to hash(it) }, audit = { _, _, _ ->
+        val audit = acquire(capture = {
+            captures++
+            still(it) to hash(it)
+        }, audit = { _, _, _ ->
             AnchorAuditOutcome.Refused(refusal)
         })
         assertEquals(SurveyAnchorResult.Refused(refusal.cause, refusal.action), audit)
