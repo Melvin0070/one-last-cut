@@ -1,5 +1,6 @@
 """Structural intake tests only. All records and source files here are synthetic."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,18 @@ class PreflightTest(unittest.TestCase):
         self.assert_rejected("nonempty")
         (self.root / "manifest-alias").symlink_to(self.path)
         self.cases[0]["input_source"]["file"] = "manifest-alias"
+        self.assert_rejected("separate file")
+
+    def test_hardlinked_key_alias_does_not_make_a_distinct_locator(self):
+        key = self.cases[0]["key"]
+        os.link(self.root / "sheet.txt", self.root / "sheet-alias.txt")
+        key["10"]["source"] = {**key["5"]["source"], "file": "sheet-alias.txt"}
+        self.assert_rejected("distinct")
+
+    def test_hardlinked_manifest_cannot_be_a_source(self):
+        self.cases[0]["input_source"]["file"] = "manifest-hardlink.json"
+        self.path.touch()
+        os.link(self.path, self.root / "manifest-hardlink.json")
         self.assert_rejected("separate file")
 
     def test_non_oracle_constraints_are_retained_not_flattened(self):
