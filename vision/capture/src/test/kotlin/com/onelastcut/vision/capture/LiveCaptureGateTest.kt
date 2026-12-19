@@ -147,20 +147,3 @@ class LiveCaptureGateTest {
 
     private fun ms(value: Long) = value * 1_000_000L
 }
-
-// Test-local compiling stand-in: RED must fail on missing behavior, not unresolved symbols.
-@Suppress("UNUSED_PARAMETER")
-internal class LiveCaptureGate<F>(
-    maxUnobservedNanos: Long,
-    evaluate: (F) -> GateState?,
-    clock: () -> Long,
-    dispatch: Executor,
-    onState: (GateState?) -> Unit,
-    onSignal: (TemporalCaptureGateSignal) -> Unit,
-) {
-    fun start() = Unit
-    fun stop() = Unit
-    fun analyze(frame: F) = Unit
-    fun tick() = Unit
-    fun manual() = false
-}

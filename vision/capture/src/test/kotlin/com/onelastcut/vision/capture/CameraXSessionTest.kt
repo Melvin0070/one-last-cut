@@ -372,27 +372,3 @@ class CameraXSessionTest {
         }
     }
 }
-
-// Compiling RED stand-in: transport binds, but missing live wiring cannot fire a shutter.
-@Suppress("UNUSED_PARAMETER")
-internal class CameraXLiveSession(
-    context: android.content.Context,
-    owner: LifecycleOwner,
-    surfaceProvider: Preview.SurfaceProvider,
-    analysisExecutor: Executor,
-    evaluate: (ImageProxy) -> GateState?,
-    maxUnobservedNanos: Long,
-    onState: (GateState?) -> Unit,
-    onCapture: (Boolean, CameraOutcome<CameraJpeg>) -> Unit,
-    onTimeout: (com.onelastcut.core.model.Refused) -> Unit,
-    providerRequest: CameraXProviderRequest,
-    clock: () -> Long,
-) : AutoCloseable {
-    private val session = CameraXSession(
-        context, owner, surfaceProvider, analysisExecutor, {}, providerRequest,
-    )
-
-    fun start() = session.start()
-    fun takePicture() = Unit
-    override fun close() = session.close()
-}
