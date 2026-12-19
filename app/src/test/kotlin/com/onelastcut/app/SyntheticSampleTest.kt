@@ -31,8 +31,8 @@ class SyntheticSampleTest {
         assertTrue(wide.canRehearseApproval)
         assertFalse(narrow.canRehearseApproval)
 
-        // Independent rectangle checks: two fixed 550 mm squares in a 1300 × 650 mm rectangle,
-        // with a 5 mm edge guard and a 10 mm gap. The 600 × 650 mm control fails even by raw area.
+        // Independent rectangle checks: two fixed 60 mm squares in a 190 × 115 mm rectangle,
+        // with a 5 mm edge guard and a 10 mm gap. In the 40 × 115 mm control not even one square fits across.
         val anchors = fit.layout.placements.sortedBy { it.at.x.value }
         assertEquals(setOf("panel-a", "panel-b"), anchors.map { it.pieceId.value }.toSet())
         assertEquals(2, anchors.size)
@@ -40,10 +40,10 @@ class SyntheticSampleTest {
             assertEquals(Turn.DEG_0, placement.turn)
             assertFalse(placement.mirrored)
             assertEquals(1, placement.layers)
-            assertTrue(placement.at.x.value in 5_000..745_000)
-            assertTrue(placement.at.y.value in 5_000..95_000)
+            assertTrue(placement.at.x.value in 5_000..125_000)
+            assertTrue(placement.at.y.value in 5_000..50_000)
         }
-        assertTrue(anchors[1].at.x.value - anchors[0].at.x.value >= 560_000)
+        assertTrue(anchors[1].at.x.value - anchors[0].at.x.value >= 70_000)
         val rows = log.forOrder(session).first().map { assertIs<LogEntry.Solve>(it) }
         assertEquals(listOf(VerdictKind.FITS, VerdictKind.NO_FIT), rows.map { it.verdict })
         assertEquals(2, rows.map { it.variantId }.toSet().size)
