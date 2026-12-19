@@ -15,4 +15,14 @@ internal fun replayMarkingInstructions(
     history: List<ReplayInput>,
     expectedLayout: Sha256,
     build: () -> MarkingPlan,
-): ReplayMarkingResult = ReplayMarkingResult.Blocked
+): ReplayMarkingResult {
+    val replay = replayOrder(orderId, history)
+    if (replay !is ReplayResult.Projected) return ReplayMarkingResult.Blocked
+    val order = replay.order
+    if (order.approvalSeq == null || order.layoutHash != expectedLayout ||
+        (order.resume != ResumeStep.APPROVED && order.resume != ResumeStep.CUTTING)
+    ) {
+        return ReplayMarkingResult.Blocked
+    }
+    return ReplayMarkingResult.Available(build())
+}
