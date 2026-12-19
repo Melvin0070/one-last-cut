@@ -1,5 +1,7 @@
 # Round 2: 16:00 IST handoff
 
+**Current APK:** Use the [live sample solver rehearsal](11-live-solver-demo.md) for the merged demo. This page retains the earlier fixture-only recording as a fallback for the historical `041b5df` APK. Start with the current video script, not the historical button names.
+
 **Portal screenshot:** 20 Dec 2026, 23:59 shown. **Team target:** tonight, Sat 19 Dec IST. Do not plan around the portal cutoff. This is the recording and submission plan for today. [The original demo plan](05-demo-video-deck.md) is the source for submission fields and rubric maxima, not a list of completed features.
 
 ## Lead: five links, one final check
