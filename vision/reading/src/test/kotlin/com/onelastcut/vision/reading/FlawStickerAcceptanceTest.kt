@@ -35,7 +35,8 @@ class FlawStickerAcceptanceTest {
         assertEquals(70.0, found.max.x.value)
         assertEquals(40.0, found.min.y.value)
         assertEquals(50.0, found.max.y.value)
-        assertEquals(100.0, found.openedAreaMm2)
+        // The 3x3 cross opening trims the four corner pixels: 396 px at 0.25 mm2 each.
+        assertEquals(99.0, found.openedAreaMm2)
         assertEquals("threshold", result.method)
         val entry = log.single()
         assertEquals("threshold", entry.method)
