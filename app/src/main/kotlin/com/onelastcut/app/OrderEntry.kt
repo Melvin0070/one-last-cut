@@ -116,7 +116,12 @@ internal data class OrderEntryState(
             ),
             EdgeAllowances(emptyMap()), emptySet(),
         )
-        return CheckedOrder(ShopAllowanceProfile.standard().applyTo(order), errors, warnings)
+        val withInlay = ShopAllowanceProfile.standard().applyTo(order)
+        // Remove floating-point conversion noise at the UI's whole-micrometre boundary.
+        val inlay = withInlay.allowances.byClass.mapValues { (_, mm) ->
+            Mm(BigDecimal.valueOf(mm.value).setScale(3, RoundingMode.HALF_UP).toDouble())
+        }
+        return CheckedOrder(withInlay.copy(allowances = EdgeAllowances(inlay)), errors, warnings)
     }
 }
 
