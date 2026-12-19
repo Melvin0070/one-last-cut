@@ -13,6 +13,7 @@ import com.onelastcut.orders.SurveyRead
 import com.onelastcut.orders.SurveyRecord
 import com.onelastcut.orders.openSurveyStore
 import com.onelastcut.vision.capture.AcceptedSurveyAnchor
+import com.onelastcut.vision.capture.SurveyAction
 import com.onelastcut.vision.capture.SurveyCause
 import com.onelastcut.vision.capture.SurveyInput
 import com.onelastcut.vision.capture.SurveyResult
@@ -21,6 +22,7 @@ import com.onelastcut.vision.capture.SurveyWrite
 import com.onelastcut.vision.capture.TagPair
 import com.onelastcut.vision.capture.saveSurvey
 import com.onelastcut.vision.capture.solveSurvey
+import kotlin.math.hypot
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -36,13 +38,18 @@ import org.robolectric.annotation.SQLiteMode
 @Config(sdk = [35], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class SurveyStorageRoundTripTest {
+    private val centresMm = (0..5).map { it % 3 * 600.0 to it / 3 * 800.0 }
+
     @Test
     fun `canonical synthetic record survives native SQLite reopen without replacement evidence`() =
         runBlocking<Unit> {
             val input = syntheticReadings()
-            val wrongDiagonal = input.copy(distances = input.distances + (TagPair.T0_T4 to Mm(1040.0)))
+            val complete = syntheticReadings(extra = true)
+            val wrong = TagPair.T0_T4
+            val wrongDiagonal = complete.copy(distances = complete.distances + (wrong to Mm(1_000_000.0)))
             val refusal = assertIs<SurveyResult.Refused>(solveSurvey(wrongDiagonal))
-            assertIs<SurveyCause.InconsistentDistances>(refusal.cause)
+            assertIs<SurveyCause.UnreliableLayout>(refusal.cause)
+            assertEquals(SurveyAction.ReMeasureReading(wrong), refusal.action)
 
             val fit = assertIs<SurveyResult.Solved>(solveSurvey(input))
             val id = SurveyId("Synthetic-Table.A")
@@ -70,6 +77,10 @@ class SurveyStorageRoundTripTest {
 
             openSurveyStore(context).use { store ->
                 val reopened = assertIs<SurveyRead.Found>(store.read(id))
+                val expectedCentres = centresMm.mapIndexed { tag, (x, y) ->
+                    TagId(tag) to PointUm(Um((x * 1000).toLong()), Um((y * 1000).toLong()))
+                }.toMap()
+                assertEquals(expectedCentres, reopened.record.document.centres)
                 assertEquals(SurveyRecord(id, name, createdMs, expectedDocument(hash)), reopened.record)
                 assertEquals(saved.surveyHash, reopened.surveyHash)
                 assertFalse(reopened.active)
@@ -77,14 +88,12 @@ class SurveyStorageRoundTripTest {
             }
         }
 
-    private fun syntheticReadings() = SurveyInput(
-        // Two adjacent 600 x 800 mm rectangles give 1,000 mm diagonals with no measurement noise.
-        mapOf(
-            TagPair.T0_T1 to Mm(600.0), TagPair.T1_T4 to Mm(800.0), TagPair.T4_T3 to Mm(600.0),
-            TagPair.T3_T0 to Mm(800.0), TagPair.T0_T4 to Mm(1000.0), TagPair.T1_T3 to Mm(1000.0),
-            TagPair.T1_T2 to Mm(600.0), TagPair.T2_T5 to Mm(800.0), TagPair.T5_T4 to Mm(600.0),
-            TagPair.T1_T5 to Mm(1000.0), TagPair.T2_T4 to Mm(1000.0),
-        ),
+    private fun syntheticReadings(extra: Boolean = false) = SurveyInput(
+        TagPair.entries.filter { extra || !it.optional }.associateWith { pair ->
+            val (ax, ay) = centresMm[pair.first.value]
+            val (bx, by) = centresMm[pair.second.value]
+            Mm(hypot(ax - bx, ay - by))
+        },
         (0..5).associate { TagId(it) to Mm(if (it == 1) 100.125 else 100.0) },
     )
 

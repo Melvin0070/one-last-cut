@@ -43,6 +43,7 @@ class StillCornerAuditTest {
         val shuffledWorld = world.shuffled(kotlin.random.Random(3))
         val pass = assertIs<StillCornerAudit.Consistent>(auditStillCorners(detected, shuffledWorld))
         assertTrue(pass.rmsPx < 1e-6)
+        assertEquals(FitRefinement.CONVERGED, pass.refinement)
         assertEquals((0..5).map(::TagId), pass.perTag.map { it.id })
         for (tag in pass.perTag) {
             assertEquals(4, tag.edgeErrors.size)
@@ -77,6 +78,7 @@ class StillCornerAuditTest {
         }
         val pass = assertIs<StillCornerAudit.Consistent>(auditStillCorners(observed, world))
         assertEquals(0.15, pass.rmsPx, 0.01)
+        assertEquals(FitRefinement.CONVERGED, pass.refinement)
         assertEquals(6, pass.perTag.size)
     }
 

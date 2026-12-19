@@ -105,7 +105,13 @@ fun solveSurvey(input: SurveyInput): SurveyResult {
     val data = pairs.associateWith { readings.distances.getValue(it).value }
     val seed = rectangleSeed(data)
     val fit = fitDistances(data, seed)
-        ?: return refuse(SurveyCause.UnreliableLayout, SurveyAction.CheckLayout)
+    if (fit == null) {
+        val outlier = if (extra) uniqueOutlier(data, seed) else null
+        return refuse(
+            SurveyCause.UnreliableLayout,
+            outlier?.let(SurveyAction::ReMeasureReading) ?: SurveyAction.CheckLayout,
+        )
+    }
     if (!fit.consistent()) {
         val left = groupError(fit, SurveyGroup.LEFT)
         val right = groupError(fit, SurveyGroup.RIGHT)
