@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_band">For the customer · rehearsal with fake data</string>
+    <string name="approval_title">Check how your cloth will be cut</string>
+    <string name="approval_demo_notice">Demo screen. No real cloth preview yet. Neither answer authorizes a cut.</string>
+    <string name="approval_front">Front</string>
+    <string name="approval_back">Back</string>
+    <string name="approval_seen">Seen</string>
+    <string name="approval_tap_to_view">Tap to view</string>
+    <string name="approval_view_both">View the front and the back to answer.</string>
+    <string name="approval_ready">Both views seen. Please answer.</string>
+    <string name="approval_consent">I agree this cloth is cut this way.</string>
+    <string name="approval_refuse">Not this one</string>
+    <string name="approval_approve">I approve</string>
+    <string name="marking_band">Marking · rehearsal distances, never cut from this screen</string>
+    <string name="marking_locked">Marking locked</string>
+    <string name="marking_progress">Step %1$d of %2$d</string>
+    <string name="marking_no_figure">Set up</string>
+    <string name="marking_from">from %1$s</string>
+    <string name="marking_repeated">Repeated %1$d×</string>
+    <string name="marking_keys_hint">Volume down: next · Volume up: repeat</string>
+    <string name="marking_repeat">Repeat</string>
+    <string name="marking_next">Next</string>
+    <string name="marking_previous">Previous step</string>
+    <string name="marking_photo">Take photo after cut</string>
+</resources>

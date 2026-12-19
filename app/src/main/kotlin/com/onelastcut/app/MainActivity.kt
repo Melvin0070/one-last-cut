@@ -81,6 +81,9 @@ class MainActivity : ComponentActivity() {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, navigation::back)
                     }
+                    StoryRoute.CUSTOMER -> CustomerApprovalScreen(story, navigation.actions, navigation::act)
+                    StoryRoute.MARKING ->
+                        MarkingGuidanceScreen(story, navigation.actions, navigation::act, navigation::back)
                     else -> StoryScreen(
                         story, navigation.actions,
                         onAction = {
