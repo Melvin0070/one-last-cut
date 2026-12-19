@@ -36,6 +36,21 @@ suspend fun planFlatFirstFold(
     foldBudget: Budget,
     sleevePair: Set<PieceId>? = null,
 ): FlatFirstFoldPlan {
+    val cascade = BoundedGridCascade()
+    return planFlatFirstFold(problem, allowed, slipGuard, flatBudget, foldBudget, sleevePair) { candidate, budget ->
+        cascade.decide(candidate, budget).let { it.verdict to it.stages }
+    }
+}
+
+internal suspend fun planFlatFirstFold(
+    problem: Problem,
+    allowed: Set<FoldScheme>,
+    slipGuard: Um,
+    flatBudget: Budget,
+    foldBudget: Budget,
+    sleevePair: Set<PieceId>?,
+    solvePartition: suspend (Problem, Budget) -> Pair<Verdict, List<Verdict>>,
+): FlatFirstFoldPlan {
     val schemes = allowed.toSet()
     val sleeves = sleevePair?.toSet()
     val limit = FoldSearchLimit(flatBudget, coroutineContext)
@@ -53,31 +68,33 @@ suspend fun planFlatFirstFold(
     val flat = if (projected == null) {
         unresolved("Unsupported flat fold input or same-turn relationship")
     } else {
-        val cascade = BoundedGridCascade()
-        var lastMiss: Verdict? = null
+        var lastMiss: Verdict.NoFit? = null
         var tight: Verdict.Tight? = null
-        var result: Verdict? = null
+        var fit: Verdict.Fits? = null
+        var firstIncomplete: String? = null
         for (candidate in projected) {
             if (!limit.takeNode()) break
             val budget = limit.remainingBudget() ?: break
-            val run = cascade.decide(candidate, budget)
-            stages += run.stages
-            limit.recordNodes(run.verdict.basis.nodes)
-            when (val verdict = run.verdict) {
+            val (verdict, partitionStages) = solvePartition(candidate, budget)
+            stages += partitionStages
+            limit.recordNodes(verdict.basis.nodes)
+            when (verdict) {
                 is Verdict.Fits -> {
-                    result = verdict
+                    fit = verdict
                     break
                 }
                 is Verdict.NoFit -> lastMiss = verdict
                 is Verdict.Tight -> tight = verdict
-                else -> {
-                    result = unresolved("Flat partition incomplete: ${(verdict as? Verdict.Unresolved)?.reason}")
-                    break
-                }
+                is Verdict.Unresolved -> if (firstIncomplete == null) firstIncomplete = verdict.reason
+                is Verdict.FitsWithJoin -> if (firstIncomplete == null) firstIncomplete = "Unexpected join witness"
             }
         }
-        val completed = result ?: tight ?: lastMiss
-        if (!limit.hasTime() || completed == null || (result == null && limit.exhausted)) {
+        val completed = fit ?: tight ?: lastMiss
+        // A positive witness needs just one partition; a negative conclusion needs complete coverage.
+        val budgetAvailable = limit.hasTime()
+        if (firstIncomplete != null && fit == null) {
+            unresolved("Flat partition incomplete: $firstIncomplete")
+        } else if (!budgetAvailable || completed == null) {
             unresolved("Flat planning budget exhausted")
         } else {
             val basis = completed.basis.copy(turns = turns, nodes = limit.nodes, millis = limit.elapsedMillis())
