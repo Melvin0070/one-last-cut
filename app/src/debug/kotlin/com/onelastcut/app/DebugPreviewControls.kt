@@ -5,6 +5,7 @@ internal class DebugPreviewControls(
     private val start: () -> Unit,
     private val stop: () -> Unit,
     private val close: () -> Unit,
+    private val markUserExit: () -> Unit,
 ) {
     private var resumed = false
     private var closed = false
@@ -31,6 +32,12 @@ internal class DebugPreviewControls(
         stop()
         close()
     }
+
+    fun userExit() {
+        if (closed) return
+        markUserExit()
+        exit()
+    }
 }
 
 internal class DebugPreviewRelease {
@@ -51,6 +58,12 @@ internal class DebugPreviewRelease {
         open = false
         val exit = exitNanos ?: return null
         exitNanos = null
-        return nowNanos - exit
+        if (nowNanos <= exit) return null
+        return (nowNanos - exit).takeIf { it in 1..CLOSE_TIMEOUT_NANOS }
+    }
+
+    companion object {
+        const val CLOSE_TIMEOUT_MS = 5_000L
+        private const val CLOSE_TIMEOUT_NANOS = CLOSE_TIMEOUT_MS * 1_000_000
     }
 }

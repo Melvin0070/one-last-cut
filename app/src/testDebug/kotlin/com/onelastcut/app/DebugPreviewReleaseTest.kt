@@ -33,4 +33,27 @@ class DebugPreviewReleaseTest {
         assertFalse(release.beginExit(30))
         assertNull(release.cameraClosed(40))
     }
+
+    @Test
+    fun `deadline accepts exactly five seconds`() {
+        release.cameraOpened()
+        assertTrue(release.beginExit(100))
+        assertEquals(5_000_000_000L, release.cameraClosed(5_000_000_100L))
+    }
+
+    @Test
+    fun `closed delivered after deadline yields no sample even before timeout runnable`() {
+        release.cameraOpened()
+        assertTrue(release.beginExit(100))
+        assertNull(release.cameraClosed(5_000_000_101L))
+    }
+
+    @Test
+    fun `nonpositive elapsed values yield no sample`() {
+        for (observed in listOf(99L, 100L)) {
+            release.cameraOpened()
+            assertTrue(release.beginExit(100))
+            assertNull(release.cameraClosed(observed))
+        }
+    }
 }

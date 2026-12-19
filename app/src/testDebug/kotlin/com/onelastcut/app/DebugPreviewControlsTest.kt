@@ -10,6 +10,7 @@ class DebugPreviewControlsTest {
         start = { calls += "start" },
         stop = { calls += "stop" },
         close = { calls += "close" },
+        markUserExit = { calls += "mark" },
     )
 
     @Test
@@ -39,11 +40,19 @@ class DebugPreviewControlsTest {
     fun `visible exit stops before closing and permanently blocks starts`() {
         controls.resume()
         controls.pressStart(hasPermission = true)
-        controls.exit()
+        controls.userExit()
         controls.pause()
         controls.exit()
         controls.resume()
         controls.pressStart(hasPermission = true)
-        assertEquals(listOf("start", "stop", "close"), calls)
+        assertEquals(listOf("start", "mark", "stop", "close"), calls)
+    }
+
+    @Test
+    fun `only user exit marks the observation before teardown`() {
+        controls.resume()
+        controls.exit()
+        controls.userExit()
+        assertEquals(listOf("stop", "close"), calls)
     }
 }

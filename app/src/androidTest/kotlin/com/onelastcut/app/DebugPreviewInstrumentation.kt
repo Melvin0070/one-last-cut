@@ -17,6 +17,7 @@ class DebugPreviewInstrumentation : Instrumentation() {
             Intent(targetContext, DebugPreviewActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         ) as DebugPreviewActivity
         val exited = activity.finished.await(5, TimeUnit.MINUTES)
+        // A runner timeout must never stand in for the user's Exit or Back action.
         if (!exited) runOnMainSync { activity.finish() }
         finish(
             if (exited) Activity.RESULT_OK else Activity.RESULT_CANCELED,

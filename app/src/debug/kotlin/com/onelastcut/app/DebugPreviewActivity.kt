@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.compose.CameraXViewfinder
@@ -57,10 +58,12 @@ internal class DebugPreviewActivity : ComponentActivity() {
         start = ::startPreview,
         stop = ::stopPreview,
         close = analysis::shutdown,
+        markUserExit = ::markUserExit,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this) { exitFromScreen() }
         setContent {
             MaterialTheme {
                 Scaffold { padding ->
@@ -68,7 +71,7 @@ internal class DebugPreviewActivity : ComponentActivity() {
                         Text("Debug camera preview")
                         Text(status)
                         Button(onClick = { controls.pressStart(hasCameraPermission()) }) { Text("Start preview") }
-                        Button(onClick = ::finish) { Text("Exit preview") }
+                        Button(onClick = ::exitFromScreen) { Text("Exit preview") }
                         surfaceRequest?.let { request ->
                             CameraXViewfinder(request, Modifier.weight(1f).fillMaxWidth())
                         }
@@ -89,14 +92,23 @@ internal class DebugPreviewActivity : ComponentActivity() {
     }
 
     override fun finish() {
+        closing?.cancelObservation()
+        controls.exit()
+        super.finish()
+    }
+
+    private fun exitFromScreen() {
+        controls.userExit()
+        super.finish()
+    }
+
+    private fun markUserExit() {
         val run = active
         if (run?.markExit() == true) {
             closing = run
-        } else if (!isFinishing) {
+        } else {
             Log.i(TAG, "exit_without_sample: camera not observed OPEN at exit")
         }
-        controls.exit()
-        super.finish()
     }
 
     override fun onDestroy() {
@@ -165,6 +177,7 @@ internal class DebugPreviewActivity : ComponentActivity() {
             }
             when (state.type) {
                 CameraState.Type.OPEN -> {
+                    if (state.error != null) return@Observer
                     release.cameraOpened()
                     if (active === this) {
                         status = "Camera OPEN"
@@ -172,8 +185,13 @@ internal class DebugPreviewActivity : ComponentActivity() {
                     }
                 }
                 CameraState.Type.CLOSED -> {
-                    release.cameraClosed(SystemClock.elapsedRealtimeNanos())?.let { elapsed ->
-                        Log.i(TAG, "camera_closed: exit_to_closed_ns=$elapsed")
+                    val elapsed = release.cameraClosed(SystemClock.elapsedRealtimeNanos())
+                    if (closing === this) {
+                        if (elapsed == null) {
+                            Log.i(TAG, "exit_without_sample: CameraState.CLOSED outside observation window")
+                        } else {
+                            Log.i(TAG, "camera_closed: exit_to_closed_ns=$elapsed")
+                        }
                         finishObservation()
                     }
                 }
@@ -207,7 +225,7 @@ internal class DebugPreviewActivity : ComponentActivity() {
         fun markExit(): Boolean {
             if (states?.value?.let { it.type == CameraState.Type.OPEN && it.error == null } != true) return false
             if (!release.beginExit(SystemClock.elapsedRealtimeNanos())) return false
-            handler.postDelayed(timeout, CLOSE_TIMEOUT_MS)
+            handler.postDelayed(timeout, DebugPreviewRelease.CLOSE_TIMEOUT_MS)
             return true
         }
 
@@ -217,6 +235,11 @@ internal class DebugPreviewActivity : ComponentActivity() {
             session?.close()
             session = null
             if (!keepObservation) finishObservation()
+        }
+
+        fun cancelObservation() {
+            Log.i(TAG, "exit_without_sample: observation aborted")
+            finishObservation()
         }
 
         private fun finishObservation() {
@@ -232,6 +255,5 @@ internal class DebugPreviewActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "DebugCameraPreview"
-        const val CLOSE_TIMEOUT_MS = 5_000L
     }
 }
