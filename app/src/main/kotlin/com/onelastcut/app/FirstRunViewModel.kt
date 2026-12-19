@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal data class FirstRunState(
-    val route: StoryRoute = StoryRoute.HOME,
+    val route: StoryRoute = StoryRoute.LANGUAGE,
     val completed: Boolean = false,
     val tableSurveySaved: Boolean = false,
     val anchorUnavailable: Boolean = false,
@@ -14,16 +14,77 @@ internal data class FirstRunState(
 )
 
 internal class FirstRunViewModel(private val preferences: SharedPreferences) : ViewModel() {
-    private val current = MutableStateFlow(FirstRunState())
+    private val completed = preferences.getBoolean("completed", false)
+    private val current = MutableStateFlow(
+        FirstRunState(
+            route = if (completed) StoryRoute.HOME else StoryRoute.LANGUAGE,
+            completed = completed,
+            // No public verified-anchor handoff exists yet; legacy survey rows are not evidence.
+            tableSurveySaved = false,
+            anchorUnavailable = preferences.getBoolean("anchor_unavailable", false),
+        ),
+    )
     val state = current.asStateFlow()
+    private var kitReturn = StoryRoute.KIT
+    private var surveyReturn = if (completed) StoryRoute.HOME else StoryRoute.KIT
+    private var logReturn = surveyReturn
 
-    fun chooseEnglish() = Unit
-    fun openKit() = Unit
-    fun openSurvey() = Unit
-    fun openOrder() = Unit
-    fun requestAnchor() = Unit
-    fun openPractice() = Unit
-    fun openSolver() = Unit
-    fun completePractice(sample: SampleState) = Unit
-    fun back() = Unit
+    fun chooseEnglish() = show(StoryRoute.KIT)
+
+    fun openKit() {
+        kitReturn = current.value.route
+        show(StoryRoute.KIT_EXPORT)
+    }
+
+    fun openSurvey() {
+        surveyReturn = current.value.route
+        show(StoryRoute.SURVEY)
+    }
+
+    fun openOrder() = openSurvey()
+
+    fun requestAnchor() {
+        val saved = preferences.edit().putBoolean("anchor_unavailable", true).commit()
+        current.value = current.value.copy(anchorUnavailable = true, saveFailed = !saved)
+    }
+
+    fun openPractice() = show(StoryRoute.PRACTICE)
+    fun openSolver() = show(StoryRoute.SOLVER)
+    fun openSettings() = show(StoryRoute.SETTINGS)
+
+    fun openLog() {
+        logReturn = current.value.route
+        show(StoryRoute.LOG)
+    }
+
+    fun completePractice(sample: SampleState) {
+        if (current.value.route != StoryRoute.SOLVER || sample.stage != SampleStage.RESULTS ||
+            sample.results.isEmpty()
+        ) {
+            return
+        }
+        val saved = preferences.edit().putBoolean("completed", true)
+            .putBoolean("table_survey_saved", false).commit()
+        current.value = if (saved) {
+            current.value.copy(route = StoryRoute.HOME, completed = true, saveFailed = false)
+        } else {
+            current.value.copy(saveFailed = true)
+        }
+    }
+
+    fun back() = show(
+        when (current.value.route) {
+            StoryRoute.LANGUAGE -> if (current.value.completed) StoryRoute.SETTINGS else StoryRoute.LANGUAGE
+            StoryRoute.KIT -> if (current.value.completed) StoryRoute.SETTINGS else StoryRoute.LANGUAGE
+            StoryRoute.KIT_EXPORT -> kitReturn
+            StoryRoute.SURVEY -> surveyReturn
+            StoryRoute.SOLVER -> StoryRoute.PRACTICE
+            StoryRoute.LOG -> logReturn
+            else -> if (current.value.completed) StoryRoute.HOME else StoryRoute.KIT
+        },
+    )
+
+    private fun show(route: StoryRoute) {
+        current.value = current.value.copy(route = route)
+    }
 }
