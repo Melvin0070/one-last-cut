@@ -6,6 +6,7 @@ import com.onelastcut.core.model.TagId
 import java.util.Collections
 import kotlin.math.PI
 
+@ConsistentCopyVisibility
 data class TagRotation internal constructor(val tag: TagId, val radians: Double)
 
 /**

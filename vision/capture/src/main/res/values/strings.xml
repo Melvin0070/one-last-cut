@@ -49,4 +49,11 @@
     <string name="capture_camera_still_action">Take the photo again</string>
     <string name="capture_gate_timeout">Capture checks timed out</string>
     <string name="capture_check_lighting_and_six_markers">Check the lighting and all six markers</string>
+    <string name="survey_anchor_invalid_still_identity">Original anchor photo identity is missing or invalid</string>
+    <string name="survey_anchor_invalid_still_raster">Anchor photo dimensions or orientation are invalid</string>
+    <string name="survey_anchor_invalid_shutter_gates">Anchor photo did not pass all required capture checks</string>
+    <string name="survey_anchor_repeated_still">An anchor photo was used more than once</string>
+    <string name="survey_anchor_audit_identity_mismatch">The audit does not match this survey and original photo</string>
+    <string name="survey_anchor_rotations">Marker rotations are missing, invalid or ambiguous</string>
+    <string name="survey_anchor_retake">Restart anchor acquisition with three new checked photos</string>
 </resources>

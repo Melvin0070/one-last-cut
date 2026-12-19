@@ -51,5 +51,12 @@ fun CameraFailure.captureMessage(): CaptureMessage = when (this) {
 fun captureTextResource(textKey: String): Int? = when (textKey) {
     "capture.gate_timeout" -> CaptureMessage.TIMEOUT.causeRes
     "capture.check_lighting_and_six_markers" -> CaptureMessage.TIMEOUT.actionRes
+    "survey.anchor.invalid_still_identity" -> R.string.survey_anchor_invalid_still_identity
+    "survey.anchor.invalid_still_raster" -> R.string.survey_anchor_invalid_still_raster
+    "survey.anchor.invalid_shutter_gates" -> R.string.survey_anchor_invalid_shutter_gates
+    "survey.anchor.repeated_still" -> R.string.survey_anchor_repeated_still
+    "survey.anchor.audit_identity_mismatch" -> R.string.survey_anchor_audit_identity_mismatch
+    "survey.anchor.rotations" -> R.string.survey_anchor_rotations
+    "survey.anchor.retake" -> R.string.survey_anchor_retake
     else -> null
 }
