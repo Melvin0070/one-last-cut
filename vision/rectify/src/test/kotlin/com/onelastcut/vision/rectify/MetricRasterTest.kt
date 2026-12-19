@@ -11,8 +11,10 @@ class MetricRasterTest {
     fun `table origin and half pixel centres recover source without shift or flip`() {
         val source = pattern(4, 3)
         val raster = assertIs<MetricRasterResult.Success>(
-            warpMetricRaster(source, 4, 3, bounds(10.0, 20.0, 12.0, 21.5),
-                doubleArrayOf(2.0, 0.0, -20.5, 0.0, -2.0, 42.5, 0.0, 0.0, 1.0)),
+            warpMetricRaster(
+                source, 4, 3, bounds(10.0, 20.0, 12.0, 21.5),
+                doubleArrayOf(2.0, 0.0, -20.5, 0.0, -2.0, 42.5, 0.0, 0.0, 1.0),
+            ),
         )
         assertContentEquals(source, raster.rgba)
         assertEquals(Mm(0.5), raster.frame.mmPerPx)
@@ -40,18 +42,24 @@ class MetricRasterTest {
     @Test
     fun `horizon intersecting only the outward extension refuses the whole warp`() {
         val h = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -0.9)
-        assertEquals(MetricRasterResult.Refused(MetricRasterRefusal.PROJECTIVE_HORIZON),
-            warpMetricRaster(pattern(8, 8), 8, 8, bounds(0.0, 0.0, 0.8, 0.5), h))
+        assertEquals(
+            MetricRasterResult.Refused(MetricRasterRefusal.PROJECTIVE_HORIZON),
+            warpMetricRaster(pattern(8, 8), 8, 8, bounds(0.0, 0.0, 0.8, 0.5), h),
+        )
     }
 
     @Test
     fun `outside centre domain refuses even inside physical pixel footprint`() {
         val h = doubleArrayOf(2.0, 0.0, -0.625, 0.0, -2.0, 0.5, 0.0, 0.0, 1.0)
-        assertEquals(MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
-            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 1.0, 0.5), h))
+        assertEquals(
+            MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
+            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 1.0, 0.5), h),
+        )
         h[2] = -0.375
-        assertEquals(MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
-            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 1.0, 0.5), h))
+        assertEquals(
+            MetricRasterResult.Refused(MetricRasterRefusal.OUTSIDE_SOURCE),
+            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 1.0, 0.5), h),
+        )
     }
 
     @Test
@@ -62,11 +70,20 @@ class MetricRasterTest {
             assertEquals(MetricRasterResult.Refused(reason), result)
         }
         expect(MetricRasterRefusal.INVALID_SOURCE, warpMetricRaster(ByteArray(15), 2, 2, area, h))
-        expect(MetricRasterRefusal.INVALID_SOURCE, warpMetricRaster(ByteArray(0), Int.MAX_VALUE, Int.MAX_VALUE, area, h))
-        expect(MetricRasterRefusal.INVALID_BOUNDS, warpMetricRaster(pattern(2, 2), 2, 2, area.copy(xMin = Mm(Double.NaN)), h))
+        expect(
+            MetricRasterRefusal.INVALID_SOURCE,
+            warpMetricRaster(ByteArray(0), Int.MAX_VALUE, Int.MAX_VALUE, area, h),
+        )
+        expect(
+            MetricRasterRefusal.INVALID_BOUNDS,
+            warpMetricRaster(pattern(2, 2), 2, 2, area.copy(xMin = Mm(Double.NaN)), h),
+        )
         expect(MetricRasterRefusal.INVALID_BOUNDS, warpMetricRaster(pattern(2, 2), 2, 2, area.copy(yMax = Mm(0.0)), h))
         expect(MetricRasterRefusal.RASTER_LIMIT, warpMetricRaster(pattern(2, 2), 2, 2, area.copy(yMax = Mm(1e10)), h))
-        expect(MetricRasterRefusal.RASTER_LIMIT, warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 2500.0, 2500.0), h))
+        expect(
+            MetricRasterRefusal.RASTER_LIMIT,
+            warpMetricRaster(pattern(2, 2), 2, 2, bounds(0.0, 0.0, 2500.0, 2500.0), h),
+        )
         h[8] = Double.POSITIVE_INFINITY
         expect(MetricRasterRefusal.INVALID_TRANSFORM, warpMetricRaster(pattern(2, 2), 2, 2, area, h))
         h[8] = 0.0
@@ -86,8 +103,10 @@ class MetricRasterTest {
     fun `cancellation during sampling never returns a partial raster`() {
         val h = doubleArrayOf(2.0, 0.0, -0.5, 0.0, -2.0, 2.5, 0.0, 0.0, 1.0)
         var checks = 0
-        assertEquals(MetricRasterResult.Refused(MetricRasterRefusal.CANCELLED),
-            warpMetricRaster(pattern(3, 3), 3, 3, bounds(0.0, 0.0, 1.5, 1.5), h) { ++checks >= 3 })
+        assertEquals(
+            MetricRasterResult.Refused(MetricRasterRefusal.CANCELLED),
+            warpMetricRaster(pattern(3, 3), 3, 3, bounds(0.0, 0.0, 1.5, 1.5), h) { ++checks >= 3 },
+        )
         assertEquals(3, checks)
     }
 
