@@ -68,7 +68,7 @@ class OrderEntryTest {
         assertEquals(OrderField.entries.toSet(), empty.errors.keys)
         assertTrue(empty.errors.values.all { it != 0 })
         val valid = demoOrderEntry()
-        for (input in listOf("oops", "NaN", "-1", "27.99", "48.01")) {
+        for (input in listOf("oops", "NaN", "-1", "0.1", "27.99", "48.01")) {
             val checked = valid.copy(values = valid.values + (OrderField.BUST to input)).checked()
             assertNull(checked.order, input)
             assertTrue(checked.errors.getValue(OrderField.BUST) != 0)
