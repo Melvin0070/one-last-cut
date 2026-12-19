@@ -36,7 +36,9 @@ fun smallestRelaxation(
     val steps = family.steps
     if (!validSteps(steps)) return RelaxationSelection.InvalidFamily
     val safety = baseline.basis
-    if (baseline !is Verdict.NoFit || safety.proof != Proof.NONE_ANYWHERE || safety.guard.value < 0 || safety.pieceGap.value < 0) {
+    if (baseline !is Verdict.NoFit || safety.proof != Proof.NONE_ANYWHERE || safety.guard.value < 0 ||
+        safety.pieceGap.value < 0
+    ) {
         return RelaxationSelection.Inconclusive
     }
 
@@ -62,17 +64,30 @@ fun smallestRelaxation(
     return best?.let(RelaxationSelection::Found) ?: RelaxationSelection.NoFitInFamily
 }
 
-private fun isSafeFit(verdict: Verdict, change: Change): Boolean = verdict.basis.proof == Proof.SAFE_LAYOUT && when (verdict) {
-    is Verdict.Fits -> verdict.minClearance.value >= 0
-    is Verdict.FitsWithJoin -> change is Change.AllowJoin && change.join == verdict.join.join && verdict.minClearance.value >= 0
-    else -> false
-}
+private fun isSafeFit(verdict: Verdict, change: Change): Boolean =
+    verdict.basis.proof == Proof.SAFE_LAYOUT && when (verdict) {
+        is Verdict.Fits -> verdict.minClearance.value >= 0
+        is Verdict.FitsWithJoin ->
+            change is Change.AllowJoin && change.join == verdict.join.join &&
+                verdict.minClearance.value >= 0
+        else -> false
+    }
 
 private fun validSteps(steps: List<Change>): Boolean {
     return when (steps.firstOrNull()) {
         null -> false
-        is Change.ShortenSleeve -> strictlyDecreasing(steps.map { (it as? Change.ShortenSleeve)?.to?.value ?: return false })
-        is Change.NarrowSideAllowance -> strictlyDecreasing(steps.map { (it as? Change.NarrowSideAllowance)?.to?.value ?: return false })
+        is Change.ShortenSleeve -> strictlyDecreasing(
+            steps.map {
+                (it as? Change.ShortenSleeve)?.to?.value
+                    ?: return false
+            },
+        )
+        is Change.NarrowSideAllowance -> strictlyDecreasing(
+            steps.map {
+                (it as? Change.NarrowSideAllowance)?.to?.value
+                    ?: return false
+            },
+        )
         is Change.AllowCrossGrain, is Change.ReleaseBorder, is Change.AllowJoin -> steps.size == 1
     }
 }

@@ -41,7 +41,9 @@ fun rankLayouts(candidates: List<LayoutCandidate>, target: Um, schemeOrder: List
     if (preferred.any { it.clearance.value < 0 }) return LayoutRanking.InsufficientEvidence
 
     val adequate = preferred.filter { it.clearance.value >= target.value }
-    val finalists = if (adequate.isEmpty()) preferred else {
+    val finalists = if (adequate.isEmpty()) {
+        preferred
+    } else {
         val minimum = adequate.minOf { it.clearance.value }
         adequate.filter { it.clearance.value == minimum }
     }
@@ -52,7 +54,10 @@ fun rankLayouts(candidates: List<LayoutCandidate>, target: Um, schemeOrder: List
     val reusable = finalists.filterIndexed { i, _ -> areas[i] == largest }
     if (reusable.size == 1) return LayoutRanking.Best(reusable.single().candidate)
 
-    val offsets = reusable.map { it.candidate.distinctTapeOffsets?.takeIf { n -> n >= 0 } ?: return LayoutRanking.InsufficientEvidence }
+    val offsets = reusable.map {
+        it.candidate.distinctTapeOffsets?.takeIf { n -> n >= 0 }
+            ?: return LayoutRanking.InsufficientEvidence
+    }
     return LayoutRanking.Best(reusable[offsets.indexOf(offsets.min())].candidate)
 }
 

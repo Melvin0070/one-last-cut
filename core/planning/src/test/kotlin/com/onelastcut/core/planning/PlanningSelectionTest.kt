@@ -30,7 +30,10 @@ class PlanningSelectionTest {
     @Test
     fun `remnant area is exact and offsets then input order settle ties`() {
         val winner = fit(8, Long.MAX_VALUE, offsets = 1)
-        assertSame(winner, best(fit(9, Long.MAX_VALUE - 1), fit(5, Long.MAX_VALUE, offsets = 2), winner, fit(2, Long.MAX_VALUE, offsets = 1)))
+        val smaller = fit(9, Long.MAX_VALUE - 1)
+        val moreOffsets = fit(5, Long.MAX_VALUE, offsets = 2)
+        val laterTie = fit(2, Long.MAX_VALUE, offsets = 1)
+        assertSame(winner, best(smaller, moreOffsets, winner, laterTie))
     }
 
     @Test
@@ -50,7 +53,11 @@ class PlanningSelectionTest {
         val witness = joined(join).verdict
         val family = CertifiedMonotoneFamily(listOf(Change.AllowJoin(join)))
         assertIs<RelaxationSelection.Found>(smallestRelaxation(noFit(), family) { witness })
-        assertIs<RelaxationSelection.Inconclusive>(smallestRelaxation(noFit(), family) { joined(JoinId("other")).verdict })
+        assertIs<RelaxationSelection.Inconclusive>(
+            smallestRelaxation(noFit(), family) {
+                joined(JoinId("other")).verdict
+            },
+        )
         assertIs<RelaxationSelection.Inconclusive>(smallestRelaxation(noFit(), family(1)) { witness })
     }
 
@@ -78,33 +85,56 @@ class PlanningSelectionTest {
             Verdict.NoFit(basis(Proof.NONE_ANYWHERE).copy(pieceGap = Um(0)), emptyList()),
         )
         for (verdict in ambiguous) {
-            assertIs<RelaxationSelection.Inconclusive>(smallestRelaxation(noFit(), family(8)) {
-                if (it == shorten(1)) fit(10, null).verdict else verdict
-            })
+            assertIs<RelaxationSelection.Inconclusive>(
+                smallestRelaxation(noFit(), family(8)) {
+                    if (it == shorten(1)) fit(10, null).verdict else verdict
+                },
+            )
         }
-        assertIs<RelaxationSelection.Inconclusive>(smallestRelaxation(ambiguous.first(), family(8)) {
-            error("An unproven baseline cannot certify a change")
-        })
+        assertIs<RelaxationSelection.Inconclusive>(
+            smallestRelaxation(ambiguous.first(), family(8)) {
+                error("An unproven baseline cannot certify a change")
+            },
+        )
     }
 
     @Test
     fun `invalid families are never probed and proven exhausted families do not offer a change`() {
-        for (steps in listOf(listOf(shorten(1), shorten(2)), listOf(shorten(2), shorten(2)), listOf(shorten(2), Change.NarrowSideAllowance(Um(1))))) {
-            assertIs<RelaxationSelection.InvalidFamily>(smallestRelaxation(noFit(), CertifiedMonotoneFamily(steps)) {
-                error("Do not probe an invalid family")
-            })
+        val invalid = listOf(
+            listOf(shorten(1), shorten(2)),
+            listOf(shorten(2), shorten(2)),
+            listOf(shorten(2), Change.NarrowSideAllowance(Um(1))),
+        )
+        for (steps in invalid) {
+            assertIs<RelaxationSelection.InvalidFamily>(
+                smallestRelaxation(noFit(), CertifiedMonotoneFamily(steps)) {
+                    error("Do not probe an invalid family")
+                },
+            )
         }
         assertIs<RelaxationSelection.NoFitInFamily>(smallestRelaxation(noFit(), family(8)) { noFit() })
-        val found = assertIs<RelaxationSelection.Found>(smallestRelaxation(noFit(), family(1)) { fit(10, null).verdict })
+        val found =
+            assertIs<RelaxationSelection.Found>(smallestRelaxation(noFit(), family(1)) { fit(10, null).verdict })
         assertEquals(shorten(1), found.relaxation.change)
     }
 
     private fun family(count: Int) = CertifiedMonotoneFamily((count downTo 1).map { shorten(it.toLong()) })
     private fun shorten(to: Long) = Change.ShortenSleeve(Um(to))
     private fun best(vararg options: LayoutCandidate) = assertIs<LayoutRanking.Best>(rank(*options)).candidate
-    private fun rank(vararg options: LayoutCandidate) = rankLayouts(options.toList(), Um(10), listOf(FoldScheme.LENGTHWISE, FoldScheme.FLAT))
-    private fun fit(clearance: Long, width: Long?, scheme: FoldScheme = FoldScheme.LENGTHWISE, offsets: Int = 0, proof: Proof = Proof.SAFE_LAYOUT) = LayoutCandidate(
-        Verdict.Fits(Layout(emptyList(), emptyList(), null), scheme, Um(clearance), width?.let { RectUm(Um(0), Um(0), Um(it), Um(2)) }, basis(proof)),
+    private fun rank(vararg options: LayoutCandidate) =
+        rankLayouts(options.toList(), Um(10), listOf(FoldScheme.LENGTHWISE, FoldScheme.FLAT))
+
+    private fun fit(
+        clearance: Long,
+        width: Long?,
+        scheme: FoldScheme = FoldScheme.LENGTHWISE,
+        offsets: Int = 0,
+        proof: Proof = Proof.SAFE_LAYOUT,
+    ) = LayoutCandidate(
+        Verdict.Fits(
+            Layout(emptyList(), emptyList(), null), scheme, Um(clearance),
+            width?.let { RectUm(Um(0), Um(0), Um(it), Um(2)) }, basis(proof),
+        ),
         offsets,
     )
     private fun noFit() = Verdict.NoFit(basis(Proof.NONE_ANYWHERE), emptyList())
