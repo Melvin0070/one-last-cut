@@ -162,10 +162,78 @@ internal enum class FitRefinement { CONVERGED, LINEAR_FALLBACK }
 
 internal data class RefinedProjective(val fit: Projective.ProjectivePair, val path: FitRefinement)
 
-@Suppress("UNUSED_PARAMETER")
+/** Bounded LM in normalized coordinates; similarity scaling preserves the pixel least-squares objective. */
 internal fun refineTableToImage(
     table: List<PlanePoint>,
     image: List<PlanePoint>,
     linear: Projective.ProjectivePair,
     maxIterations: Int = 30,
-): RefinedProjective = RefinedProjective(linear, FitRefinement.LINEAR_FALLBACK)
+): RefinedProjective {
+    val fallback = RefinedProjective(linear, FitRefinement.LINEAR_FALLBACK)
+    if (table.size != image.size || table.size < 4 || maxIterations <= 0) return fallback
+    val source = similarity(table) ?: return fallback
+    val target = similarity(image) ?: return fallback
+    val points = table.map(source::normalize)
+    val observed = image.map(target::normalize)
+    val seed = multiply(target.matrix(), multiply(linear.tableToImage.rowMajor().toDoubleArray(), source.inverse()))
+    var h = DoubleArray(9) { seed[it] / seed[8] }
+    var cost = reprojectionCost(h, points, observed)
+    if (!cost.isFinite()) return fallback
+    // An exact seed needs no numerical perturbation or coefficient round trip.
+    if (cost <= 1e-24) return RefinedProjective(linear, FitRefinement.CONVERGED)
+    val linearCost = pixelCost(linear, table, image)
+    var damping = 1e-6
+    repeat(maxIterations.coerceAtMost(30)) {
+        val rows = Array(points.size * 2 + 8) { DoubleArray(9) }
+        for (i in points.indices) {
+            val (x, y) = points[i]
+            val w = h[6] * x + h[7] * y + 1
+            val u = (h[0] * x + h[1] * y + h[2]) / w
+            val v = (h[3] * x + h[4] * y + h[5]) / w
+            rows[2 * i] = doubleArrayOf(x / w, y / w, 1 / w, 0.0, 0.0, 0.0, -u * x / w, -u * y / w, observed[i].x - u)
+            rows[2 * i + 1] = doubleArrayOf(
+                0.0, 0.0, 0.0, x / w, y / w, 1 / w, -v * x / w, -v * y / w, observed[i].y - v,
+            )
+        }
+        for (j in 0..7) rows[points.size * 2 + j][j] = sqrt(damping)
+        val step = solveQr(rows) ?: return fallback
+        val candidate = DoubleArray(9) { if (it == 8) 1.0 else h[it] + step[it] }
+        val nextCost = reprojectionCost(candidate, points, observed)
+        val pair = Projective.reflectedPair(candidate, source, target)?.takeIf { it.supports(table, image) }
+        if (pair != null && nextCost.isFinite() && nextCost <= cost) {
+            val converged = step.take(8).maxOf(::abs) <= 1e-10 * h.maxOf(::abs) ||
+                cost - nextCost <= 1e-14 * cost
+            h = candidate
+            cost = nextCost
+            damping = (damping / 10).coerceAtLeast(1e-12)
+            if (converged) {
+                return if (pixelCost(pair, table, image) <= linearCost) {
+                    RefinedProjective(pair, FitRefinement.CONVERGED)
+                } else {
+                    fallback
+                }
+            }
+        } else {
+            damping *= 10
+        }
+    }
+    return fallback
+}
+
+private fun reprojectionCost(h: DoubleArray, table: List<PlanePoint>, image: List<PlanePoint>) =
+    table.indices.sumOf { i ->
+        val (x, y) = table[i]
+        val w = h[6] * x + h[7] * y + h[8]
+        val du = (h[0] * x + h[1] * y + h[2]) / w - image[i].x
+        val dv = (h[3] * x + h[4] * y + h[5]) / w - image[i].y
+        du * du + dv * dv
+    }
+
+private fun pixelCost(fit: Projective.ProjectivePair, table: List<PlanePoint>, image: List<PlanePoint>): Double {
+    var cost = 0.0
+    for (i in table.indices) {
+        val residual = (fit.tableToImage.map(table[i]) ?: return Double.POSITIVE_INFINITY) - image[i]
+        cost += residual.x * residual.x + residual.y * residual.y
+    }
+    return cost
+}
