@@ -36,7 +36,7 @@ jobs:
 
       # Also runs the unit tests, lint, the format check, the offline-manifest check and the THIRD_PARTY.md check.
       - name: Build and check
-        run: ./gradlew build
+        run: ./gradlew build :app:assembleDebugAndroidTest
 
       - name: 16 KB page alignment
         run: |
@@ -45,10 +45,23 @@ jobs:
           python3 tools/check_16kb.py "${apks[@]}"
           for apk in "${apks[@]}"; do "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"; done
 
+      - name: Verify and stage handset diagnostics
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/package_handset_diagnostics.py
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apk
-          path: app/build/outputs/apk/**/*.apk
+          path: |
+            app/build/outputs/apk/**/*.apk
+            !app/build/outputs/apk/androidTest/**
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: handset-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: app/build/handset-diagnostics/
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
