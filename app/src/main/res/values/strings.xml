@@ -20,8 +20,12 @@
 
     <string name="log_title">Order run log</string>
     <string name="log_back">Back to order</string>
-    <string name="log_temporary">Prototype: entries are held only while the app process runs. This is not saved order history.</string>
+    <string name="log_skeleton_sources">Skeleton sources: canned capture and rectification, not camera measurements or order history.</string>
+    <string name="log_debug_disk">Debug diagnostics are saved in this app’s disposable cache. Skeleton orders do not resume after restart.</string>
+    <string name="log_temporary">Diagnostics are held only while the app process runs.</string>
+    <string name="log_write_failed">Some debug diagnostics could not be saved. This log may be incomplete.</string>
     <string name="log_loading">Loading run log…</string>
+    <string name="log_read_unavailable">This run log could not be read. Go back and reopen it to retry.</string>
     <string name="log_empty">No run-log entries recorded for this order.</string>
     <string name="log_capture_gate">Capture gate</string>
     <string name="log_rectify">Rectification</string>

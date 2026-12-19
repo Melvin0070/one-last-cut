@@ -43,8 +43,9 @@ class MainActivity : ComponentActivity() {
                 var openLogFor by rememberSaveable { mutableStateOf<String?>(null) }
                 if (orderId != null && openLogFor == orderId.value) {
                     key(orderId) {
-                        val rows = remember(orderId) { viewModel.runLog.rows(orderId) }
-                        RunLogScreen(rows) { openLogFor = null }
+                        val states = remember(orderId) { viewModel.runLog.states(orderId) }
+                        val writeFailed by viewModel.skeletonLogWriteFailed.collectAsState()
+                        RunLogScreen(states, viewModel.usesDiskForSkeletonLog, writeFailed) { openLogFor = null }
                     }
                 } else {
                     WalkScreen(

@@ -1,10 +1,14 @@
 package com.onelastcut.app
 
+import android.database.sqlite.SQLiteException
 import androidx.annotation.StringRes
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.RunLog
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
 internal data class RunLogRow(
@@ -14,10 +18,26 @@ internal data class RunLogRow(
     val details: List<String> = emptyList(),
 )
 
+internal sealed interface RunLogReadState {
+    data object Loading : RunLogReadState
+    data class Available(val rows: List<RunLogRow>) : RunLogReadState
+    data object Unavailable : RunLogReadState
+}
+
 internal class OrderRunLog(private val log: RunLog) {
-    fun rows(orderId: OrderId) = log.forOrder(orderId).map { entries ->
-        // Preserve the writer's order: clocks can tie or move backwards. Never render a foreign or session row.
-        entries.filter { it.orderId == orderId }.map { it.toRow() }
+    fun states(orderId: OrderId) = flow<List<LogEntry>?> {
+        emitAll(log.forOrder(orderId))
+    }.catch { failure ->
+        // JSON serialization and decoded model validation can both throw IllegalArgumentException.
+        // Catch only source failures, not rendering bugs or cancellation.
+        if (failure is SQLiteException || failure is IllegalArgumentException) emit(null) else throw failure
+    }.map { entries ->
+        if (entries == null) {
+            RunLogReadState.Unavailable
+        } else {
+            // Clocks can tie or move backwards. Never render a foreign or session row.
+            RunLogReadState.Available(entries.filter { it.orderId == orderId }.map { it.toRow() })
+        }
     }
 }
 
