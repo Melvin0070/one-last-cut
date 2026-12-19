@@ -133,7 +133,9 @@ internal class MaskTapPrompts private constructor(
 
         private fun validRaster(raster: MaskTapRaster): Boolean {
             val step = raster.mmPerPixel.value
-            if (raster.captureId.value.isBlank() || !step.isFinite() || step <= 0 || raster.width <= 0 || raster.height <= 0) {
+            if (raster.captureId.value.isBlank() || !step.isFinite() || step <= 0 || raster.width <= 0 ||
+                raster.height <= 0
+            ) {
                 return false
             }
             val left = raster.topLeft.x.value
