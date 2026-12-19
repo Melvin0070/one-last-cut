@@ -26,7 +26,11 @@ def check_artifact(directory, commit):
     provenance = json.loads((directory / 'provenance.json').read_text(encoding='utf-8'))
     if (not isinstance(provenance, dict) or type(provenance.get('schema_version')) is not int
             or provenance['schema_version'] != 1
-            or provenance.get('built_commit') != commit or provenance.get('source_commit') != commit):
+            or provenance.get('built_commit') != commit or provenance.get('source_commit') != commit
+            or provenance.get('repository') != 'Melvin0070/one-last-cut'
+            or provenance.get('event') != 'push' or provenance.get('ref') != 'refs/heads/main'
+            or any(not isinstance(provenance.get(key), str) or not re.fullmatch(r'[1-9][0-9]{0,19}', provenance[key])
+                   for key in ('run_id', 'run_attempt'))):
         raise HandsetError('Artifact must be built from the exact main commit, not a PR merge preview.')
     recorded = {}
     for line in (directory / 'SHA256SUMS').read_text(encoding='utf-8').splitlines():
@@ -43,7 +47,8 @@ def check_artifact(directory, commit):
                 digest.update(block)
         if digest.hexdigest() != recorded[name]:
             raise HandsetError(f'Checksum mismatch for {name}.')
-    return {'built_commit': commit, 'apk_sha256': recorded}
+    return {'built_commit': commit, 'apk_sha256': recorded,
+            'ci_run_id': provenance['run_id'], 'ci_run_attempt': provenance['run_attempt']}
 
 
 def device_info(adb, serial):
@@ -69,6 +74,8 @@ def sample(output, trigger):
     fields = {}
     codes = []
     for line in output.splitlines():
+        if line.startswith(('INSTRUMENTATION_FAILED:', 'INSTRUMENTATION_ABORTED:')) or (codes and line.strip()):
+            return missing('invalid_instrumentation_result')
         if line.startswith('INSTRUMENTATION_CODE: '):
             codes.append(line.removeprefix('INSTRUMENTATION_CODE: '))
         if line.startswith('INSTRUMENTATION_RESULT: '):

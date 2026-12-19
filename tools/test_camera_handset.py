@@ -27,6 +27,9 @@ class CameraHandsetTest(unittest.TestCase):
         self.assertEqual(camera.sample(result('pause'), 'pause')['status'], 'pass')
         self.assertEqual(camera.sample(result(elapsed='200000001'), 'exit')['status'], 'fail')
         for text in [result('pause'), result() + result(), result(code='0'), result(elapsed='0'),
+                     'INSTRUMENTATION_FAILED: crash\n' + result(),
+                     result() + 'INSTRUMENTATION_ABORTED: aborted\n',
+                     'INSTRUMENTATION_CODE: -1\n' + result().split('INSTRUMENTATION_CODE:')[0],
                      result(elapsed='5000000001'), result(elapsed='2e8'),
                      result().replace('workload=preview', 'workload=unknown')]:
             self.assertEqual(camera.sample(text, 'exit')['status'], 'inconclusive')
@@ -80,12 +83,25 @@ class CameraHandsetTest(unittest.TestCase):
             directory = Path(tmp)
             for name in camera.APK_NAMES:
                 (directory / name).write_bytes(name.encode())
-            (directory / 'provenance.json').write_text(json.dumps({
+            provenance = {
                 'schema_version': 1, 'built_commit': SHA, 'source_commit': SHA,
-            }))
+                'repository': 'Melvin0070/one-last-cut', 'event': 'push',
+                'ref': 'refs/heads/main', 'run_id': '123456', 'run_attempt': '1',
+            }
+            (directory / 'provenance.json').write_text(json.dumps(provenance))
             sums = ''.join(f'{hashlib.sha256(name.encode()).hexdigest()}  {name}\n' for name in camera.APK_NAMES)
             (directory / 'SHA256SUMS').write_text(sums)
-            self.assertEqual(camera.check_artifact(directory, SHA)['built_commit'], SHA)
+            verified = camera.check_artifact(directory, SHA)
+            self.assertEqual(verified['built_commit'], SHA)
+            for key, bad in [('repository', 'other/repo'), ('event', 'pull_request'),
+                             ('ref', 'refs/heads/topic'), ('run_id', ''), ('run_attempt', 0)]:
+                for invalid in [dict(provenance, **{key: bad}), {k: v for k, v in provenance.items() if k != key}]:
+                    (directory / 'provenance.json').write_text(json.dumps(invalid))
+                    with self.subTest(key=key, value=invalid.get(key)), self.assertRaises(camera.HandsetError):
+                        camera.check_artifact(directory, SHA)
+            (directory / 'provenance.json').write_text(json.dumps(provenance))
+            self.assertEqual(verified['ci_run_id'], '123456')
+            self.assertEqual(verified['ci_run_attempt'], '1')
             with self.assertRaises(camera.HandsetError):
                 camera.check_artifact(directory, 'b' * 40)
             (directory / 'SHA256SUMS').write_text(sums + sums)
