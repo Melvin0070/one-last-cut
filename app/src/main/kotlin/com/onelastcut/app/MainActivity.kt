@@ -49,6 +49,9 @@ class MainActivity : ComponentActivity() {
             initializer { FirstRunViewModel(getSharedPreferences("first-run", Context.MODE_PRIVATE)) }
         }
     }
+    private val practice: PracticeViewModel by viewModels {
+        viewModelFactory { initializer { PracticeViewModel((application as OneLastCutApp).graph) } }
+    }
     private val kitViewModel: MarkerKitViewModel by viewModels()
     private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
 
@@ -89,6 +92,10 @@ class MainActivity : ComponentActivity() {
                         state, viewModel, back, setup.saveFailed,
                         onComplete = { firstRun.completePractice(state) },
                     )
+                    StoryRoute.PRACTICE -> {
+                        val run by practice.state.collectAsState()
+                        PracticeScreen(run, practice, firstRun::back, onSolver = firstRun::openSolver)
+                    }
                     StoryRoute.KIT_EXPORT -> {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
