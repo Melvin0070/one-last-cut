@@ -154,15 +154,24 @@ class BlouseDraftTest {
     }
 
     @Test
-    fun drawnBindingKeepsRollWidthWhenNominalLengthExceedsSixtyInches() {
-        val order = REFERENCE[2].order().drawn().withBinding()
-        val deep = order.copy(
-            measurements = order.measurements + mapOf("SH" to inch(18.0), "FND" to inch(10.0), "BND" to inch(10.0)),
-        )
-        val result = assertIs<DraftResult.Drafted>(TemplateDrafter.bundledPlainDartedBlouse().draft(deep))
-        val binding = result.pieces.single { it.id.value == "binding" }
-        assertEquals(38.1, binding.cutLine.vertices.width())
-        assertEquals(1752.6, binding.cutLine.vertices.height())
+    fun oversizedBindingRefusesBothCurveModesWithoutAffectingOptOut() {
+        val bundled = TemplateDrafter.bundledPlainDartedBlouse()
+        val order = REFERENCE[2].order()
+        for (mode in CurveMode.entries) {
+            val deep = order.copy(
+                options = order.options.copy(curveMode = mode),
+                measurements = order.measurements + mapOf("SH" to inch(18.0), "FND" to inch(10.0), "BND" to inch(10.0)),
+            )
+            assertIs<DraftResult.Drafted>(bundled.draft(deep))
+            val invalid = assertIs<DraftResult.Invalid>(bundled.draft(deep.withBinding()))
+            assertEquals(listOf("binding"), invalid.errors.map { it.field })
+
+            val narrower = deep.copy(measurements = deep.measurements + ("FND" to inch(5.0)))
+            val result = assertIs<DraftResult.Drafted>(bundled.draft(narrower.withBinding()))
+            val binding = result.pieces.single { it.id.value == "binding" }
+            assertEquals(38.1, binding.cutLine.vertices.width())
+            assertEquals(1498.6, binding.cutLine.vertices.height())
+        }
     }
 
     @Test
