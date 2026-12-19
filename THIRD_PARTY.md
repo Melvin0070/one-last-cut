@@ -14,6 +14,7 @@ Every library, build plugin and model this repository uses. Add the row in the c
 | Compose UI | `androidx.compose.ui:ui` | from the BOM | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/compose-ui | User interface |
 | Compose Material 3 | `androidx.compose.material3:material3` | from the BOM | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/compose-material3 | User interface |
 | AndroidX Activity Compose | `androidx.activity:activity-compose` | 1.13.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/activity | Single activity hosting Compose; brings AndroidX Lifecycle |
+| AndroidX Room runtime | `androidx.room3:room3-runtime` | 3.0.3 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/room3 | Private run-log database using Android framework SQLite |
 
 | Clipper2-java | `com.github.micycle:clipper2` | 2.0.1b | BSL-1.0 | https://github.com/micycle1/Clipper2-java | Vendored Java sources for polygon offsets and booleans, with a local patch exposing the offset cleanup status |
 
@@ -34,6 +35,12 @@ The Kotlin standard library (Apache-2.0) comes with the compiler at the Kotlin v
 | Spotless | `com.diffplug.spotless` | 8.9.0 | Apache-2.0 | https://github.com/diffplug/spotless | Runs the formatter; build machine only |
 | ktlint | `com.pinterest.ktlint:ktlint-cli` | 1.8.0 | MIT | https://github.com/pinterest/ktlint | Kotlin format and lint rules |
 | Compose rules for ktlint | `io.nlopez.compose.rules:ktlint` | 0.6.10 | Apache-2.0 | https://github.com/mrmans0n/compose-rules | Compose lint rules |
+| AndroidX Room compiler | `androidx.room3:room3-compiler` | 3.0.3 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/room3 | Generates and validates DAOs and database schema |
+| AndroidX Room Gradle plugin | `androidx.room3` | 3.0.3 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/room3 | Exports Room schema history |
+| Kotlin Symbol Processing | `com.google.devtools.ksp` | 2.3.16 | Apache-2.0 | https://github.com/google/ksp | Runs the Room compiler |
+| Robolectric | `org.robolectric:robolectric` | 4.18.1 | MIT | https://robolectric.org | Host-side tests with native SQLite |
+| JUnit Vintage | `org.junit.vintage:junit-vintage-engine` | 6.1.3 | EPL-2.0 | https://junit.org | Runs Robolectric on the JUnit Platform |
+| JUnit 4 | `junit:junit` | 4.13.2 | EPL-1.0 | https://junit.org/junit4/ | Robolectric runner and annotations |
 
 Gradle 9.7.1 (Apache-2.0, https://gradle.org) runs the build; its wrapper is checked in.
 
