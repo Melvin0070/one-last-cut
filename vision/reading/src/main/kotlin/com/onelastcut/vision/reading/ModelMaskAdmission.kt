@@ -120,7 +120,9 @@ object ModelMaskAdmission {
             val largest = scratch.largestComponent(candidate, box)
             if (100L * largest.pixels < 5L * area || 100L * largest.pixels > 95L * area ||
                 100L * largest.perimeterSides > 30L * perimeter
-            ) continue
+            ) {
+                continue
+            }
             best = ModelMaskAdmissionResult.Proposal(
                 index, candidate, box, score, stability, largest.pixels, largest.perimeterSides,
             )

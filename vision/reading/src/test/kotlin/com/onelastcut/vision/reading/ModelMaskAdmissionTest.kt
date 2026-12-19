@@ -37,7 +37,13 @@ class ModelMaskAdmissionTest {
         assertRefused(line(4, 1.0))
         assertRefused(line(5, Math.nextDown(0.6)))
         val half = mask(1.0) { x, y ->
-            if (y == 3 && x == 7) 0.5f else if (y == 3 && x in 3..6) 1f else 0f
+            if (y == 3 && x == 7) {
+                0.5f
+            } else if (y == 3 && x in 3..6) {
+                1f
+            } else {
+                0f
+            }
         }
         assertEquals(5, proposal(half).largestComponentPixels)
     }
@@ -46,6 +52,7 @@ class ModelMaskAdmissionTest {
     fun exactUpperCoveragePassesButOnePixelAboveDoesNot() {
         val grid = ModelMaskAdmissionRegistration(100, 100)
         val prompt = ModelMaskAdmissionBox(0, 0, 100, 100)
+
         // 98² interior pixels less a notch of 104 (or 103). No box-edge contact.
         fun result(extra: Boolean): ModelMaskAdmissionResult {
             val cut = if (extra) 97 else 98
