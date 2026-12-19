@@ -29,6 +29,16 @@ Turns and anchors are collected in turn/y/x order. Domains are packed candidate 
 
 Pushing any physically feasible grid layout one cell toward negative x or y strictly decreases the sum of anchor coordinates. The domains are finite, so a layout eventually has each such move blocked. Equivalent pieces can then be relabelled in anchor order without changing physical blockers. At each partial layout, a move is considered stopped if its target is absent from the **static** domain, if a placed piece blocks it, or if any surviving unplaced candidate could block it later. Only absence of all three prunes, because domains only shrink below the branch. The option to disable push pruning is used to check search equivalence. Push changes traversal, not verdict semantics on completed passes.
 
+## Intact-first single joins (T-206 subset)
+
+`IntactFirstJoinSolver` takes the exact, unchanged flat `Problem`, an explicit per-order `allowedJoins` set, and caller-approved `ApprovedJoinOption`s in preference order. These are drafting inputs, not authorisation to cut. The caller must establish the parent is the back panel and that the chosen allowance and marks are appropriate for the pattern and fabric. If there are pending uncertainties, set `hasPendingUncertainty`; an uncertain input cannot be used to start join search. Existing cloth, exclusions, gap, guards, grid, border bindings and untouched pieces are reused unchanged. An intact safe fit is returned before inspecting options. Only a continuous `NONE_ANYWHERE` intact proof permits substitution; a tight, failed or unsupported solve cannot enter join search.
+
+The supported subset is `cb_seam` on plain cloth: a flat, already unfolded, rectangular warp-grain back with two explicit, separately cut mirrored halves. The supplied drafts use the same seam frame as the parent and must convert losslessly to whole micrometres. The solver checks that the parent cut matches the unchanged solver panel, the stitch rectangles reassemble along the centre line, outer allowances are preserved, and equal positive allowances and marked stitch endpoints exist on both new edges. Replacement IDs must be fresh. Both halves retain the parent's turns, and each shared turn is searched as a separate exact constraint without weakening unrelated pieces' turn sets. Printing, active links, fold or pair rules, border rules on the split panel, nonrectangular drafts and other join families are not supported.
+
+All work uses the same time and node limit. A joined result retains the proposal, the scoped intact proof and the joined layout and proof; the concrete kernel verifies the returned placements against exact original cut lines, cloth, guards, exclusions, border rules and piece separation before returning a witness. Unsupported or undecided options stop the search. Even exhaustion of all supplied options is `Unresolved` overall: it cannot prove that an unlisted join does not fit. No catalogue generation, split-position sweep, print-aware joins, customer approval flow or marking integration is implemented.
+
+Solver regression fixtures are synthetic. The shipped repository does not contain an executed P6 paper key, so this does not establish paper, tailoring or field acceptance for issue #17.
+
 ## Evidence
 
 ```sh

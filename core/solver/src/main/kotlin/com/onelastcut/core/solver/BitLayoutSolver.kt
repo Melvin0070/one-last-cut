@@ -3,6 +3,7 @@ package com.onelastcut.core.solver
 import com.onelastcut.core.geometry.ClearanceResult
 import com.onelastcut.core.geometry.OffsetResult
 import com.onelastcut.core.geometry.PolygonRegionUm
+import com.onelastcut.core.geometry.TransformResult
 import com.onelastcut.core.geometry.TransformUm
 import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.geometry.isSeparatedFrom
@@ -35,7 +36,10 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
     /** Omitted bindings retain the unique-overlap rule. An invalid binding never falls back to inference. */
     suspend fun decide(problem: Problem, budget: Budget, bandReferences: List<BandReferenceSegment>): Verdict {
         val context = coroutineContext
-        val limit = Limit(budget) { !context.isActive }
+        return decide(problem, Limit(budget) { !context.isActive }, bandReferences)
+    }
+
+    internal fun decide(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): Verdict {
         fun basis(proof: Proof) = SearchBasis(
             problem.grid, problem.pieces.flatMap { it.turns }.toSet(),
             problem.edgeGuard.maxByOrNull { it.value } ?: Um(0),
@@ -46,27 +50,13 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
             val input = Inputs(problem, limit, bandReferences)
             val witness = input.search(GridKind.CAUTIOUS, push)
             if (witness != null) {
-                val pieces = witness.map { it.shape.regionAt(it.x, it.y, input.h) }
-                if (!pieces.indices.all { i ->
-                        input.acceptsWitness(i, witness[i], pieces[i]) && (0 until i).all { j ->
-                            pieces[i].isSeparatedFrom(pieces[j], problem.pieceGap)
-                        }
-                    }
-                ) {
-                    return unresolved("Cautious witness failed exact verification")
-                }
-                val clearance = minimumLayoutClearance(pieces, input.cloth, input.flaws)
-                val raw = (clearance as? ClearanceResult.Measured)?.distance
-                    ?: return unresolved("Clearance unavailable")
                 val layout = Layout(
                     witness.mapIndexed { i, anchor ->
                         Placement(problem.pieces[i].id, anchor.shape.turn, false, anchor.at(input.h), 1)
                     },
                     emptyList(), null,
                 )
-                limit.poll()
-                // Raw minimum minus the largest required margin understates residual clearance, never overstates it.
-                val slack = Um((raw.value - maxOf(input.guard.value, problem.pieceGap.value)).coerceAtLeast(0))
+                val slack = input.verify(layout)
                 Verdict.Fits(layout, FoldScheme.FLAT, slack, null, basis(Proof.SAFE_LAYOUT))
             } else {
                 val relaxed = input.search(GridKind.GENEROUS, push)
@@ -122,6 +112,11 @@ internal class Limit(private val budget: Budget, private val cancelled: () -> Bo
         poll()
         requireSolver(nodes < budget.nodes, "Node budget exhausted")
         nodes++
+    }
+
+    fun requireRemainingNodes() {
+        poll()
+        requireSolver(nodes < budget.nodes, "Node budget exhausted")
     }
 }
 
@@ -225,18 +220,55 @@ internal class Inputs(
     }
 
     fun acceptsBorder(index: Int, anchor: Anchor): Boolean {
+        val at = anchor.at(h)
+        return acceptsBorder(index, TransformUm(anchor.shape.turn, VecUm(at.x, at.y)))
+    }
+
+    private fun acceptsBorder(index: Int, transform: TransformUm): Boolean {
         val rules = problem.pieces[index].borderEdges
         if (rules.isEmpty()) return true
-        val at = anchor.at(h)
-        val transform = TransformUm(anchor.shape.turn, VecUm(at.x, at.y))
         return rules.all { rule ->
             limit.poll()
             bands.getValue(rule.band).matches(rule, transform)
         }
     }
 
-    fun acceptsWitness(index: Int, anchor: Anchor, piece: PolygonRegionUm): Boolean =
-        anchor.shape.turn in problem.pieces[index].turns && accepts(piece) && acceptsBorder(index, anchor)
+    fun verify(layout: Layout): Um {
+        val placements = layout.placements.associateBy { it.pieceId }
+        requireSolver(
+            layout.foldLines.isEmpty() && layout.stripDepth == null &&
+                layout.placements.size == problem.pieces.size && placements.size == problem.pieces.size,
+            "Invalid flat witness cardinality or fold metadata",
+        )
+        val regions = ArrayList<PolygonRegionUm>(problem.pieces.size)
+        problem.pieces.forEachIndexed { index, piece ->
+            limit.poll()
+            val placement = placements[piece.id] ?: throw Refusal("Witness is missing piece ${piece.id.value}")
+            requireSolver(
+                !placement.mirrored && placement.layers == 1 && placement.turn in piece.turns &&
+                    placement.at.x.value % h == 0L && placement.at.y.value % h == 0L,
+                "Invalid flat witness placement",
+            )
+            val transform = TransformUm(placement.turn, VecUm(placement.at.x, placement.at.y))
+            val ring = (transform.apply(piece.cutLine) as? TransformResult.Success)?.value
+                ?: throw Refusal("Witness transform overflow")
+            val region = PolygonRegionUm(ring)
+            requireSolver(accepts(region) && acceptsBorder(index, transform), "Witness violates cloth or border rules")
+            requireSolver(
+                regions.all {
+                    limit.poll()
+                    region.isSeparatedFrom(it, problem.pieceGap)
+                },
+                "Witness violates piece separation",
+            )
+            regions += region
+        }
+        val raw = (minimumLayoutClearance(regions, cloth, flaws) as? ClearanceResult.Measured)?.distance
+            ?: throw Refusal("Clearance unavailable")
+        limit.poll()
+        // Raw minimum minus the largest required margin understates residual clearance.
+        return Um((raw.value - maxOf(guard.value, problem.pieceGap.value)).coerceAtLeast(0))
+    }
 
     fun search(kind: GridKind, push: Boolean): List<Anchor>? {
         val domains = RasterDomains(this, kind).build()
