@@ -53,7 +53,9 @@ jobs:
 
       # Also runs the unit tests, lint, the format check, the offline-manifest check and the THIRD_PARTY.md check.
       - name: Build and check
-        run: ./gradlew build :app:assembleDebugAndroidTest
+        run: |
+          export OLC_SOLVER_ORACLE_PYTHON="$RUNNER_TEMP/oracle-venv/bin/python"
+          ./gradlew build :app:assembleDebugAndroidTest
 
       - name: 16 KB page alignment
         run: |

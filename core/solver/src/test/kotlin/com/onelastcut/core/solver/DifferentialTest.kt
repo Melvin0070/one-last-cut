@@ -20,9 +20,10 @@ import kotlinx.coroutines.runBlocking
 
 class DifferentialTest {
     @Test
-    fun `1000 problems agree with coordinate enumeration and optional live pinned Shapely`() = runBlocking<Unit> {
-        val cases = generated()
-        val oracle = System.getenv("OLC_SOLVER_ORACLE_PYTHON")?.let { python ->
+    fun `seeded problems agree with coordinate enumeration and live Shapely when configured`() = runBlocking<Unit> {
+        val run = differentialRun(System.getenv("OLC_SOLVER_ORACLE_CASES"), System.getenv("OLC_SOLVER_ORACLE_PYTHON"))
+        val cases = generated(run.sampleCount)
+        val oracle = run.python?.let { python ->
             val root = generateSequence(File(".").canonicalFile) { it.parentFile }
                 .first { File(it, "tools/oracle/oracle.py").isFile }
             val input = File.createTempFile("solver-cases", ".jsonl")
@@ -32,7 +33,7 @@ class DifferentialTest {
                 val process = ProcessBuilder(python, script, input.path)
                     .directory(root).redirectError(ProcessBuilder.Redirect.INHERIT).start()
                 val results = process.inputStream.bufferedReader().use { it.readLines() }
-                assertEquals(0, process.waitFor())
+                assertEquals(0, process.waitFor(), "Live oracle exited unsuccessfully; see its stderr")
                 assertEquals(cases.size, results.size)
                 results
             } finally {
@@ -41,30 +42,53 @@ class DifferentialTest {
         }
         var fits = 0
         var misses = 0
+        var compared = 0
+        var live = 0
+        var cautiousMisses = 0
+        var maxSolverMillis = 0L
+        var maxSolverNodes = 0L
         for ((i, p) in cases.withIndex()) {
+            val label = "seed $seed case $i"
             val plain = plainGrid(p)
             val expected = if (plain) GridOutcome.Found else GridOutcome.Exhausted
-            assertEquals(expected, exactGrid(p, budget, push = false), "ordinary DFS case $i")
-            assertEquals(expected, exactGrid(p, budget, push = true), "pushed DFS case $i")
-            oracle?.let { assertEquals(if (plain) "fits_intact" else "no_fit_on_grid", it[i], "Shapely case $i") }
+            assertEquals(expected, exactGrid(p, budget, push = false), "ordinary DFS $label")
+            assertEquals(expected, exactGrid(p, budget, push = true), "pushed DFS $label")
+            oracle?.let {
+                assertEquals(if (plain) "fits_intact" else "no_fit_on_grid", it[i], "Shapely $label")
+                live++
+            }
             val verdict = BitLayoutSolver().decide(p, budget)
-            assertEquals(verdict::class, BitLayoutSolver(push = false).decide(p, budget)::class, "C/O push case $i")
-            assertTrue(verdict !is Verdict.Unresolved, "case $i: $verdict")
+            val ordinary = BitLayoutSolver(push = false).decide(p, budget)
+            assertEquals(verdict::class, ordinary::class, "C/O push $label")
+            assertTrue(verdict !is Verdict.Unresolved, "$label: $verdict")
+            assertTrue(verdict !is Verdict.FitsWithJoin, "unexpected join on $label")
             if (plain) {
                 fits++
-                assertTrue(verdict !is Verdict.NoFit, "optimistic false miss on case $i")
+                assertTrue(verdict !is Verdict.NoFit, "optimistic false miss on $label")
+                if (verdict is Verdict.Tight) cautiousMisses++
             } else {
                 misses++
-                assertTrue(verdict !is Verdict.Fits, "cautious false fit on case $i")
+                assertTrue(verdict !is Verdict.Fits, "cautious false fit on $label")
             }
+            maxSolverMillis = maxOf(maxSolverMillis, verdict.basis.millis, ordinary.basis.millis)
+            maxSolverNodes = maxOf(maxSolverNodes, verdict.basis.nodes, ordinary.basis.nodes)
+            compared++
         }
+        run.assertComplete(compared, live)
         assertTrue(fits > 100 && misses > 100, "$fits fits, $misses misses")
+        println(
+            "seed=$seed compared=$compared live=$live gridFits=$fits gridMisses=$misses " +
+                "cautiousMisses=$cautiousMisses unsafe=0 unresolved=0 " +
+                "maxSolverMillis=$maxSolverMillis maxSolverNodes=$maxSolverNodes",
+        )
     }
 }
 
-private fun generated(): List<Problem> {
-    val rng = Random(202)
-    return List(1_000) { i ->
+private const val seed = 202
+
+private fun generated(sampleCount: Int): List<Problem> {
+    val rng = Random(seed)
+    return List(sampleCount) { i ->
         val x = rng.nextLong(-8, 3)
         val y = rng.nextLong(-8, 3)
         val w = rng.nextLong(12, 48)
@@ -141,8 +165,7 @@ private fun plainGrid(p: Problem): Boolean {
 }
 
 private fun oracleJson(p: Problem): String {
-    // The oracle has one uniform guard for both cloth and blockers. Keep already-grown flaws at zero guard by
-    // explicitly checking them as a separate barrier in the JVM cases, and use zero guard on cases with flaws.
+    // The oracle applies the uniform guard to all blockers. Already-grown flaws are generated only in zero-guard cases.
     fun ring(shape: PolygonUm) = shape.vertices.joinToString(",", "[", "]") { "[${it.x.value},${it.y.value}]" }
     val blocked = (p.holes + p.flaws).distinct().joinToString(",", "[", "]", transform = ::ring)
     val pieces = p.pieces.mapIndexed { i, piece ->

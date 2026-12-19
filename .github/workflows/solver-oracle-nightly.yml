@@ -1,0 +1,49 @@
+name: Solver oracle nightly
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 2 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  differential:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OLC_SOLVER_ORACLE_CASES: '10000'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14.6'
+          update-environment: false
+        id: oracle-python
+
+      - name: Install the pinned oracle
+        env:
+          ORACLE_PYTHON: ${{ steps.oracle-python.outputs.python-path }}
+        run: |
+          "$ORACLE_PYTHON" -m venv "$RUNNER_TEMP/oracle-venv"
+          "$RUNNER_TEMP/oracle-venv/bin/python" -m pip install --only-binary=:all: -r tools/oracle/requirements.txt
+
+      - name: Compare generated cases with the live oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          export OLC_SOLVER_ORACLE_PYTHON="$RUNNER_TEMP/oracle-venv/bin/python"
+          ./gradlew --console=plain :core:solver:test --tests 'com.onelastcut.core.solver.DifferentialTest' |
+            tee "$RUNNER_TEMP/solver-oracle.log"
+          grep -F "compared=$OLC_SOLVER_ORACLE_CASES live=$OLC_SOLVER_ORACLE_CASES " "$RUNNER_TEMP/solver-oracle.log"
