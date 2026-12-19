@@ -47,5 +47,5 @@
     <string name="capture_camera_still_cause">फ़ोटो नहीं ली जा सकी</string>
     <string name="capture_camera_still_action">फ़ोटो फिर लें</string>
     <string name="capture_gate_timeout">फ़ोटो की जाँच का समय समाप्त हो गया</string>
-    <string name="capture_check_lighting_and_six_markers">फ़ोटो लेने का फिर प्रयास करें</string>
+    <string name="capture_check_lighting_and_six_markers">रोशनी और छहों मार्कर जाँचें</string>
 </resources>

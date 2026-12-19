@@ -48,5 +48,5 @@
     <string name="capture_camera_still_cause">Photo could not be taken</string>
     <string name="capture_camera_still_action">Take the photo again</string>
     <string name="capture_gate_timeout">Capture checks timed out</string>
-    <string name="capture_check_lighting_and_six_markers">Try the capture again</string>
+    <string name="capture_check_lighting_and_six_markers">Check the lighting and all six markers</string>
 </resources>
