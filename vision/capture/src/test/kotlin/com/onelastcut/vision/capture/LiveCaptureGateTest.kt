@@ -46,7 +46,9 @@ class LiveCaptureGateTest {
             for (time in 600L..1000L step 100) fixture.frame(time)
             assertTrue(fixture.signals.isEmpty(), "$failedGate")
             fixture.frame(1100)
-            assertEquals<List<TemporalCaptureGateSignal>>(listOf(TemporalCaptureGateSignal.Automatic), fixture.signals, "$failedGate")
+            assertEquals<List<TemporalCaptureGateSignal>>(
+                listOf(TemporalCaptureGateSignal.Automatic), fixture.signals, "$failedGate",
+            )
         }
     }
 
