@@ -35,7 +35,9 @@ sealed interface PhysicalFoldSearch {
  * A remainder uses the part of that same line left after stripping. Each physical zone is
  * an additional constraint, not replacement cloth: original holes, flaws and edge guards
  * apply to every unfolded cut. Active borders and repeat/link rules outside reciprocal
- * same-turn pairs are refused. This search never returns an order verdict.
+ * same-turn pairs are refused. Nearest-centre lengthwise creases are tried first. All
+ * alternatives share one budget, so exhaustion can leave later creases and faces unvisited.
+ * This search never returns an order verdict.
  */
 suspend fun searchPhysicalFold(
     problem: Problem,
@@ -60,6 +62,9 @@ internal fun searchPhysicalFold(
     val stable = problem.foldSnapshot() ?: return unsupported
     val rectangle = ClothRectangle.of(stable) ?: return unsupported
     val prepared = prepareFoldCuts(stable, limit) ?: return if (limit.hasTime()) unsupported else exhausted
+    val constraints = FoldEnvironment.Constraints.prepare(stable, slipGuard, prepared.handledLinks)
+        ?: return if (limit.hasTime()) unsupported else exhausted
+    if (!limit.hasTime()) return exhausted
     val sleeve = prepared.cuts.filterIsInstance<PairToPlace>().singleOrNull { it.ids == sleevePair }
     if (scheme == FoldScheme.FLAT ||
         (scheme == FoldScheme.STRIP_THEN_FOLD && (sleeve == null || prepared.cuts.size < 2))
@@ -70,7 +75,7 @@ internal fun searchPhysicalFold(
     fun zone(y: Long, range: XSpan, depth: Long, below: Boolean): FoldZone? {
         val approval = rectangle.line(y, rectangle.x)
         val crease = rectangle.line(y, range)
-        val env = FoldEnvironment.prepare(stable, crease, slipGuard, prepared.handledLinks) ?: return null
+        val env = constraints.at(crease) ?: return null
         return FoldZone(crease, approval, env, range, depth, below)
     }
 
@@ -135,8 +140,7 @@ internal fun searchPhysicalFold(
             XSpan(orientation.rotated.vertices).let { it.hi - it.lo }
         }
         // Original exterior guard and fresh strip edge slip both consume usable length.
-        val guard = stable.edgeGuard.maxOf { it.value } + slipGuard.value
-        var depth = smallest + guard + slipGuard.value
+        var depth = smallest + constraints.guard.value + slipGuard.value
         while (depth < rectangle.x.hi - rectangle.x.lo) {
             // Depth/side enumeration also shares the node limit, even if it has no legal anchors.
             for (fromStart in listOf(true, false)) {

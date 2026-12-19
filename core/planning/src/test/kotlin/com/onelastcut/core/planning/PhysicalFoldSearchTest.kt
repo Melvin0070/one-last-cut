@@ -46,6 +46,30 @@ class PhysicalFoldSearchTest {
         assertIs<PhysicalFoldSearch.Warning>(
             searchPhysicalFold(withCreases(18), FoldScheme.LENGTHWISE, Um(0), budget),
         )
+        assertEquals(
+            PhysicalFoldSearch.Warning(LengthwiseFoldLayout.Reason.BUDGET_EXHAUSTED),
+            searchPhysicalFold(offCentre, FoldScheme.LENGTHWISE, Um(0), Budget(10_000, 1)),
+        )
+    }
+
+    @Test
+    fun `invalid fold environment is refused before any crease can become a miss`() = runBlocking<Unit> {
+        val pair = sleeves()
+        val base = problem(16, 16, listOf(half("body", 10, 3, 16)) + pair)
+        val sleeveIds = pair.map { it.id }.toSet()
+        val invalid = listOf(
+            base to Um(-1),
+            base.copy(edgeGuard = emptyList()) to Um(0),
+            base.copy(edgeGuard = listOf(Um(-1), Um(0), Um(0), Um(0))) to Um(0),
+        )
+        for (scheme in listOf(FoldScheme.LENGTHWISE, FoldScheme.GATE, FoldScheme.STRIP_THEN_FOLD)) {
+            for ((bad, slip) in invalid) {
+                assertEquals(
+                    PhysicalFoldSearch.Warning(LengthwiseFoldLayout.Reason.UNSUPPORTED_INPUT),
+                    searchPhysicalFold(bad, scheme, slip, budget, sleevePair = sleeveIds),
+                )
+            }
+        }
     }
 
     @Test

@@ -62,15 +62,14 @@ internal fun prepareFoldHalf(piece: SolvePiece, crease: LineUm): PolygonUm? {
 
 internal class FoldEnvironment private constructor(
     private val crease: LineUm,
-    private val cloth: PolygonRegionUm,
-    private val flaws: List<PolygonRegionUm>,
-    internal val guard: Um,
-    private val slipGuard: Um,
+    private val constraints: Constraints,
 ) {
     internal val reflection = TransformUm(translation = VecUm(Um(0), Um(2 * crease.from.y.value)), reflected = true)
+    internal val guard get() = constraints.guard
 
     fun clearsCloth(cut: PolygonRegionUm): Boolean =
-        cloth.coversWithClearance(cut, guard) && flaws.all { it.isSeparatedFrom(cut, slipGuard) }
+        constraints.cloth.coversWithClearance(cut, guard) &&
+            constraints.flaws.all { it.isSeparatedFrom(cut, constraints.slipGuard) }
 
     fun verify(piece: SolvePiece, whole: PolygonUm, turn: Turn, at: PointUm): LengthwiseFoldCheck {
         val invalid = LengthwiseFoldCheck.Warning(LengthwiseFoldCheck.Reason.INVALID_PLACEMENT)
@@ -91,43 +90,51 @@ internal class FoldEnvironment private constructor(
         return LengthwiseFoldCheck.Verified(source.foldSnapshot(), reflected.foldSnapshot(), unfolded.foldSnapshot())
     }
 
+    internal class Constraints private constructor(
+        val cloth: PolygonRegionUm,
+        val flaws: List<PolygonRegionUm>,
+        val guard: Um,
+        val slipGuard: Um,
+    ) {
+        fun at(crease: LineUm): FoldEnvironment? {
+            if (crease.from == crease.to || crease.from.y != crease.to.y ||
+                !crease.from.isBounded() || !crease.to.isBounded()
+            ) {
+                return null
+            }
+            return FoldEnvironment(crease, this)
+        }
+
+        companion object {
+            fun prepare(problem: Problem, slipGuard: Um, handledLinks: Set<Link>): Constraints? {
+                if (problem.links.any { it !in handledLinks } || problem.repeat != PrintRepeat.None ||
+                    problem.bands.isNotEmpty() ||
+                    problem.holes.size + problem.flaws.size > 64 || slipGuard.value !in 0..GEOMETRY_LIMIT
+                ) {
+                    return null
+                }
+                val cloth = PolygonRegionUm(problem.cloth, problem.holes)
+                val flaws = problem.flaws.map { PolygonRegionUm(it) }
+                val rings = listOf(cloth.outer) + cloth.holes
+                if (problem.edgeGuard.size != rings.sumOf { it.vertices.size } ||
+                    problem.edgeGuard.any { it.value !in 0..GEOMETRY_LIMIT } ||
+                    !cloth.isSupportedRegion() || !rings.all { it.isRectilinear() } ||
+                    flaws.any { !it.isSupportedRegion() || !it.outer.isRectilinear() }
+                ) {
+                    return null
+                }
+                return Constraints(cloth, flaws, Um(problem.edgeGuard.maxOf { it.value } + slipGuard.value), slipGuard)
+            }
+        }
+    }
+
     companion object {
         fun prepare(
             problem: Problem,
             crease: LineUm,
             slipGuard: Um,
             handledLinks: Set<Link> = emptySet(),
-        ): FoldEnvironment? {
-            if (problem.links.any { it !in handledLinks } || problem.repeat != PrintRepeat.None ||
-                problem.bands.isNotEmpty() ||
-                problem.holes.size + problem.flaws.size > 64 || slipGuard.value !in 0..GEOMETRY_LIMIT ||
-                crease.from == crease.to || crease.from.y != crease.to.y ||
-                !crease.from.isBounded() || !crease.to.isBounded()
-            ) {
-                return null
-            }
-
-            val cloth = PolygonRegionUm(problem.cloth, problem.holes)
-            val flaws = problem.flaws.map { PolygonRegionUm(it) }
-            val rings = listOf(cloth.outer) + cloth.holes
-            if (problem.edgeGuard.size != rings.sumOf { it.vertices.size } ||
-                problem.edgeGuard.any { it.value !in 0..GEOMETRY_LIMIT } ||
-                !cloth.isSupportedRegion() || !rings.all { it.isRectilinear() } ||
-                flaws.any { !it.isSupportedRegion() || !it.outer.isRectilinear() }
-            ) {
-                return null
-            }
-
-            return FoldEnvironment(
-                crease, cloth, flaws,
-                Um(
-                    problem.edgeGuard.maxOf {
-                        it.value
-                    } + slipGuard.value,
-                ),
-                slipGuard,
-            )
-        }
+        ): FoldEnvironment? = Constraints.prepare(problem, slipGuard, handledLinks)?.at(crease)
     }
 }
 
