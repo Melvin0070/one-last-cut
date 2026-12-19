@@ -80,4 +80,10 @@
     <string name="story_action_change_order">Change demo order</string>
     <string name="story_action_timeline">Order timeline</string>
     <string name="story_action_solver">Start sample solver</string>
+    <string name="home_value_line">See what this cloth can still make, before the first cut</string>
+    <string name="home_how_it_works">How it works</string>
+    <string name="home_step_photo">Photo</string>
+    <string name="home_step_options">Options</string>
+    <string name="home_step_approve">Approve</string>
+    <string name="home_practice_subtitle">Runs the real layout solver on sample cloth</string>
 </resources>
