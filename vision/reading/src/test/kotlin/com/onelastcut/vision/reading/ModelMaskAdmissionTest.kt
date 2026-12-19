@@ -78,6 +78,8 @@ class ModelMaskAdmissionTest {
         }
         assertEquals(12, proposal(boundary(false)).largestComponentPerimeterSides)
         assertRefused(boundary(true))
+        val interior = mask(0.7) { x, y -> if (y == 5 && x in 3..7) 1f else 0f }
+        assertSame(interior, proposal(boundary(true), interior).candidate)
     }
 
     @Test
@@ -124,6 +126,9 @@ class ModelMaskAdmissionTest {
             mask(1.0) { x, y -> if (x == 0 && y == 4) 0.5f else 0f },
         )
         for (bad in invalid) assertIs<ModelMaskAdmissionResult.Incomplete>(select(good, bad))
+        val outside = assertIs<ModelMaskAdmissionResult.Incomplete>(select(good, invalid.last()))
+        assertEquals(ModelMaskAdmissionIncomplete.FOREGROUND_OUTSIDE_BOX, outside.reason)
+        assertEquals(1, outside.candidateIndex)
         assertIs<ModelMaskAdmissionResult.Incomplete>(select())
         assertIs<ModelMaskAdmissionResult.Incomplete>(select(good, good, good, good))
     }
@@ -157,6 +162,8 @@ class ModelMaskAdmissionTest {
         val table = mask(1.0) { x, y -> if (x in 1..10 && y in 1..10) 1f else 0f }
         val result = assertIs<ModelMaskAdmissionResult.Refused>(select(empty, table))
         assertEquals(ModelMaskAdmissionRefusal.OUTLINE_AMBIGUOUS, result.reason)
+        assertEquals("outline ambiguous", result.reason.cause)
+        assertEquals("tap the cloth once, use the mat, or switch to manual", result.reason.action)
     }
 
     private fun mask(iou: Double, value: (Int, Int) -> Float) =
