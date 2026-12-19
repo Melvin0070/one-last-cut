@@ -61,6 +61,7 @@ internal enum class StoryAction(val label: Int) {
 internal data class StoryState(
     val route: StoryRoute = StoryRoute.HOME,
     val orderStep: StoryRoute? = null,
+    val orderEntry: OrderEntryState = OrderEntryState(),
     val consent: Boolean = false,
     val approved: Boolean = false,
     val frontSeen: Boolean = false,
@@ -178,6 +179,8 @@ internal class StoryNavigationViewModel : ViewModel() {
             }
         }
     }
+
+    fun editOrder(entry: OrderEntryState) = Unit
 
     fun setConsent(checked: Boolean) {
         if (current.value.route == StoryRoute.NOTICE) current.value = current.value.copy(consent = checked)
