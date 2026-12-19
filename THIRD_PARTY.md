@@ -15,6 +15,9 @@ Every library, build plugin and model this repository uses. Add the row in the c
 | Compose Material 3 | `androidx.compose.material3:material3` | from the BOM | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/compose-material3 | User interface |
 | AndroidX Activity Compose | `androidx.activity:activity-compose` | 1.13.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/activity | Single activity hosting Compose; brings AndroidX Lifecycle |
 | AndroidX Room runtime | `androidx.room3:room3-runtime` | 3.0.3 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/room3 | Private run-log database using Android framework SQLite |
+| CameraX Core | `androidx.camera:camera-core` | 1.7.0 | Apache-2.0 and bundled BSD-3-Clause | https://developer.android.com/jetpack/androidx/releases/camera | Preview, analysis and still use cases |
+| CameraX Camera2 | `androidx.camera:camera-camera2` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | Platform camera backend |
+| CameraX Lifecycle | `androidx.camera:camera-lifecycle` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | Lifecycle-scoped use case binding |
 
 | Clipper2-java | `com.github.micycle:clipper2` | 2.0.1b | BSL-1.0 | https://github.com/micycle1/Clipper2-java | Vendored Java sources for polygon offsets and booleans, with a local patch exposing the offset cleanup status |
 

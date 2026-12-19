@@ -20,9 +20,10 @@ robolectric = "4.18.1"
 junitVintage = "6.1.3"
 junit4 = "4.13.2"
 
+camerax = "1.7.0"   # T-403. 1.7.0 is the newest stable on Google Maven, checked 17 Dec 2026; not 1.8.0-alpha
+
 # Placeholders: no library entry uses these yet. The ticket that first needs the library adds its
 # [libraries] entry, its THIRD_PARTY.md row and the dependency in one commit.
-camerax = "1.7.0"   # T-403. 1.7.0 is the newest stable on Google Maven, checked 17 Dec 2026; not 1.8.0-alpha
 opencv = "4.14.0"   # T-406. org.opencv:opencv on Maven Central; stay on 4.x
 litert = "2.5.0"   # T-5xx. com.google.ai.edge.litert:litert; newest stable on Google Maven, checked 18 Dec 2026
 kotest = "6.2.7"   # T-101. io.kotest:kotest-property only, not its runner (decision 0021)
@@ -33,6 +34,9 @@ room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room"
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 junit-vintage = { module = "org.junit.vintage:junit-vintage-engine", version.ref = "junitVintage" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
+androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
