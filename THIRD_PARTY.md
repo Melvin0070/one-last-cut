@@ -24,6 +24,7 @@ Every library, build plugin and model this repository uses. Add the row in the c
 | Camera Viewfinder Compose | `androidx.camera.viewfinder:viewfinder-compose` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera-viewfinder | Debug-only transitive CameraX viewfinder UI |
 | Camera Viewfinder Core | `androidx.camera.viewfinder:viewfinder-core` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera-viewfinder | Debug-only transitive CameraX viewfinder surface support |
 
+| OpenCV (Android AAR) | `org.opencv:opencv` | 4.14.0 | Apache-2.0 and bundled third-party notices | https://github.com/opencv/opencv/tree/4.14.0 | Full sensor-grid AprilTag 36h11 detection in `vision:rectify`. [Packaged notices](vision/rectify/src/main/assets/licenses/opencv-android-4.14.0.txt). |
 | Clipper2-java | `com.github.micycle:clipper2` | 2.0.1b | BSL-1.0 | https://github.com/micycle1/Clipper2-java | Vendored Java sources for polygon offsets and booleans, with a local patch exposing the offset cleanup status |
 
 The Kotlin standard library (Apache-2.0) comes with the compiler at the Kotlin version below.
