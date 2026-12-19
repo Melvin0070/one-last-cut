@@ -128,6 +128,22 @@ class SceneTest(unittest.TestCase):
             cv2.Laplacian(clean, cv2.CV_64F).var(),
         )
 
+    def test_classic_layout_moves_only_the_cloth_clear_of_the_sheets(self):
+        _, _, _, capture = self.render("--blur", "0", "--glare", "0")
+        _, _, image, truth = self.render("--blur", "0", "--glare", "0", "--layout", "classic")
+        self.assertEqual(truth["layout"], "classic")
+        for key in ("table", "tags", "table_mm_to_image_px"):
+            self.assertEqual(truth[key], capture[key])
+        outer = np.array(truth["cloth"]["outer_mm"])
+        lo, hi = outer.min(axis=0) - 30, outer.max(axis=0) + 30
+        for tag in truth["tags"]:
+            sheet = np.array(tag["sheet_mm"])
+            apart = (sheet.max(axis=0) < lo) | (sheet.min(axis=0) > hi)
+            self.assertTrue(apart.any(), f"sheet {tag['id']} enters the classic ring")
+        wood = self.pixel(image, truth, (-120, 520))
+        for hole in truth["cloth"]["holes_mm"]:
+            np.testing.assert_array_equal(self.pixel(image, truth, np.mean(hole, axis=0)), wood)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -50,5 +50,6 @@ part of the Android build.
 
 This fixture models a flat table and cloth. Its homography is a chosen
 planar mapping, not a calibrated physical camera pose. It does not model
-optical calibration, lifted or occluded tags, or field conditions. Rectification and
-reading golden tests are separate work (T-802).
+optical calibration, lifted or occluded tags, or field conditions. `--layout classic`
+keeps the cloth clear of the sheets for classic-mode reading. Golden scenes
+and their tests are described in `testdata/scenes/README.md` (T-802).
