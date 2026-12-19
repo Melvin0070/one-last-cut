@@ -40,6 +40,20 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
         return decide(problem, Limit(budget) { !context.isActive }, bandReferences)
     }
 
+    /**
+     * Motif rules (US-409) travel beside [Problem] until the contract carries them. They filter cautious anchors and
+     * the witness check; the relaxed search ignores them, so its miss is still a proof for the stricter problem.
+     */
+    suspend fun decideWithMotifs(
+        problem: Problem,
+        budget: Budget,
+        motifs: List<MotifRule>,
+        bands: List<BandReferenceSegment> = emptyList(),
+    ): Verdict {
+        val context = coroutineContext
+        return decide(problem, Limit(budget) { !context.isActive }, bands, GridKind.CAUTIOUS, motifs)
+    }
+
     internal fun decide(problem: Problem, limit: Limit, bandReferences: List<BandReferenceSegment>): Verdict =
         decide(problem, limit, bandReferences, GridKind.CAUTIOUS)
 
@@ -54,12 +68,13 @@ class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
         limit: Limit,
         bandReferences: List<BandReferenceSegment>,
         candidateKind: GridKind,
+        motifs: List<MotifRule> = emptyList(),
     ): Verdict {
         fun basis(proof: Proof) = problem.searchBasis(limit, proof)
         fun unresolved(reason: String) = Verdict.Unresolved(basis(Proof.INCOMPLETE), reason)
         return try {
             if (candidateKind == GridKind.EXACT) limit.requireRemainingNodes()
-            val input = Inputs(problem, limit, bandReferences)
+            val input = Inputs(problem, limit, bandReferences, motifs)
             val witness = input.search(candidateKind, push)
             if (witness != null) {
                 input.verifiedFit(witness)
@@ -180,8 +195,10 @@ internal class Inputs(
     val problem: Problem,
     val limit: Limit,
     bandReferences: List<BandReferenceSegment> = emptyList(),
+    motifs: List<MotifRule> = emptyList(),
 ) {
     val h = problem.grid.value
+    private val motifs: Map<Int, MotifRule>
     val cloth = PolygonRegionUm(problem.cloth, problem.holes)
     val flaws = problem.flaws.map { PolygonRegionUm(it) }
     val guard = problem.edgeGuard.maxByOrNull { it.value } ?: Um(0)
@@ -254,6 +271,8 @@ internal class Inputs(
             requireSolver(id in referenced, "Extraneous explicit border reference")
             requireSolver(explicitSegments.put(id, segment) == null, "Duplicate explicit border reference")
         }
+        motifs.validate(problem.pieces.map { it.id }.toSet())
+        this.motifs = motifs.associateBy { rule -> problem.pieces.indexOfFirst { it.id == rule.piece } }
         bands = referenced.associateWith { id ->
             limit.poll()
             BorderBandGeometry(
@@ -281,6 +300,7 @@ internal class Inputs(
     }
 
     private fun acceptsBorder(index: Int, transform: TransformUm): Boolean {
+        if (motifs[index]?.accepts(transform) == false) return false
         val rules = problem.pieces[index].borderEdges
         if (rules.isEmpty()) return true
         return rules.all { rule ->
@@ -332,7 +352,8 @@ internal class Inputs(
             BooleanArray(problem.pieces.size) { j ->
                 val a = problem.pieces[i]
                 val b = problem.pieces[j]
-                a.cutLine == b.cutLine && a.turns == b.turns && a.borderEdges == b.borderEdges
+                a.cutLine == b.cutLine && a.turns == b.turns && a.borderEdges == b.borderEdges &&
+                    motifs[i] == null && motifs[j] == null
             }
         }
         return BitSearch(domains, equivalent, kind, this, push).solve()
