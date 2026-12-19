@@ -42,6 +42,12 @@ class PaperComparisonTest(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 compare_rows(cases, runs)
 
+    def test_rejects_duplicate_hand_cases_before_matching(self):
+        conflicting = {"id": "synthetic", "key": {"5": {"verdict": "fit"}, "10": {"verdict": "fit"}}}
+        for cases in ([conflicting, *self.cases], [*self.cases, conflicting]):
+            with self.assertRaisesRegex(ValueError, "duplicate hand case"):
+                compare_rows(cases, self.rows)
+
     def test_rejects_wrong_guard_and_unresolved_or_lattice_only_output(self):
         for overrides, reason in (
             ({"guard_um": 5000}, "guard mismatch"),
