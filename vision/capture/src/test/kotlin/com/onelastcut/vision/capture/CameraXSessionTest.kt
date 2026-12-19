@@ -18,6 +18,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.MutableLiveData
 import com.google.common.util.concurrent.ListenableFuture
+import com.onelastcut.core.model.Gate
+import com.onelastcut.core.model.GateReading
+import com.onelastcut.core.model.GateState
 import java.nio.ByteBuffer
 import java.util.concurrent.Executor
 import java.util.concurrent.FutureTask
@@ -165,6 +168,55 @@ class CameraXSessionTest {
 
     @Test
     fun `oversized JPEG is refused and closed before callback`() = refusesJpegSize(24 * 1024 * 1024 + 1)
+
+    @Test
+    fun `live evaluated analysis triggers one CameraX shutter at 500ms and pause discards pending results`() {
+        val fixture = Fixture()
+        shadowOf(fixture.application).grantPermissions(Manifest.permission.CAMERA)
+        fixture.owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        var now = 0L
+        var evaluations = 0
+        val frames = mutableListOf<Runnable>()
+        val facts = GateState(
+            Gate.entries.map { GateReading(it, 1.0, 1.0, it != Gate.TILT) }, emptySet(), true,
+        )
+        CameraXLiveSession(
+            fixture.application, fixture.owner, Preview.SurfaceProvider {}, Executor { frames += it },
+            evaluate = {
+                evaluations++
+                facts
+            },
+            maxUnobservedNanos = 125_000_000L,
+            onState = {},
+            onCapture = { _, _ -> },
+            onTimeout = { error("Unexpected timeout") },
+            providerRequest = cameraXProviderRequest({ fixture.future }) { it },
+            clock = { now },
+        ).use { session ->
+            session.start()
+            fixture.completeProviderOffMain()
+            drainMain()
+            val analyzer = (fixture.provider.bound[1] as ImageAnalysis).analyzer!!
+            for (time in listOf(0L, 100L, 200L, 300L, 400L, 499L)) {
+                now = time * 1_000_000
+                analyzer.analyze(JpegProxy())
+                drainMain()
+                assertTrue(fixture.provider.shots.isEmpty())
+            }
+            now = 500_000_000
+            analyzer.analyze(JpegProxy())
+            drainMain()
+            assertEquals(1, fixture.provider.shots.size)
+            assertEquals(7, evaluations)
+            session.takePicture()
+            assertEquals(1, fixture.provider.shots.size)
+            fixture.owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            analyzer.analyze(JpegProxy())
+            drainMain()
+            assertEquals(1, fixture.provider.shots.size)
+            assertEquals(7, evaluations)
+        }
+    }
 
     private fun refusesJpegSize(size: Int) = withSession { session ->
         ready(session)
@@ -315,4 +367,28 @@ class CameraXSessionTest {
             task.get(5, TimeUnit.SECONDS)
         }
     }
+}
+
+// Compiling RED stand-in: transport binds, but missing live wiring cannot fire a shutter.
+@Suppress("UNUSED_PARAMETER")
+internal class CameraXLiveSession(
+    context: android.content.Context,
+    owner: LifecycleOwner,
+    surfaceProvider: Preview.SurfaceProvider,
+    analysisExecutor: Executor,
+    evaluate: (ImageProxy) -> GateState?,
+    maxUnobservedNanos: Long,
+    onState: (GateState?) -> Unit,
+    onCapture: (Boolean, CameraOutcome<CameraJpeg>) -> Unit,
+    onTimeout: (com.onelastcut.core.model.Refused) -> Unit,
+    providerRequest: CameraXProviderRequest,
+    clock: () -> Long,
+) : AutoCloseable {
+    private val session = CameraXSession(
+        context, owner, surfaceProvider, analysisExecutor, {}, providerRequest,
+    )
+
+    fun start() = session.start()
+    fun takePicture() = Unit
+    override fun close() = session.close()
 }
