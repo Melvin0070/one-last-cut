@@ -2,6 +2,8 @@ package com.onelastcut.app
 
 import android.database.sqlite.SQLiteException
 import androidx.annotation.StringRes
+import com.onelastcut.core.model.Backend
+import com.onelastcut.core.model.InferenceStage
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.RunLog
@@ -16,7 +18,10 @@ internal data class RunLogRow(
     @StringRes val kind: Int,
     @StringRes val status: Int? = null,
     val details: List<String> = emptyList(),
+    val inferenceBadge: InferenceBadge? = null,
 )
+
+internal data class InferenceBadge(val backend: Backend, val runMs: Double)
 
 internal sealed interface RunLogReadState {
     data object Loading : RunLogReadState
@@ -45,19 +50,42 @@ private fun LogEntry.toRow(): RunLogRow = when (this) {
     is LogEntry.CaptureGate -> RunLogRow(time, R.string.log_capture_gate, resultLabel(refusal != null))
     is LogEntry.Rectify -> RunLogRow(time, R.string.log_rectify, resultLabel(refusal != null))
     is LogEntry.Reading -> RunLogRow(time, R.string.log_reading, details = listOf(mode.name))
-    is LogEntry.Inference -> RunLogRow(
-        time,
-        R.string.log_inference,
-        if (facts.fallback == null) R.string.log_inference_details else R.string.log_inference_fallback_details,
-        listOf(stage.name, facts.requested.joinToString { it.name }, facts.actual.name) +
-            listOfNotNull(facts.fallback?.name),
-    )
+    is LogEntry.Inference -> toInferenceRow()
     is LogEntry.Solve -> RunLogRow(
         time, R.string.log_solve, details = listOf(verdict.name, basis.proof.name, scheme.name),
     )
     is LogEntry.StaleCheck -> RunLogRow(time, R.string.log_stale_check)
     is LogEntry.BackendSelfTest -> RunLogRow(time, R.string.log_backend_self_test)
     is LogEntry.Session -> RunLogRow(time, R.string.log_session, details = listOf(event.name))
+}
+
+private fun LogEntry.Inference.toInferenceRow(): RunLogRow {
+    // The skeleton runtime echoes the input and marks its facts as fake even when its status is ok.
+    val badge = if (stage != InferenceStage.SELFTEST && facts.runtimeVersion.isNotBlank() &&
+        !facts.runtimeVersion.equals("fake", ignoreCase = true) && facts.delegateStatus == "ok" &&
+        facts.runMs.isFinite() && facts.runMs >= 0.0
+    ) {
+        InferenceBadge(facts.actual, facts.runMs)
+    } else {
+        return RunLogRow(
+            time = time,
+            kind = R.string.log_inference,
+            status = if (facts.fallback == null) {
+                R.string.log_inference_unverified
+            } else {
+                R.string.log_inference_unverified_fallback
+            },
+            details = listOf(stage.name, facts.delegateStatus) + listOfNotNull(facts.fallback?.name),
+        )
+    }
+    return RunLogRow(
+        time,
+        R.string.log_inference,
+        if (facts.fallback == null) R.string.log_inference_details else R.string.log_inference_fallback_details,
+        listOf(stage.name, facts.requested.joinToString { it.name }, facts.actual.name) +
+            listOfNotNull(facts.fallback?.name),
+        badge,
+    )
 }
 
 private fun resultLabel(refused: Boolean) = if (refused) R.string.log_refused else R.string.log_passed
