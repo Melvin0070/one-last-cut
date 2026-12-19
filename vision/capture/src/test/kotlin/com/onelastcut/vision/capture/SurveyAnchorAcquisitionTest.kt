@@ -12,13 +12,16 @@ import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.PartialDeclaration
 import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.SpokenArg
 import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.Still
+import com.onelastcut.core.model.SurveyId
 import com.onelastcut.core.model.TableSide
 import com.onelastcut.core.model.TagId
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
@@ -56,7 +59,8 @@ class SurveyAnchorAcquisitionTest {
         id: String = "exposure-$n",
         digest: Sha256 = hash(n),
         angle: Double = n * 0.1,
-    ) = AnchorAuditOutcome.Passed(AuditedAnchorStill(layout, id, digest, tags.map { TagRotation(it, angle) }))
+        imageRef: FileRef = still(n).imageRef,
+    ) = AnchorAuditOutcome.Passed(AuditedAnchorStill(layout, id, imageRef, digest, tags.map { TagRotation(it, angle) }))
 
     private fun SurveyAnchorAcquisition.capture() = assertIs<AnchorAcquisitionPhase.AwaitingCapture>(phase)
 
@@ -71,7 +75,7 @@ class SurveyAnchorAcquisitionTest {
     }
 
     @Test
-    fun `every slot needs its own gated capture and audit before returning rotations only`() {
+    fun `every slot must pass before retaining the first exposure with median rotations`() {
         val session = SurveyAnchorAcquisition(draft)
         for (n in 1..3) {
             val capture = session.capture()
@@ -83,9 +87,30 @@ class SurveyAnchorAcquisitionTest {
             assertTrue(session.onAudit(audit, report(n)))
             assertFalse(session.onAudit(audit, report(n)))
         }
-        val estimated = assertIs<AnchorAcquisitionPhase.RotationEstimate>(session.phase).estimate
-        assertSame(draft, estimated.layout)
-        assertEquals(tags.associateWith { 0.2 }, estimated.rotationsRad)
+        val anchor = assertIs<AnchorAcquisitionPhase.Accepted>(session.phase).anchor
+        assertSame(draft, anchor.surveyedLayout)
+        assertEquals(still(1), anchor.originalStill)
+        assertEquals(hash(1), anchor.photoHash)
+        assertEquals(tags.associateWith { 0.2 }, anchor.rotationsRad)
+        val equivalentDraft = assertIs<SurveyResult.Solved>(solveSurvey(input))
+        val id = SurveyId("table")
+        assertEquals(
+            SurveySave.InvalidAnchor,
+            saveVerifiedSurvey(id, "Table", 0L, equivalentDraft, anchor) {
+                error("A different draft must never reach the store")
+            },
+        )
+        var writes = 0
+        val saved = assertIs<SurveySave.Saved>(
+            saveVerifiedSurvey(id, "Table", 0L, draft, anchor) {
+                writes++
+                assertSame(anchor, it.anchor)
+                assertSame(draft, it.solution)
+                SurveyWrite.Stored
+            },
+        )
+        assertEquals(1, writes)
+        assertSame(anchor, saved.record.anchor)
     }
 
     @Test
@@ -110,9 +135,13 @@ class SurveyAnchorAcquisitionTest {
     }
 
     @Test
-    fun `an active audit for a different draft exposure ID or digest is refused`() {
+    fun `an active audit for a different draft exposure ID original file reference or digest is refused`() {
         val other = assertIs<SurveyResult.Solved>(solveSurvey(input))
-        for (bad in listOf(report(1, layout = other), report(1, id = "other"), report(1, digest = hash(2)))) {
+        val mismatches = listOf(
+            report(1, layout = other), report(1, id = "other"), report(1, digest = hash(2)),
+            report(1, imageRef = still(2).imageRef), report(1, imageRef = FileRef("")),
+        )
+        for (bad in mismatches) {
             val session = SurveyAnchorAcquisition(draft)
             assertTrue(session.onAudit(session.deliver(1), bad))
             assertEquals(AnchorAcquisitionPhase.Refused(AnchorAcquisitionRefusal.AuditIdentityMismatch), session.phase)
@@ -177,6 +206,31 @@ class SurveyAnchorAcquisitionTest {
     }
 
     @Test
+    fun `failing tilt is advisory and its retained refusal text cannot be mutated`() {
+        val causeArgs = mutableMapOf<String, SpokenArg>("angle" to SpokenArg.Decimal(30.0))
+        val actionArgs = mutableMapOf<String, SpokenArg>("steps" to SpokenArg.Count(1))
+        val tilt = Refused(SpokenText("tilt.cause", causeArgs), SpokenText("tilt.action", actionArgs))
+        val readings = gates.map { if (it.gate == Gate.TILT) it.copy(refusal = tilt) else it }
+        val original = still(1, ready.copy(readings = readings))
+        val session = SurveyAnchorAcquisition(draft)
+        assertTrue(session.onCapture(session.capture(), original, hash(1)))
+        val first = assertIs<AnchorAcquisitionPhase.AwaitingAudit>(session.phase)
+        causeArgs.clear()
+        assertTrue(session.onAudit(first, report(1)))
+        for (n in 2..3) assertTrue(session.onAudit(session.deliver(n), report(n)))
+        actionArgs["steps"] = SpokenArg.Count(2)
+        val retained = assertIs<AnchorAcquisitionPhase.Accepted>(session.phase).anchor.originalStill
+        val reading = retained.meta.gatesAtShutter.readings.single { it.gate == Gate.TILT }
+        assertFalse(reading.passed)
+        val advice = requireNotNull(reading.refusal)
+        assertEquals(mapOf("angle" to SpokenArg.Decimal(30.0)), advice.cause.args)
+        assertEquals(mapOf("steps" to SpokenArg.Count(1)), advice.action.args)
+        for (args in listOf(advice.cause.args, advice.action.args)) {
+            assertFailsWith<UnsupportedOperationException> { (args as MutableMap).clear() }
+        }
+    }
+
+    @Test
     fun `cancel while awaiting a still invalidates that request`() {
         val session = SurveyAnchorAcquisition(draft)
         val request = session.capture()
@@ -215,10 +269,48 @@ class SurveyAnchorAcquisitionTest {
         for ((measurements, cause) in invalid) {
             val session = SurveyAnchorAcquisition(draft)
             val audit = session.deliver(1)
-            val malformed = AuditedAnchorStill(draft, "exposure-1", hash(1), measurements)
+            val malformed = AuditedAnchorStill(draft, "exposure-1", still(1).imageRef, hash(1), measurements)
             assertTrue(session.onAudit(audit, AnchorAuditOutcome.Passed(malformed)))
             assertEquals(AnchorAcquisitionPhase.Refused(AnchorAcquisitionRefusal.Rotations(cause)), session.phase)
         }
+    }
+
+    @Test
+    fun `two matching audits never authorize save when the final file reference differs`() {
+        val session = SurveyAnchorAcquisition(draft)
+        for (n in 1..2) assertTrue(session.onAudit(session.deliver(n), report(n)))
+        val last = session.deliver(3)
+        assertTrue(session.onAudit(last, report(3, imageRef = still(1).imageRef)))
+        assertEquals(AnchorAcquisitionPhase.Refused(AnchorAcquisitionRefusal.AuditIdentityMismatch), session.phase)
+        assertFalse(session.onAudit(last, report(3)))
+    }
+
+    @Test
+    fun `verified identity does not bypass the rotated footprint check`() {
+        val x = listOf(0.0, 140.0, 740.0)
+        val close = input.copy(
+            distances = input.distances.mapValues { (pair, _) ->
+                val a = pair.first.value
+                val b = pair.second.value
+                Mm(hypot(x[a % 3] - x[b % 3], (a / 3 - b / 3) * 800.0))
+            },
+        )
+        val closeDraft = assertIs<SurveyResult.Solved>(solveSurvey(close))
+        val session = SurveyAnchorAcquisition(closeDraft)
+        for (n in 1..3) {
+            assertTrue(session.onCapture(session.capture(), still(n), hash(n)))
+            val audit = assertIs<AnchorAcquisitionPhase.AwaitingAudit>(session.phase)
+            val measures = tags.map { TagRotation(it, if (it == TagId(1)) Math.PI / 4 else 0.0) }
+            val report = AuditedAnchorStill(closeDraft, "exposure-$n", still(n).imageRef, hash(n), measures)
+            assertTrue(session.onAudit(audit, AnchorAuditOutcome.Passed(report)))
+        }
+        val anchor = assertIs<AnchorAcquisitionPhase.Accepted>(session.phase).anchor
+        assertEquals(
+            SurveySave.InvalidAnchor,
+            saveVerifiedSurvey(SurveyId("table"), "Table", 0L, closeDraft, anchor) {
+                error("Overlapping footprints must never reach the store")
+            },
+        )
     }
 
     @Test
