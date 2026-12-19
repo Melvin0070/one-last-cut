@@ -76,7 +76,7 @@ half-back, half-front, mirrored sleeves and optional patti. Draft the selected
 sleeve length, not every acceptable alternative. Border-capable edges are
 identified on the pieces, and selecting the sleeve-hem border permits quarter
 turns for the sleeve pair. Fold layouts, joins, allowance defaults and box mode
-are outside this change. Callers must supply each allowance class used by an
+were outside T-302. Callers must supply each allowance class used by an
 active piece; explicit zero is accepted, and `FOLD` and `NONE` may be omitted.
 ENVELOPE remains the default. Explicit DRAWN orders use flattened neck and
 armhole scoops and the supported symmetric two-quadratic sleeve cap for
@@ -115,3 +115,32 @@ pending V5, checked separately. The reference formula adds 3 in horizontally,
 whereas the actual inlay lies perpendicular to sloping edges. Geometry and the
 printed reference values are unchanged. A literal 5 mm limit on every printed
 bounding dimension is not met, so this work does not close #25.
+
+## T-304 shop allowances and conservative boxes (drafting only)
+
+Select `ShopAllowanceProfile.standard()` for decision 0010 and architecture
+05 §4 values, or `ShopAllowanceProfile.custom(allowances)` for a shop's own
+values. Call `profile.applyTo(order)` to produce the order to store or draft.
+Only missing entries are filled, and a custom profile does not inherit the
+standard profile. An explicit zero or invalid value is not overwritten. An
+ordinary draft still rejects missing active classes and invalid values.
+`FOLD` and `NONE` remain fixed at zero. Shop persistence/UI is not implemented here.
+
+For `boxMode`, the engine validates the original draft and computes the same
+per-edge allowance union as in shaped mode. It then replaces both outlines
+with the axis-aligned bounds of that cut in integer micrometres. The four box
+corners replace curve and dart marks. A folded half keeps its fold ID on the
+entire left side, still at x = 0. Copies, pairing, grain, allowed turns and match
+group are unchanged. The optional binding is already rectangular.
+
+A declared border edge is retained only if its exact straight allowance
+segment equals a whole box side and the original cut boundary covers that
+side. Unselected capabilities that fail this check are omitted with a warning
+on the piece spec. A requested non-`none` choice must resolve to a unique
+active `<piece>_<edge>` declaration and survive boxing for the piece and any
+twin. Unsupported or ambiguous choices return `Invalid`; a typical tapered
+sleeve hem is shorter than the box side and is not remapped. Other choice IDs
+have no structured target in the current template format. Boxing with allowed
+joins is refused rather than guessing a split. This does not wire up box
+placement, user-facing instructions or verdicts. A packing miss with the larger
+box is not evidence that the shaped piece cannot fit.

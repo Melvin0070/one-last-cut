@@ -9,6 +9,7 @@ import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.DraftPoint
 import com.onelastcut.core.model.DraftResult
+import com.onelastcut.core.model.DraftWarning
 import com.onelastcut.core.model.Drafter
 import com.onelastcut.core.model.EdgeRef
 import com.onelastcut.core.model.FieldError
@@ -26,7 +27,7 @@ import com.onelastcut.core.model.Um
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
-/** Evaluates one loaded v1 template. Placement, joining and allowance defaults belong downstream. */
+/** Evaluates one loaded v1 template, without applying implicit allowances or planning placements. */
 class TemplateDrafter private constructor(
     private val template: Template,
     private val bundledBlouse: Boolean,
@@ -52,6 +53,7 @@ class TemplateDrafter private constructor(
         }
         val validation = MeasurementValidator.validate(template, measurements)
         val errors = validation.errors.toMutableList()
+        val warnings = validation.warnings.toMutableList()
         if (options.optionalPieces.any { template.pieces[it]?.optional != true && !(bundledBlouse && it == BINDING) }) {
             errors += error("optionalPieces", "unsupported")
         }
@@ -64,9 +66,12 @@ class TemplateDrafter private constructor(
         if (options.curveMode == CurveMode.ENVELOPE && template.variants.curveMode != CurveMode.ENVELOPE) {
             errors += error("curveMode", "unsupported")
         }
-        if (options.boxMode) errors += error("boxMode", "unsupported")
         if (options.nudges.isNotEmpty()) errors += error("nudges", "unsupported")
-        if (options.allowedJoins.any { it.value !in template.joins }) errors += error("allowedJoins", "unsupported")
+        if (options.boxMode && options.allowedJoins.isNotEmpty()) {
+            errors += error("allowedJoins", "box_join_unsupported")
+        } else if (options.allowedJoins.any { it.value !in template.joins }) {
+            errors += error("allowedJoins", "unsupported")
+        }
         if (order.allowances.byClass.any { (key, value) ->
                 !value.value.isFinite() || value.value !in 0.0..LIMIT_MM ||
                     (key in zeroAllowances && value.value != 0.0)
@@ -75,6 +80,16 @@ class TemplateDrafter private constructor(
             errors += error("allowances", "range")
         }
         val activePieces = template.pieces.filter { (id, spec) -> !spec.optional || id in options.optionalPieces }
+        val selectedBoxBorders = if (options.boxMode) {
+            options.borderEdges.map {
+                it.value
+            }.toSet() - "none"
+        } else {
+            emptySet()
+        }
+        if (selectedBoxBorders.isNotEmpty() && !unambiguousBoxBorders(selectedBoxBorders, activePieces)) {
+            errors += error("borderEdges", "box_border_unsupported")
+        }
         val requiredAllowances = activePieces.values.flatMap { spec -> spec.edges.map { it.allowanceClass } }.toSet()
         for (missing in requiredAllowances - zeroAllowances - order.allowances.byClass.keys) {
             errors += error("allowances.${missing.name}", "allowance_required")
@@ -91,25 +106,49 @@ class TemplateDrafter private constructor(
                 errors += error(id, "geometry")
                 continue
             }
+            val mirrored = spec.pairOf?.let { geometry.mirror() }
+            val box = geometry.takeIf { options.boxMode }?.box(spec)
+            val mirrorBox = mirrored?.takeIf { options.boxMode }?.box(spec)
+            if (box != null) {
+                val kept = mirrorBox?.let { box.borders intersect it.borders } ?: box.borders
+                val missing = spec.borderCapable - kept
+                if (missing.any { "${id}_$it" in selectedBoxBorders }) {
+                    val refusal = error("borderEdges", "box_border_unsupported")
+                    if (refusal !in errors) errors += refusal
+                    continue
+                } else if (missing.isNotEmpty()) {
+                    warnings += DraftWarning(id, SpokenText("draft.box_border_unavailable"))
+                }
+            }
+            val crossGrain = options.borderEdges.any { it.value == "${id}_hem" } && spec.pairOf != null
+            val turns = if (crossGrain) Turn.entries.toSet() else spec.turns
             for (copy in 1..spec.copies) {
                 val pieceId = copyId(id, spec.copies, copy)
-                val crossGrain = options.borderEdges.any { it.value == "${id}_hem" } && spec.pairOf != null
-                val turns = if (crossGrain) Turn.entries.toSet() else spec.turns
-                pieces += geometry.piece(pieceId, spec, turns)
-                spec.pairOf?.let { twin ->
-                    pieces += geometry.mirror().piece(copyId(twin, spec.copies, copy), spec, turns, pieceId)
+                pieces += geometry.piece(pieceId, spec, turns, box)
+                if (spec.pairOf != null && mirrored != null) {
+                    pieces += mirrored.piece(copyId(spec.pairOf, spec.copies, copy), spec, turns, mirrorBox, pieceId)
                 }
             }
         }
         if (bundledBlouse && BINDING in options.optionalPieces && errors.isEmpty()) {
-            val binding = binding(evaluator)
+            val binding = binding(evaluator, options.boxMode)
             if (binding == null) errors += error(BINDING, "geometry") else pieces += binding
         }
         if (pieces.map { it.id }.toSet().size != pieces.size) errors += error("pieces", "duplicate_id")
-        return if (errors.isEmpty()) DraftResult.Drafted(pieces, validation.warnings) else DraftResult.Invalid(errors)
+        return if (errors.isEmpty()) DraftResult.Drafted(pieces, warnings) else DraftResult.Invalid(errors)
     }
 
-    private fun binding(evaluator: Evaluator): Piece? {
+    private fun unambiguousBoxBorders(selected: Set<String>, activePieces: Map<String, PieceSpec>): Boolean {
+        // Variant choice IDs have no structured target in v1. Accept only a unique piece_edge match.
+        fun choices(pieces: Map<String, PieceSpec>) = pieces.flatMap { (id, spec) ->
+            spec.borderCapable.map { edge -> "${id}_$edge" }
+        }
+        val active = choices(activePieces).toSet()
+        val counts = choices(template.pieces).groupingBy { it }.eachCount()
+        return selected.all { it in active && counts[it] == 1 }
+    }
+
+    private fun binding(evaluator: Evaluator, boxMode: Boolean): Piece? {
         val front = nominalHalfNeckBound("front", evaluator) ?: return null
         val back = nominalHalfNeckBound("back", evaluator) ?: return null
         val length = Um(2 * (front.value + back.value) + ONE_INCH_UM)
@@ -119,8 +158,12 @@ class TemplateDrafter private constructor(
         val vertices = listOf(PointUm(zero, zero), PointUm(width, zero), PointUm(width, length), PointUm(zero, length))
         val outline = Polygon(vertices.map { it.mm() })
         val edges = listOf("top", "right", "bottom", "left")
-        val marks = listOf("TL", "TR", "BR", "BL").mapIndexed { index, corner ->
-            DraftPoint(corner, outline.vertices[index], setOf(edges[(index + 3) % 4], edges[index]), "mark.corner")
+        val marks = if (boxMode) {
+            cutBox(vertices, null, emptyMap()).marks()
+        } else {
+            listOf("TL", "TR", "BR", "BL").mapIndexed { index, corner ->
+                DraftPoint(corner, outline.vertices[index], setOf(edges[(index + 3) % 4], edges[index]), "mark.corner")
+            }
         }
         return Piece(
             PieceId(BINDING), BINDING, outline, outline, null, null, Axis.Y, Turn.entries.toSet(),
@@ -161,6 +204,7 @@ class TemplateDrafter private constructor(
         }
         val ring = mutableListOf<PointUm>()
         val widths = mutableListOf<Um>()
+        val straightBorders = mutableMapOf<String, StraightCutEdge>()
         val namedMarks = points.mapValues { (id, at) ->
             val edges = spec.edges.filter { it.from == id || it.to == id }.map { it.id }.toSet()
             DraftPoint(id, at.mm(), edges, if (edges.size == 2) "mark.corner" else "mark.curve_point")
@@ -224,8 +268,12 @@ class TemplateDrafter private constructor(
                         ?: DraftPoint("curve:${edge.id}:$index", at.mm(), setOf(edge.id), "mark.curve_point")
                 }
             }
+            val width = Um((distance * 1000).roundToLong())
+            if (order.options.boxMode && edge.id in spec.borderCapable && edge.shape == EdgeShape.Line) {
+                straightBorders[edge.id] = StraightCutEdge(start, end, width)
+            }
             ring += run
-            widths += List(run.size) { Um((distance * 1000).roundToLong()) }
+            widths += List(run.size) { width }
         }
         marks += namedMarks.values
         if (drawn && ring.any {
@@ -261,7 +309,17 @@ class TemplateDrafter private constructor(
         }
         if (frontWaistDart) marks += frontWaistDartMarks(spec, points, order.measurements) ?: return null
         val cutVertices = cut.outer.vertices
-        return DraftGeometry(ring, if (cutVertices.area() > 0) cutVertices else cutVertices.reversed(), marks)
+        return DraftGeometry(
+            ring,
+            if (cutVertices.area() >
+                0
+            ) {
+                cutVertices
+            } else {
+                cutVertices.reversed()
+            },
+            marks, straightBorders,
+        )
     }
 }
 
@@ -284,7 +342,7 @@ private fun Evaluator.length(expression: Expr): Um? = evaluate(expression).um()
 private fun Evaluation.um(): Um? = (this as? Evaluation.Number)?.value?.takeIf { abs(it) <= 60.0 }
     ?.let { Um((it * MM_PER_INCH * 1000).roundToLong()) }
 
-private fun PointUm.mm() = PointMm(Mm(x.value / 1000.0), Mm(y.value / 1000.0))
+internal fun PointUm.mm() = PointMm(Mm(x.value / 1000.0), Mm(y.value / 1000.0))
 
 private fun List<PointUm>.area(): Long = indices.sumOf { index ->
     val a = this[index]
@@ -292,22 +350,37 @@ private fun List<PointUm>.area(): Long = indices.sumOf { index ->
     a.x.value * b.y.value - a.y.value * b.x.value
 }
 
-private data class DraftGeometry(val seam: List<PointUm>, val cut: List<PointUm>, val marks: List<DraftPoint>) {
-    fun piece(id: PieceId, spec: PieceSpec, turns: Set<Turn>, mirrorOf: PieceId? = null) = Piece(
-        id, spec.name, Polygon(seam.map { it.mm() }), Polygon(cut.map { it.mm() }),
-        spec.fold?.let { EdgeRef(id, it) }, mirrorOf, spec.grain, turns,
-        spec.borderCapable.map { EdgeRef(id, it) }.toSet(), spec.matchGroup, marks,
-    )
+private data class DraftGeometry(
+    val seam: List<PointUm>,
+    val cut: List<PointUm>,
+    val marks: List<DraftPoint>,
+    val straightBorders: Map<String, StraightCutEdge>,
+) {
+    fun box(spec: PieceSpec) = cutBox(cut, spec.fold, straightBorders)
+
+    fun piece(id: PieceId, spec: PieceSpec, turns: Set<Turn>, box: CutBox?, mirrorOf: PieceId? = null): Piece {
+        val cutLine = Polygon((box?.corners ?: cut).map { it.mm() })
+        return Piece(
+            id, spec.name, if (box == null) Polygon(seam.map { it.mm() }) else cutLine, cutLine,
+            spec.fold?.let { EdgeRef(id, it) }, mirrorOf, spec.grain, turns,
+            (box?.borders ?: spec.borderCapable).map {
+                EdgeRef(id, it)
+            }.toSet(),
+            spec.matchGroup, box?.marks() ?: marks,
+        )
+    }
 
     fun mirror(): DraftGeometry {
         val axisTwice = seam.minOf { it.x.value } + seam.maxOf { it.x.value }
-        fun mirrorRing(
-            vertices: List<PointUm>,
-        ) = vertices.asReversed().map { PointUm(Um(axisTwice - it.x.value), it.y) }
+        fun reflect(point: PointUm) = PointUm(Um(axisTwice - point.x.value), point.y)
+        fun mirrorRing(vertices: List<PointUm>) = vertices.asReversed().map(::reflect)
         return DraftGeometry(
             mirrorRing(seam), mirrorRing(cut),
             marks.map {
                 it.copy(at = PointMm(Mm((axisTwice - (it.at.x.value * 1000).roundToLong()) / 1000.0), it.at.y))
+            },
+            straightBorders.mapValues { (_, edge) ->
+                StraightCutEdge(reflect(edge.end), reflect(edge.start), edge.width)
             },
         )
     }
