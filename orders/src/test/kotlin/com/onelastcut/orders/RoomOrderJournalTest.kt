@@ -157,6 +157,52 @@ class RoomOrderJournalTest {
     }
 
     @Test
+    fun `real and text head sequence values cannot masquerade as genesis`() = runBlocking {
+        val start = candidate(0)
+        openOrderJournal(file).use { store ->
+            assertEquals(JournalWrite.Stored, store.appendCandidate(first, null, start))
+            assertEquals(JournalWrite.Stored, store.appendCandidate(other, null, start))
+        }
+        sqlite {
+            execSQL("UPDATE journal_head SET seq = 0.5 WHERE orderId = ?", arrayOf(first.value))
+            execSQL("UPDATE journal_head SET seq = 'oops' WHERE orderId = ?", arrayOf(other.value))
+        }
+        assertDamagedGenesis(first)
+        assertDamagedGenesis(other)
+    }
+
+    @Test
+    fun `real and text event sequence values cannot masquerade as genesis`() = runBlocking {
+        val start = candidate(0)
+        openOrderJournal(file).use { store ->
+            assertEquals(JournalWrite.Stored, store.appendCandidate(first, null, start))
+            assertEquals(JournalWrite.Stored, store.appendCandidate(other, null, start))
+        }
+        sqlite {
+            val trigger = rawQuery(
+                "SELECT sql FROM sqlite_master WHERE name = 'journal_event_no_update'", null,
+            ).use { rows ->
+                check(rows.moveToFirst())
+                rows.getString(0)
+            }
+            execSQL("DROP TRIGGER journal_event_no_update")
+            execSQL("UPDATE journal_event SET seq = 0.5 WHERE orderId = ?", arrayOf(first.value))
+            execSQL("UPDATE journal_event SET seq = 'oops' WHERE orderId = ?", arrayOf(other.value))
+            execSQL(trigger)
+        }
+        assertDamagedGenesis(first)
+        assertDamagedGenesis(other)
+    }
+
+    private suspend fun assertDamagedGenesis(id: OrderId) {
+        openOrderJournal(file).use { store ->
+            assertEquals(JournalRead.Damaged, store.readCandidate(id))
+            assertEquals(JournalWrite.Damaged, store.appendCandidate(id, candidate(0).head, candidate(1)))
+            assertEquals(JournalWrite.Damaged, store.appendCandidate(id, null, candidate(0)))
+        }
+    }
+
+    @Test
     fun `missing write guard fails closed without silently recreating it`() = runBlocking {
         val start = candidate(0)
         openOrderJournal(file).use { store ->

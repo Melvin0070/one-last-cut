@@ -109,10 +109,20 @@ internal data class JournalEventRow(
 
 @Dao
 internal interface OrderJournalDao {
-    @Query("SELECT * FROM journal_head WHERE orderId = :id")
+    // Preserve malformed rows as damaged evidence instead of filtering them out or coercing them to genesis.
+    @Query(
+        "SELECT orderId, CASE WHEN typeof(seq) = 'integer' THEN seq ELSE -1 END AS seq, hash " +
+            "FROM journal_head WHERE orderId = :id",
+    )
     suspend fun head(id: String): JournalHeadRow?
 
-    @Query("SELECT * FROM journal_event WHERE orderId = :id ORDER BY seq")
+    @Query(
+        """
+        SELECT orderId, CASE WHEN typeof(seq) = 'integer' THEN seq ELSE -1 END AS seq,
+            hash, previous, body, payload, signature
+        FROM journal_event WHERE orderId = :id ORDER BY journal_event.seq
+        """,
+    )
     suspend fun eventRows(id: String): List<JournalEventRow>
 
     @Insert
