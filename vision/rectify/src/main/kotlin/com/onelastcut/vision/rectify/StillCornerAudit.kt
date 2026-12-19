@@ -40,7 +40,11 @@ internal enum class CornerFrame { IMAGE, TABLE }
 
 internal sealed interface StillCornerAudit {
     /** Corner geometry only. Not a MeasurementAudit or permission to measure cloth or produce a raster. */
-    data class Consistent(val imageToTable: Homography, val rmsPx: Double, val perTag: List<StillTagGeometry>) : StillCornerAudit
+    data class Consistent(
+        val imageToTable: Homography,
+        val rmsPx: Double,
+        val perTag: List<StillTagGeometry>,
+    ) : StillCornerAudit
     data class Refused(val reason: CornerRefusal) : StillCornerAudit
 }
 
@@ -138,8 +142,11 @@ private fun markerSetError(ids: List<TagId>): CornerRefusal.MarkerSet? {
     val missing = tableIds.toSet() - ids.toSet()
     val repeated = ids.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
     val unexpected = ids.toSet() - tableIds.toSet()
-    return if (missing.isEmpty() && repeated.isEmpty() && unexpected.isEmpty()) null
-    else CornerRefusal.MarkerSet(missing, repeated, unexpected)
+    return if (missing.isEmpty() && repeated.isEmpty() && unexpected.isEmpty()) {
+        null
+    } else {
+        CornerRefusal.MarkerSet(missing, repeated, unexpected)
+    }
 }
 
 private fun validSurveyLayout(p: List<PlanePoint>): Boolean =

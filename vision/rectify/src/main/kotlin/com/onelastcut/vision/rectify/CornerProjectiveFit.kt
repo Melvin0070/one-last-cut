@@ -117,8 +117,11 @@ internal fun fitTableToImage(table: List<PlanePoint>, image: List<PlanePoint>): 
     val rows = Array(table.size * 2) { i ->
         val (x, y) = source.normalize(table[i / 2])
         val (u, v) = target.normalize(image[i / 2])
-        if (i % 2 == 0) doubleArrayOf(x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y, u)
-        else doubleArrayOf(0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y, v)
+        if (i % 2 == 0) {
+            doubleArrayOf(x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y, u)
+        } else {
+            doubleArrayOf(0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y, v)
+        }
     }
     val h = solveQr(rows) ?: return null
     return Projective.reflectedPair(h, source, target)
