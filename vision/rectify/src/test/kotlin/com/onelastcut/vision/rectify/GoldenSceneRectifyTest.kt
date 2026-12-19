@@ -3,6 +3,13 @@ package com.onelastcut.vision.rectify
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.PointMm
 import com.onelastcut.core.model.TagId
+import javax.imageio.ImageIO
+import kotlin.math.hypot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -11,13 +18,6 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import javax.imageio.ImageIO
-import kotlin.math.hypot
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
-import kotlin.test.fail
 
 /**
  * Golden scenes from tools/scenes/golden.py. Corners come from desktop OpenCV with the still detector's
@@ -27,8 +27,11 @@ class GoldenSceneRectifyTest {
     private class Scene(name: String) {
         val truth = json("$name/truth.json")
         val detections = json("$name/detections.json")
-        val tableToImage = truth.getValue("table_mm_to_image_px").jsonArray.flatMap { row -> row.jsonArray.map { it.jsonPrimitive.double } }
-        val image = ImageIO.read(GoldenSceneRectifyTest::class.java.getResource("/$name/scene.png") ?: fail("missing $name"))
+        val tableToImage = truth.getValue("table_mm_to_image_px").jsonArray
+            .flatMap { row -> row.jsonArray.map { it.jsonPrimitive.double } }
+        val image = ImageIO.read(
+            GoldenSceneRectifyTest::class.java.getResource("/$name/scene.png") ?: fail("missing $name"),
+        )
 
         fun project(x: Double, y: Double): Pair<Double, Double> {
             val h = tableToImage
@@ -46,7 +49,9 @@ class GoldenSceneRectifyTest {
 
         fun detected() = detections.getValue("tags").jsonArray.map { tag ->
             val o = tag.jsonObject
-            val px = o.getValue("corners_px").jsonArray.map { p -> p.jsonArray.let { StillPixel(it[0].jsonPrimitive.double, it[1].jsonPrimitive.double) } }
+            val px = o.getValue("corners_px").jsonArray.map { p ->
+                p.jsonArray.let { StillPixel(it[0].jsonPrimitive.double, it[1].jsonPrimitive.double) }
+            }
             DetectedTagCorners(TagId(o.getValue("id").jsonPrimitive.int), listOf(0, 3, 2, 1).map(px::get))
         }
 
@@ -87,7 +92,9 @@ class GoldenSceneRectifyTest {
         val h = audit.imageToTable.rowMajor
         // Every vertex of the cloth, its cut-outs and its border, through the exact scene mapping and back.
         val vertices = listOf("outer_mm").flatMap { key -> scene.polygon(key).map { it.jsonArray } } +
-            listOf("holes_mm", "borders_mm").flatMap { key -> scene.polygon(key).flatMap { ring -> ring.jsonArray.map { it.jsonArray } } }
+            listOf("holes_mm", "borders_mm").flatMap { key ->
+                scene.polygon(key).flatMap { ring -> ring.jsonArray.map { it.jsonArray } }
+            }
         for (v in vertices) {
             val x = v[0].jsonPrimitive.double
             val y = v[1].jsonPrimitive.double
@@ -118,7 +125,8 @@ class GoldenSceneRectifyTest {
         fun colour(x: Double, y: Double): Triple<Int, Int, Int> {
             val p = raster.frame.toRaster(MetricRasterWorldPoint(Mm(x), Mm(y)))
             val i = (p.v.toInt() * raster.frame.width + p.u.toInt()) * 4
-            return Triple(raster.rgba[i].toInt() and 255, raster.rgba[i + 1].toInt() and 255, raster.rgba[i + 2].toInt() and 255)
+            val rgba = raster.rgba
+            return Triple(rgba[i].toInt() and 255, rgba[i + 1].toInt() and 255, rgba[i + 2].toInt() and 255)
         }
         val wood = colour(80.0, 520.0)
         for (ring in scene.polygon("holes_mm")) {
