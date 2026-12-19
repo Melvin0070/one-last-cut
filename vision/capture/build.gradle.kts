@@ -17,5 +17,8 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
 
+    testImplementation(libs.robolectric)
+    testImplementation(libs.junit4)
+    testRuntimeOnly(libs.junit.vintage)
     testImplementation(testFixtures(project(":core:model")))
 }
