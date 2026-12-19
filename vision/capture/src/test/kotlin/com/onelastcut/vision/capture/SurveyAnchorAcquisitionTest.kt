@@ -12,6 +12,7 @@ import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.PartialDeclaration
 import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.SpokenArg
 import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.Still
 import com.onelastcut.core.model.SurveyId
@@ -20,6 +21,7 @@ import com.onelastcut.core.model.TagId
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
@@ -201,6 +203,31 @@ class SurveyAnchorAcquisitionTest {
         assertEquals(gates.filterNot { it.gate == Gate.TILT }, audit.still.meta.gatesAtShutter.readings)
         assertEquals(tags.toSet(), audit.still.meta.gatesAtShutter.tagsFound)
         assertTrue(session.onAudit(audit, report(1)))
+    }
+
+    @Test
+    fun `failing tilt is advisory and its retained refusal text cannot be mutated`() {
+        val causeArgs = mutableMapOf<String, SpokenArg>("angle" to SpokenArg.Decimal(30.0))
+        val actionArgs = mutableMapOf<String, SpokenArg>("steps" to SpokenArg.Count(1))
+        val tilt = Refused(SpokenText("tilt.cause", causeArgs), SpokenText("tilt.action", actionArgs))
+        val readings = gates.map { if (it.gate == Gate.TILT) it.copy(refusal = tilt) else it }
+        val original = still(1, ready.copy(readings = readings))
+        val session = SurveyAnchorAcquisition(draft)
+        assertTrue(session.onCapture(session.capture(), original, hash(1)))
+        val first = assertIs<AnchorAcquisitionPhase.AwaitingAudit>(session.phase)
+        causeArgs.clear()
+        assertTrue(session.onAudit(first, report(1)))
+        for (n in 2..3) assertTrue(session.onAudit(session.deliver(n), report(n)))
+        actionArgs["steps"] = SpokenArg.Count(2)
+        val retained = assertIs<AnchorAcquisitionPhase.Accepted>(session.phase).anchor.originalStill
+        val reading = retained.meta.gatesAtShutter.readings.single { it.gate == Gate.TILT }
+        assertFalse(reading.passed)
+        val advice = requireNotNull(reading.refusal)
+        assertEquals(mapOf("angle" to SpokenArg.Decimal(30.0)), advice.cause.args)
+        assertEquals(mapOf("steps" to SpokenArg.Count(1)), advice.action.args)
+        for (args in listOf(advice.cause.args, advice.action.args)) {
+            assertFailsWith<UnsupportedOperationException> { (args as MutableMap).clear() }
+        }
     }
 
     @Test

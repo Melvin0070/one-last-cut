@@ -3,6 +3,7 @@ package com.onelastcut.vision.capture
 import com.onelastcut.core.model.CaptureResult
 import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.Gate
+import com.onelastcut.core.model.GateReading
 import com.onelastcut.core.model.Refused as StageRefusal
 import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.Still
@@ -112,7 +113,7 @@ internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
             else -> {
                 val gates = still.meta.gatesAtShutter
                 val frozen = gates.copy(
-                    readings = Collections.unmodifiableList(gates.readings.toList()),
+                    readings = Collections.unmodifiableList(gates.readings.map(GateReading::frozen)),
                     tagsFound = Collections.unmodifiableSet(gates.tagsFound.toSet()),
                 )
                 phase = AnchorAcquisitionPhase.AwaitingAudit(
@@ -150,6 +151,16 @@ internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
 }
 
 private val blockingGates = Gate.entries.filterNot { it == Gate.TILT }.toSet()
+
+private fun GateReading.frozen(): GateReading {
+    val advice = refusal ?: return this
+    return copy(
+        refusal = advice.copy(
+            cause = advice.cause.copy(args = snapshot(advice.cause.args)),
+            action = advice.action.copy(args = snapshot(advice.action.args)),
+        ),
+    )
+}
 
 private fun Still.hasPassingShutterGates(): Boolean {
     val gates = meta.gatesAtShutter
