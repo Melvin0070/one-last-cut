@@ -194,11 +194,13 @@ class PhysicalFoldReplayPropertyTest {
         }
     }
 
-    private fun PolygonUm.areaTwice() = kotlin.math.abs(vertices.indices.sumOf { i ->
-        val a = vertices[i]
-        val b = vertices[(i + 1) % vertices.size]
-        a.x.value * b.y.value - a.y.value * b.x.value
-    })
+    private fun PolygonUm.areaTwice() = kotlin.math.abs(
+        vertices.indices.sumOf { i ->
+            val a = vertices[i]
+            val b = vertices[(i + 1) % vertices.size]
+            a.x.value * b.y.value - a.y.value * b.x.value
+        },
+    )
 
     private companion object {
         const val MM = 1_000L
