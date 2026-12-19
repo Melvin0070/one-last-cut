@@ -77,7 +77,7 @@ suspend fun planFlatFirstFold(
             }
         }
         val completed = result ?: tight ?: lastMiss
-        if (!limit.hasTime() || completed == null || result == null && limit.exhausted) {
+        if (!limit.hasTime() || completed == null || (result == null && limit.exhausted)) {
             unresolved("Flat planning budget exhausted")
         } else {
             val basis = completed.basis.copy(turns = turns, nodes = limit.nodes, millis = limit.elapsedMillis())
@@ -117,7 +117,9 @@ private fun Problem.flatProjections(): Sequence<Problem>? {
     val allowedLinks = mutableSetOf<Link>()
     val choices = mutableListOf<SameTurnChoice>()
     val allPieces = pieces.map { piece ->
-        if (piece.fold == null) piece.copy(pairOf = null) else {
+        if (piece.fold == null) {
+            piece.copy(pairOf = null)
+        } else {
             val whole = piece.unfolded() ?: return null
             piece.copy(cutLine = whole, fold = null)
         }
