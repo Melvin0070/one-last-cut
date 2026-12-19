@@ -128,7 +128,11 @@ class VerifiedPolygonMarkingTest {
                     val number = assertIs<SpokenArg.Count>(step.text.args["point"]).value
                     Reference.Point(number.toString()) to step.readFrom(anchor)
                 }
-                for ((key, ring) in listOf("mark.flat_polygon.close_seam" to f.expectedSeam, "cut.flat_polygon" to f.expectedCut)) {
+                val rings = listOf(
+                    "mark.flat_polygon.close_seam" to f.expectedSeam,
+                    "cut.flat_polygon" to f.expectedCut,
+                )
+                for ((key, ring) in rings) {
                     val expected = ring.map { it.translated(snapped, -snapped) }
                     val actual = steps.single { it.text.textKey == key }.from.map {
                         marks.getValue(assertIs<Reference.Point>(it))
@@ -165,7 +169,8 @@ class VerifiedPolygonMarkingTest {
         val safe = assertIs<FlatMarkingResult.Ready>(
             f.marking(problem.copy(pieceGap = safeGap), verdict.copy(basis = verdict.basis.copy(pieceGap = safeGap))),
         ).plan.steps
-        assertEquals(listOf(point(58, 50), point(69, 50)), safe.filter { it.kind == StepKind.ANCHOR }.map { it.readFrom(point(0, 0)) })
+        val anchors = safe.filter { it.kind == StepKind.ANCHOR }.map { it.readFrom(point(0, 0)) }
+        assertEquals(listOf(point(58, 50), point(69, 50)), anchors)
         assertTrue(safe.takeLast(2).all { it.kind == StepKind.CUT })
     }
 
@@ -188,7 +193,8 @@ class VerifiedPolygonMarkingTest {
         val guarded = f.problem.copy(edgeGuard = List(4) { guard })
         assertTrue(PolygonRegionUm(guarded.cloth).coversWithClearance(original, guard))
         assertTrue(!PolygonRegionUm(guarded.cloth).coversWithClearance(snapped, guard))
-        assertEquals(FlatMarkingRefusal.NOT_VERIFIED, f.reason(guarded, verdict.copy(basis = verdict.basis.copy(guard = guard))))
+        val guardedVerdict = verdict.copy(basis = verdict.basis.copy(guard = guard))
+        assertEquals(FlatMarkingRefusal.NOT_VERIFIED, f.reason(guarded, guardedVerdict))
     }
 
     @Test
@@ -198,16 +204,18 @@ class VerifiedPolygonMarkingTest {
         val verdict = f.fit.copy(layout = f.fit.layout.copy(placements = listOf(pose)))
         val end = point(68, 0).translated(-1, 0)
         val step = point(68, 20).translated(-1, 0)
-        val cloth = PolygonUm(listOf(point(0, 0), end, step, point(160, 20), point(160, 120), point(0, 120)))
+        val outline = listOf(point(0, 0), end, step, point(160, 20), point(160, 120), point(0, 120))
         val references = f.references.copy(selvedge = LineUm(point(0, 0), end))
+        val shortReference = f.problem.copy(cloth = PolygonUm(outline), edgeGuard = List(6) { f.guard })
         assertEquals(
             FlatMarkingRefusal.REFERENCES,
-            f.reason(f.problem.copy(cloth = cloth, edgeGuard = List(6) { f.guard }), verdict, references = references),
+            f.reason(shortReference, verdict, references = references),
         )
 
         val hole = PolygonUm(rect(68, 10, 69, 12).vertices.map { it.translated(-1, 0) })
         val problem = f.problem.copy(holes = listOf(hole), edgeGuard = List(8) { f.guard })
-        assertTrue(PolygonRegionUm(problem.cloth, problem.holes).coversWithClearance(PolygonRegionUm(PolygonUm(f.expectedCut)), f.guard))
+        val snapped = PolygonRegionUm(PolygonUm(f.expectedCut))
+        assertTrue(PolygonRegionUm(problem.cloth, problem.holes).coversWithClearance(snapped, f.guard))
         assertEquals(FlatMarkingRefusal.REFERENCES, f.reason(problem, verdict))
     }
 
