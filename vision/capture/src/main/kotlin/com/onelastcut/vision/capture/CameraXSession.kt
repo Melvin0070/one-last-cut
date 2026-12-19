@@ -48,7 +48,8 @@ class CameraJpeg internal constructor(
  * Supply a serial background executor for analysis. [analyze] borrows the frame for that call only: do not close it,
  * retain it, or retain its planes. Analysis admitted just before stop may enter or finish the callback after stop
  * returns. The screen/controller must discard results from old generations before any UI or measurement publication.
- * The adapter itself performs no measurement, memory or storage eligibility checks, persistence, or GPU work.
+ * The adapter caps the JPEG copy but performs no device memory or storage eligibility checks, measurement,
+ * persistence, or GPU work.
  */
 class CameraXSession internal constructor(
     context: Context,
@@ -279,7 +280,11 @@ private class CameraXBackend(
                                     CameraOutcome.Failed(CameraFailure.STILL)
                                 } else {
                                     val buffer = plane.buffer.duplicate().apply { rewind() }
-                                    val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
+                                    val size = buffer.remaining()
+                                    if (size !in 1..MAX_JPEG_TRANSPORT_BYTES) {
+                                        return@use CameraOutcome.Failed(CameraFailure.STILL)
+                                    }
+                                    val bytes = ByteArray(size).also { buffer.get(it) }
                                     CameraOutcome.Available(
                                         CameraJpeg(
                                             bytes = bytes,
@@ -315,6 +320,9 @@ private class CameraXBackend(
     private companion object {
         val ANALYSIS_SIZE = Size(1280, 960)
         const val FRAME_INTERVAL_NANOS = 66_666_667L
+
+        // Bound the main-thread copy independently of later structural or provenance admission.
+        const val MAX_JPEG_TRANSPORT_BYTES = 24 * 1024 * 1024
     }
 }
 
