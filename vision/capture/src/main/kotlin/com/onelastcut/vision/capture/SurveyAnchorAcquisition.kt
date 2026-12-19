@@ -34,6 +34,7 @@ internal sealed interface AnchorAcquisitionRefusal {
     data class Capture(val reason: StageRefusal) : AnchorAcquisitionRefusal
     data class Audit(val reason: StageRefusal) : AnchorAcquisitionRefusal
     data object InvalidStillIdentity : AnchorAcquisitionRefusal
+    data object InvalidStillRaster : AnchorAcquisitionRefusal
     data object InvalidShutterGates : AnchorAcquisitionRefusal
     data object RepeatedStill : AnchorAcquisitionRefusal
     data object AuditIdentityMismatch : AnchorAcquisitionRefusal
@@ -107,6 +108,10 @@ internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
             id.isBlank() || still.imageRef.path.isBlank() || photoHash == null ||
                 photoHash.hex.length != 64 || photoHash.hex.any { it !in "0123456789abcdef" } ->
                 refuse(AnchorAcquisitionRefusal.InvalidStillIdentity)
+            // Validate the record, not the JPEG or its relationship to the sensor axes.
+            still.meta.widthPx <= 0 || still.meta.heightPx <= 0 ||
+                still.rotationDegrees !in 0..270 || still.rotationDegrees % 90 != 0 ->
+                refuse(AnchorAcquisitionRefusal.InvalidStillRaster)
             !still.hasPassingShutterGates() -> refuse(AnchorAcquisitionRefusal.InvalidShutterGates)
             audited.any { it.imageRef == still.imageRef || it.exposureId == id || it.photoHash == photoHash } ->
                 refuse(AnchorAcquisitionRefusal.RepeatedStill)
