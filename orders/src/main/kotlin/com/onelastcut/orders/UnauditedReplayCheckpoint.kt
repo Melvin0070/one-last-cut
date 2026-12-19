@@ -78,7 +78,9 @@ internal class UnauditedReplayCheckpoint(file: File) : AutoCloseable {
 
     private sealed interface Snapshot {
         data class Loaded(
-            val head: JournalHead?, val history: List<ReplayInput>, val projection: OrderProjection?,
+            val head: JournalHead?,
+            val history: List<ReplayInput>,
+            val projection: OrderProjection?,
         ) : Snapshot
 
         data class Failed(val result: CheckpointResult) : Snapshot
