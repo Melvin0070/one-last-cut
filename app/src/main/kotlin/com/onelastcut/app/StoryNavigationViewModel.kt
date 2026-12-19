@@ -91,7 +91,8 @@ internal class StoryNavigationViewModel : ViewModel() {
                 )
                 StoryRoute.NOTICE -> listOfNotNull(StoryAction.CONTINUE.takeIf { consent })
                 StoryRoute.CAPTURE, StoryRoute.READING, StoryRoute.ORDER,
-                StoryRoute.PIECES -> listOf(StoryAction.CONTINUE)
+                StoryRoute.PIECES,
+                -> listOf(StoryAction.CONTINUE)
                 StoryRoute.OPTIONS -> listOf(StoryAction.OPEN_OPTION, StoryAction.CHANGE_ORDER)
                 StoryRoute.DETAIL -> listOf(StoryAction.SHOW_CUSTOMER, StoryAction.SHARE_PROPOSAL)
                 StoryRoute.CUSTOMER -> listOfNotNull(
