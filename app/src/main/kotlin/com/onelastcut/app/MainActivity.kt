@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
                             navigation.act(it)
                         },
                         onConsent = navigation::setConsent,
+                        onOrderEdit = navigation::editOrder,
                         onBack = navigation::back,
                     )
                 }

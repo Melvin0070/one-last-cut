@@ -27,6 +27,7 @@ internal fun StoryScreen(
     actions: List<StoryAction>,
     onAction: (StoryAction) -> Unit,
     onConsent: (Boolean) -> Unit,
+    onOrderEdit: (OrderEntryState) -> Unit,
     onBack: () -> Unit,
 ) {
     Scaffold { insets ->
@@ -47,6 +48,13 @@ internal fun StoryScreen(
                     Text(stringResource(R.string.story_acknowledge))
                 }
             }
+            if (state.route == StoryRoute.ORDER) {
+                OrderEntryForm(state.orderEntry, onOrderEdit)
+                PrimaryAction(
+                    { onAction(StoryAction.CONTINUE) },
+                    enabled = StoryAction.CONTINUE in actions,
+                ) { Text(stringResource(R.string.order_draw_pieces)) }
+            }
             if (state.route == StoryRoute.CARD) {
                 StatusLabel(stringResource(if (state.approved) R.string.story_approved else R.string.story_proposal))
             }
@@ -61,7 +69,7 @@ internal fun StoryScreen(
                     ),
                 )
             }
-            actions.forEach { action ->
+            actions.filterNot { state.route == StoryRoute.ORDER && it == StoryAction.CONTINUE }.forEach { action ->
                 SecondaryAction({ onAction(action) }) { Text(stringResource(action.label)) }
             }
             if (state.route != StoryRoute.HOME) {

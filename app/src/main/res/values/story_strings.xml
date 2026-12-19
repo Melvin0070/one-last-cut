@@ -27,7 +27,7 @@
     <string name="story_reading_title">Cloth reading</string>
     <string name="story_reading_body">Placeholder: outline and button edits, border, cut-outs, intake marks, repeat, grain, one-way print, uncertain edges and reading mode. No cloth was measured.</string>
     <string name="story_order_title">Order entry</string>
-    <string name="story_order_body">Placeholder: plain blouse; bust, waist, shoulder, blouse length, sleeve length, sleeve round, armhole, front neck, back neck; quarter-inch entry and value refusals. Sleeve, border, fold, joins and box-only choices are not submitted.</string>
+    <string name="story_order_body">Enter invented measurements only. Demo order stays on this screen flow until the app closes; no customer order or drafted pieces are saved.</string>
     <string name="story_pieces_title">Pieces review</string>
     <string name="story_pieces_body">Placeholder: back, front and sleeve pair; seam and cut lines, fold edge, per-edge inlay and button adjustments. No drafted or verified geometry is shown.</string>
     <string name="story_options_title">Option board</string>
