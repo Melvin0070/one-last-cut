@@ -10,8 +10,11 @@ import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.solver.BitLayoutSolver
 import java.util.Collections
 import kotlin.coroutines.coroutineContext
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 
 /** The solver verdict, including its actual witness, bound to the exact problem that produced it. */
@@ -51,27 +54,51 @@ internal suspend fun checkFlatShortfall(
     solver: LayoutSolver,
     timeSource: TimeSource,
 ): FlatShortfall {
-    val start = timeSource.markNow()
-    coroutineContext.ensureActive()
-    val timeLimit = budget.millis.milliseconds
-    if (budget.millis < 0 || timeLimit.isInfinite() || budget.nodes < 0 || maxProbes < 0) {
-        return FlatShortfall.InvalidBudget
+    val run = FlatSolveRun(budget, timeSource.markNow(), solver)
+    checkFlatCancellation()
+    if (!run.validBudget || maxProbes < 0) return FlatShortfall.InvalidBudget
+    val unchanged = problem.flatSnapshot()
+        ?: return FlatShortfall.Unsupported("Flat deletion requires unique pieces without links, folds or pairs")
+    val pieces = unchanged.pieces.map { it.id }
+
+    val baseline = run.solve(unchanged) ?: return FlatShortfall.BudgetExhausted
+    if (baseline.verdict !is Verdict.NoFit || baseline.verdict.basis.proof != Proof.NONE_ANYWHERE) {
+        return FlatShortfall.Checked(baseline, emptyList(), null)
     }
-    val links = problem.links.toList()
-    val suppliedPieces = problem.pieces.toList()
-    if (links.isNotEmpty() || suppliedPieces.any { it.fold != null || it.pairOf != null }) {
-        return FlatShortfall.Unsupported("Flat deletion cannot certify links, folds or pairs")
+    val probes = mutableListOf<FlatSolve>()
+    val diagnosis =
+        detectShortfallWithin(pieces, baseline.verdict, ShortfallBudget(maxProbes, run.timeLimit), run.start) {
+                retained,
+                _,
+            ->
+            val subset = unchanged.copy(pieces = unchanged.pieces.filter { it.id in retained }.frozenList())
+            val result = run.solve(subset)
+                ?: return FlatShortfall.Checked(baseline, probes.frozenList(), ShortfallDetection.BudgetExhausted)
+            probes += result
+            result.verdict
+        }
+    checkFlatCancellation()
+    val storedDiagnosis = if (diagnosis is ShortfallDetection.IrreducibleConflict) {
+        diagnosis.copy(pieces = diagnosis.pieces.frozenSet())
+    } else {
+        diagnosis
     }
-    val pieces = suppliedPieces.map { it.id }
-    if (pieces.isEmpty() || pieces.toSet().size != pieces.size) {
-        return FlatShortfall.Unsupported("Flat deletion requires nonempty, unique piece IDs")
+    return FlatShortfall.Checked(baseline, probes.frozenList(), storedDiagnosis)
+}
+
+internal fun Problem.flatSnapshot(): Problem? {
+    val suppliedPieces = pieces.toList()
+    if (links.isNotEmpty() || suppliedPieces.any { it.fold != null || it.pairOf != null } ||
+        suppliedPieces.isEmpty() || suppliedPieces.map { it.id }.toSet().size != suppliedPieces.size
+    ) {
+        return null
     }
-    val unchanged = problem.copy(
-        cloth = problem.cloth.snapshot(),
-        holes = problem.holes.map(PolygonUm::snapshot).frozenList(),
-        edgeGuard = problem.edgeGuard.frozenList(),
-        flaws = problem.flaws.map(PolygonUm::snapshot).frozenList(),
-        bands = problem.bands.map { it.copy(polygon = it.polygon.snapshot()) }.frozenList(),
+    return copy(
+        cloth = cloth.snapshot(),
+        holes = holes.map(PolygonUm::snapshot).frozenList(),
+        edgeGuard = edgeGuard.frozenList(),
+        flaws = flaws.map(PolygonUm::snapshot).frozenList(),
+        bands = bands.map { it.copy(polygon = it.polygon.snapshot()) }.frozenList(),
         pieces = suppliedPieces.map {
             it.copy(
                 cutLine = it.cutLine.snapshot(),
@@ -81,39 +108,35 @@ internal suspend fun checkFlatShortfall(
         }.frozenList(),
         links = emptyList(),
     )
+}
 
-    var nodesLeft = budget.nodes
+/** Counts work against a single deadline and node allotment, not independent per-solve budgets. */
+internal class FlatSolveRun(
+    budget: Budget,
+    val start: TimeMark,
+    private val solver: LayoutSolver,
+) {
+    val timeLimit: Duration = budget.millis.milliseconds
+    val validBudget = budget.millis >= 0 && !timeLimit.isInfinite() && budget.nodes >= 0
+    private var nodesLeft = budget.nodes
+
     suspend fun solve(input: Problem): FlatSolve? {
-        coroutineContext.ensureActive()
+        checkFlatCancellation()
         val millisLeft = (timeLimit - start.elapsedNow()).inWholeMilliseconds
         if (nodesLeft <= 0 || millisLeft <= 0) return null
         val verdict = solver.decide(input, Budget(millisLeft, nodesLeft))
-        coroutineContext.ensureActive()
-        if (verdict.basis.nodes !in 0..nodesLeft || start.elapsedNow() >= timeLimit) return null
+        checkFlatCancellation()
+        if (verdict.basis.nodes !in 0..nodesLeft) return null
         nodesLeft -= verdict.basis.nodes
-        return FlatSolve(input, verdict.snapshot())
+        val evidence = FlatSolve(input, verdict.snapshot())
+        return evidence.takeIf { start.elapsedNow() < timeLimit }
     }
+}
 
-    val baseline = solve(unchanged) ?: return FlatShortfall.BudgetExhausted
-    if (baseline.verdict !is Verdict.NoFit || baseline.verdict.basis.proof != Proof.NONE_ANYWHERE) {
-        return FlatShortfall.Checked(baseline, emptyList(), null)
-    }
-    val probes = mutableListOf<FlatSolve>()
-    val diagnosis =
-        detectShortfallWithin(pieces, baseline.verdict, ShortfallBudget(maxProbes, timeLimit), start) { retained, _ ->
-            val subset = unchanged.copy(pieces = unchanged.pieces.filter { it.id in retained }.frozenList())
-            val result = solve(subset)
-                ?: return FlatShortfall.Checked(baseline, probes.frozenList(), ShortfallDetection.BudgetExhausted)
-            probes += result
-            result.verdict
-        }
+internal suspend fun checkFlatCancellation() {
     coroutineContext.ensureActive()
-    val storedDiagnosis = if (diagnosis is ShortfallDetection.IrreducibleConflict) {
-        diagnosis.copy(pieces = diagnosis.pieces.frozenSet())
-    } else {
-        diagnosis
-    }
-    return FlatShortfall.Checked(baseline, probes.frozenList(), storedDiagnosis)
+    // BitLayoutSolver reports interrupted work as unresolved. End the run, not just that solve.
+    if (Thread.currentThread().isInterrupted) throw CancellationException("Flat search interrupted")
 }
 
 private fun PolygonUm.snapshot() = copy(vertices = vertices.frozenList())
@@ -137,5 +160,5 @@ private fun Verdict.snapshot(): Verdict {
     }
 }
 
-private fun <T> Collection<T>.frozenList(): List<T> = Collections.unmodifiableList(ArrayList(this))
-private fun <T> Collection<T>.frozenSet(): Set<T> = Collections.unmodifiableSet(LinkedHashSet(this))
+internal fun <T> Collection<T>.frozenList(): List<T> = Collections.unmodifiableList(ArrayList(this))
+internal fun <T> Collection<T>.frozenSet(): Set<T> = Collections.unmodifiableSet(LinkedHashSet(this))

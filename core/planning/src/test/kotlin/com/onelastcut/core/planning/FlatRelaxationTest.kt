@@ -59,7 +59,8 @@ class FlatRelaxationTest {
         assertEquals(input, result.baseline.problem)
         assertEquals(Proof.NONE_ANYWHERE, assertIs<Verdict.NoFit>(result.baseline.verdict).basis.proof)
         val probe = requireNotNull(result.probe)
-        val expected = input.copy(pieces = listOf(input.pieces.first().copy(turns = setOf(Turn.DEG_0, Turn.DEG_90)), input.pieces.last()))
+        val rotated = input.pieces.first().copy(turns = setOf(Turn.DEG_0, Turn.DEG_90))
+        val expected = input.copy(pieces = listOf(rotated, input.pieces.last()))
         assertEquals(expected, probe.problem)
         val found = assertIs<RelaxationSelection.Found>(result.selection).relaxation
         assertEquals(permission.change, found.change)
@@ -74,7 +75,8 @@ class FlatRelaxationTest {
 
     @Test
     fun `opposite quarter turn does not get the fitting sense or drop the named border`() = runBlocking<Unit> {
-        val result = assertIs<FlatRelaxation.Checked>(checkFlatRelaxation(input, permission.copy(turn = Turn.DEG_270), budget))
+        val opposite = permission.copy(turn = Turn.DEG_270)
+        val result = assertIs<FlatRelaxation.Checked>(checkFlatRelaxation(input, opposite, budget))
         val probe = requireNotNull(result.probe)
         assertEquals(setOf(Turn.DEG_0, Turn.DEG_270), probe.problem.pieces.first().turns)
         assertEquals(listOf(requiredBorder), probe.problem.pieces.first().borderEdges)
@@ -84,16 +86,20 @@ class FlatRelaxationTest {
 
     @Test
     fun `permissions must name a grainwise piece and add exactly a crosswise turn`() = runBlocking<Unit> {
-        val alreadyCrosswise = input.copy(pieces = listOf(input.pieces.first().copy(turns = setOf(Turn.DEG_0, Turn.DEG_270)), input.pieces.last()))
+        val rotated = input.pieces.first().copy(turns = setOf(Turn.DEG_0, Turn.DEG_270))
+        val alreadyCrosswise = input.copy(pieces = listOf(rotated, input.pieces.last()))
         assertIs<FlatRelaxation.Unsupported>(checkFlatRelaxation(alreadyCrosswise, permission, budget))
         assertIs<FlatRelaxation.Unsupported>(checkFlatRelaxation(input, permission.copy(turn = Turn.DEG_180), budget))
-        assertIs<FlatRelaxation.Unsupported>(checkFlatRelaxation(input, permission.copy(change = Change.AllowCrossGrain(PieceId("unknown"))), budget))
-        assertIs<FlatRelaxation.Unsupported>(checkFlatRelaxation(input.copy(links = listOf(Link.SameTurn(panel, tab))), permission, budget))
+        val unknown = permission.copy(change = Change.AllowCrossGrain(PieceId("unknown")))
+        assertIs<FlatRelaxation.Unsupported>(checkFlatRelaxation(input, unknown, budget))
+        val linked = input.copy(links = listOf(Link.SameTurn(panel, tab)))
+        assertIs<FlatRelaxation.Unsupported>(checkFlatRelaxation(linked, permission, budget))
     }
 
     @Test
     fun `real proof the added orientation cannot fit does not offer a relaxation`() = runBlocking<Unit> {
-        val tooWideEitherWay = input.copy(pieces = listOf(input.pieces.first().copy(cutLine = rect(2, 2, 38, 38), borderEdges = emptyList()), input.pieces.last()))
+        val square = input.pieces.first().copy(cutLine = rect(2, 2, 38, 38), borderEdges = emptyList())
+        val tooWideEitherWay = input.copy(pieces = listOf(square, input.pieces.last()))
         val result = assertIs<FlatRelaxation.Checked>(checkFlatRelaxation(tooWideEitherWay, permission, budget))
         assertEquals(Proof.NONE_ANYWHERE, assertIs<Verdict.NoFit>(requireNotNull(result.probe).verdict).basis.proof)
         assertEquals(RelaxationSelection.NoFitInFamily, result.selection)
@@ -101,8 +107,16 @@ class FlatRelaxationTest {
 
     @Test
     fun `tight or fitting unchanged layout does not start a probe`() = runBlocking<Unit> {
-        val pocket = input.copy(cloth = rect(0, 0, 42, 42), holes = emptyList(), edgeGuard = List(4) { Um(1) }, flaws = emptyList(), bands = emptyList(), pieces = listOf(input.pieces.first().copy(cutLine = rect(0, 0, 40, 40), borderEdges = emptyList())))
-        for ((baseline, expected) in listOf(pocket to Proof.NONE_ON_GRID, pocket.copy(cloth = rect(-1, -1, 51, 51)) to Proof.SAFE_LAYOUT)) {
+        val pocket = input.copy(
+            cloth = rect(0, 0, 42, 42),
+            holes = emptyList(),
+            edgeGuard = List(4) { Um(1) },
+            flaws = emptyList(),
+            bands = emptyList(),
+            pieces = listOf(input.pieces.first().copy(cutLine = rect(0, 0, 40, 40), borderEdges = emptyList())),
+        )
+        val roomy = pocket.copy(cloth = rect(-1, -1, 81, 81))
+        for ((baseline, expected) in listOf(pocket to Proof.NONE_ON_GRID, roomy to Proof.SAFE_LAYOUT)) {
             val result = assertIs<FlatRelaxation.Checked>(checkFlatRelaxation(baseline, permission, budget))
             assertEquals(expected, result.baseline.verdict.basis.proof)
             assertEquals(RelaxationSelection.Inconclusive, result.selection)
@@ -114,10 +128,20 @@ class FlatRelaxationTest {
     fun `node cap does not restart after actual baseline`() = runBlocking<Unit> {
         val miss = assertIs<Verdict.NoFit>(solver.decide(input, budget))
         assertTrue(miss.basis.nodes > 0)
-        val result = assertIs<FlatRelaxation.Checked>(checkFlatRelaxation(input, permission, budget.copy(nodes = miss.basis.nodes)))
+        val cap = budget.copy(nodes = miss.basis.nodes)
+        val result = assertIs<FlatRelaxation.Checked>(checkFlatRelaxation(input, permission, cap))
         assertEquals(Proof.NONE_ANYWHERE, result.baseline.verdict.basis.proof)
         assertEquals(RelaxationSelection.Inconclusive, result.selection)
         assertNull(result.probe)
+    }
+
+    @Test
+    fun `unfinished actual probe never becomes evidence of a miss`() = runBlocking<Unit> {
+        val miss = assertIs<Verdict.NoFit>(solver.decide(input, budget))
+        val cap = budget.copy(nodes = miss.basis.nodes + 1)
+        val result = assertIs<FlatRelaxation.Checked>(checkFlatRelaxation(input, permission, cap))
+        assertIs<Verdict.Unresolved>(requireNotNull(result.probe).verdict)
+        assertEquals(RelaxationSelection.Inconclusive, result.selection)
     }
 
     @Test
