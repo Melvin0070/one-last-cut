@@ -157,3 +157,15 @@ private fun solveQr(rows: Array<DoubleArray>): DoubleArray? {
     }
     return h.takeIf { it.all(Double::isFinite) }
 }
+
+internal enum class FitRefinement { CONVERGED, LINEAR_FALLBACK }
+
+internal data class RefinedProjective(val fit: Projective.ProjectivePair, val path: FitRefinement)
+
+@Suppress("UNUSED_PARAMETER")
+internal fun refineTableToImage(
+    table: List<PlanePoint>,
+    image: List<PlanePoint>,
+    linear: Projective.ProjectivePair,
+    maxIterations: Int = 30,
+): RefinedProjective = RefinedProjective(linear, FitRefinement.LINEAR_FALLBACK)

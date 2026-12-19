@@ -44,6 +44,7 @@ internal sealed interface StillCornerAudit {
         val imageToTable: Homography,
         val rmsPx: Double,
         val perTag: List<StillTagGeometry>,
+        val refinement: FitRefinement = FitRefinement.LINEAR_FALLBACK,
     ) : StillCornerAudit
     data class Refused(val reason: CornerRefusal) : StillCornerAudit
 }
