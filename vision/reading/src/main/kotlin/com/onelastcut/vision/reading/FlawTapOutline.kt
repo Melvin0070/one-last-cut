@@ -67,7 +67,7 @@ internal fun outlineFlawFromTap(crop: EdgeRefineRaster, tap: PointMm): FlawTapRe
     if (!tap.x.value.isFinite() || !tap.y.value.isFinite() || tx !in 0 until w || ty !in 0 until h) {
         return refuse(FlawTapRefusal.TAP_OUTSIDE_CROP)
     }
-    val on = BooleanArray(w * h) { crop.probabilityAtIndex(it) >= 0.5f }
+    val on = BooleanArray(w * h) { crop.probability[it] >= 0.5f }
     if (!on[ty * w + tx]) return refuse(FlawTapRefusal.TAP_NOT_ON_MASK)
 
     val component = flood(w, h, ty * w + tx) { on[it] }

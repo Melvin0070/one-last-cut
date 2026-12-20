@@ -147,7 +147,7 @@ internal fun blendTileProbabilities(base: EdgeRefineRaster, tiles: List<TileProb
         }
     }
     val blended = FloatArray(sum.size) { i ->
-        if (weight[i] > 1e-9) (sum[i] / weight[i]).toFloat() else base.probabilityAtIndex(i)
+        if (weight[i] > 1e-9) (sum[i] / weight[i]).toFloat() else base.probability[i]
     }
     return EdgeRefineRaster(base.width, base.height, base.origin, base.lightness, blended)
 }
