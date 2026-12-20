@@ -207,18 +207,16 @@ internal class Inputs(
     private val bands: Map<ClothEdgeId, BorderBandGeometry>
     val outerGuards get() = problem.edgeGuard.take(problem.cloth.vertices.size)
     val holeGuards: List<List<Um>>
+    val links: PrintLinks
 
     init {
         limit.poll()
         requireSolver(h in 1..COORDINATE_CAP && problem.pieceGap.value in 0..COORDINATE_CAP, "Invalid grid or gap")
         requireSolver(problem.pieces.size in 1..32 && problem.holes.size + problem.flaws.size <= 64, "Input size cap")
-        requireSolver(problem.links.isEmpty(), "Links are unsupported")
         requireSolver(problem.pieces.all { it.turns.isNotEmpty() }, "Empty turn set")
-        requireSolver(
-            problem.pieces.all { it.fold == null && it.pairOf == null },
-            "Fold and pair constraints are unsupported",
-        )
+        requireSolver(problem.pieces.all { it.fold == null }, "Fold constraints are unsupported")
         requireSolver(problem.pieces.map { it.id }.toSet().size == problem.pieces.size, "Duplicate piece IDs")
+        links = PrintLinks(problem)
         requireSolver(
             problem.edgeGuard.size == problem.cloth.vertices.size + problem.holes.sumOf { it.vertices.size } &&
                 problem.edgeGuard.all { it.value in 0..COORDINATE_CAP },
@@ -339,6 +337,18 @@ internal class Inputs(
             )
             regions += region
         }
+        val byIndex = problem.pieces.map { placements.getValue(it.id) }
+        for (i in byIndex.indices) {
+            for (j in i + 1 until byIndex.size) {
+                limit.poll()
+                val a = byIndex[i]
+                val b = byIndex[j]
+                requireSolver(
+                    links.accepts(i, a.turn, a.at.x.value, a.at.y.value, j, b.turn, b.at.x.value, b.at.y.value, 0),
+                    "Witness violates a pair or print-phase link",
+                )
+            }
+        }
         val raw = (minimumLayoutClearance(regions, cloth, flaws) as? ClearanceResult.Measured)?.distance
             ?: throw Refusal("Clearance unavailable")
         limit.poll()
@@ -352,8 +362,9 @@ internal class Inputs(
             BooleanArray(problem.pieces.size) { j ->
                 val a = problem.pieces[i]
                 val b = problem.pieces[j]
+                // Swapping a linked piece with its twin would move the link, so it is not a symmetry.
                 a.cutLine == b.cutLine && a.turns == b.turns && a.borderEdges == b.borderEdges &&
-                    motifs[i] == null && motifs[j] == null
+                    motifs[i] == null && motifs[j] == null && !links.linked[i] && !links.linked[j]
             }
         }
         return BitSearch(domains, equivalent, kind, this, push).solve()
