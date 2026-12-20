@@ -1,0 +1,4 @@
+still,panels,panel_mm,guard_mm,gap_mm,grid_mm,verdict,proof
+synthetic-wide,2,60,5,10,10,FITS,SAFE_LAYOUT
+synthetic-narrow,2,60,5,10,10,NO_FIT,NONE_ANYWHERE
+synthetic-hole,2,60,5,10,10,NO_FIT,NONE_ANYWHERE
