@@ -30,6 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
             initializer { FirstRunViewModel(getSharedPreferences("first-run", Context.MODE_PRIVATE)) }
         }
     }
+    private val rehearsal: StoryNavigationViewModel by viewModels()
     private val kitViewModel: MarkerKitViewModel by viewModels()
     private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
 
@@ -83,8 +87,17 @@ class MainActivity : ComponentActivity() {
                         firstRun.back()
                     }
                 }
-                BackHandler(enabled = setup.route != StoryRoute.HOME, onBack = back)
-                when (setup.route) {
+                var rehearsing by rememberSaveable { mutableStateOf(false) }
+                val story by rehearsal.state.collectAsState()
+                val rehearsalBack = {
+                    if (story.route == StoryRoute.HOME) rehearsing = false else rehearsal.back()
+                }
+                BackHandler(enabled = rehearsing || setup.route != StoryRoute.HOME) {
+                    if (rehearsing) rehearsalBack() else back()
+                }
+                if (rehearsing) {
+                    StoryScreen(story, rehearsal.actions, rehearsal::act, rehearsal::setConsent, rehearsalBack)
+                } else when (setup.route) {
                     StoryRoute.SOLVER -> SampleScreen(
                         state, viewModel, back, setup.saveFailed,
                         onComplete = { firstRun.completePractice(state) },
@@ -93,7 +106,7 @@ class MainActivity : ComponentActivity() {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
                     }
-                    else -> FirstRunScreen(setup, firstRun)
+                    else -> FirstRunScreen(setup, firstRun, onRehearse = { rehearsing = true })
                 }
             }
         }
