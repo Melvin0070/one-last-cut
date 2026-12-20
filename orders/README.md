@@ -30,6 +30,12 @@ The internal `openOrderJournal(file)` is an unwired Room prototype, not an `Orde
 
 Native SQLite tests cover a real file close/reopen, competing appends, scoped damage and rollback after a deliberately failed insert. They do not cover Android process death, a physical device, or power loss. This prototype does not close T-601. The production `olc.db` schema, blob and draft coordination, durability settings, trust and app recovery integration must be designed and exercised before using it for real orders.
 
+## Marking selection prerequisite (T-605)
+
+Replay projects `markingSelection` only while the current layout still matches the live local or remote approval and no replay hold or close blocks it. The selection records the order, replay head, exact approval event (sequence and hash), provenance, and the layout and cloth document hashes. A cut that substitutes a different remainder layout clears eligibility even if a later cut points back to the original hash. Replaying historical cards does not replace the approval. The projection still retains cut progress and approval provenance for other uses.
+
+The existing Room checkpoint can replay these lookup keys after reopening, but neither it nor the raw journal authenticates them. There is no marking builder on this replay path. Production generation still needs the #58 store, canonical chain/document verification (#59), approval signing (#60), and live cloth checks. The store must verify and replay the same current snapshot, read the selected layout and its pieces from the verified bytes named by that selection, and keep the head and cloth checks current through generation. Do not pair the selection with caller-supplied geometry or treat it as a cached permission.
+
 ## Table survey storage prerequisite (T-402)
 
 `openSurveyStore(context)` owns a private `survey-prototype.db` Room database. `put` accepts metadata and an already accepted survey as integer `Um` and `MicroDeg`; the future capture adapter must apply architecture §5 half-even quantization at the storage edge, check original capture limits before rounding, and forward the actual fit, rotations and accepted anchor hash. Storage validates document shape and ranges but does not redo the fit or accept a photo. Hold input maps stable for the duration of `put`. An existing id is never replaced, even if its row is unreadable. Insertion is separate from transactional activation. The digest checks the stored document, not the photo bytes, row name, physical evidence or authenticity.
