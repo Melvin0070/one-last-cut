@@ -25,7 +25,7 @@ class RepeatAcceptanceTest {
     fun `straight block print repeat is measured within 2 mm on both axes`() {
         // 30 mm across (60 px) by 42 mm down (84 px), motif blocks plus low sensor noise.
         val proposal = assertIs<RepeatProposal.Regular>(
-            estimator.estimate(raster { x, y ->
+            estimator.estimate(rgbaRaster { x, y ->
                 val u = x % 60
                 val v = y % 84
                 val motif = if (u in 8..27 && v in 10..39) 190 else if (u in 35..50 && v in 50..70) 60 else 125
@@ -74,6 +74,22 @@ class RepeatAcceptanceTest {
     private fun mix(x: Int, y: Int): Int {
         val h = (x * 73856093 xor y * 19349663) * 0x45d9f3b
         return (h xor (h ushr 16)) * 0x45d9f3b
+    }
+
+    private fun rgbaRaster(gray: (Int, Int) -> Int): MetricRepeatRaster {
+        val side = 960
+        val rgba = ByteArray(side * side * 4)
+        for (y in 0 until side) {
+            for (x in 0 until side) {
+                val offset = 4 * (y * side + x)
+                val value = gray(x, y).toByte()
+                rgba[offset] = value
+                rgba[offset + 1] = value
+                rgba[offset + 2] = value
+                rgba[offset + 3] = -1
+            }
+        }
+        return RgbaRepeatRaster(side, side, Mm(0.5), origin, rgba, BooleanArray(side * side) { true })
     }
 
     private fun raster(luma: (Int, Int) -> Int?): MetricRepeatRaster = object : MetricRepeatRaster {
