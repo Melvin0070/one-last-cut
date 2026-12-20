@@ -1,5 +1,6 @@
 package com.onelastcut.vision.rectify
 
+import com.onelastcut.core.model.Homography
 import com.onelastcut.core.model.Mm
 import java.math.BigDecimal
 import kotlin.math.abs
@@ -51,6 +52,22 @@ private const val RGBA_CHANNELS = 4
 private const val MAX_AXIS = 8192
 private const val MAX_SOURCE_PIXELS = 16_777_216L
 private const val MAX_RASTER_PIXELS = 12_582_912L
+
+/** Same optical-domain and acceptance preconditions as the table-to-image overload; not an audit gate. */
+internal fun warpMetricRaster(
+    source: ByteArray,
+    sourceWidth: Int,
+    sourceHeight: Int,
+    bounds: MetricRasterBounds,
+    imageToTable: Homography,
+    isCancelled: () -> Boolean = { false },
+): MetricRasterResult {
+    val matrix = imageToTable.rowMajor.toDoubleArray()
+    if (matrix.size != 9) return MetricRasterResult.Refused(MetricRasterRefusal.INVALID_TRANSFORM)
+    val normalized = normalize(matrix) ?: return MetricRasterResult.Refused(MetricRasterRefusal.INVALID_TRANSFORM)
+    // Homogeneous scale cancels, so the adjugate is the inverse without a determinant division.
+    return warpMetricRaster(source, sourceWidth, sourceHeight, bounds, adjugate(normalized), isCancelled)
+}
 
 /**
  * Section 6.4–6.5 inverse warp, after the caller has accepted the still. [tableToImage] is

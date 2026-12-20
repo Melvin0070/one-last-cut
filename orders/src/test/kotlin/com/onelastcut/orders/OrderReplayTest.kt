@@ -73,6 +73,7 @@ import com.onelastcut.orders.ResumeStep.SHOW_APPROVAL
 import com.onelastcut.orders.ResumeStep.UPDATE_OPTIONS
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.time.Instant
 import org.junit.Test
@@ -217,12 +218,76 @@ class OrderReplayTest {
         refused(presented, proposal.copy(forSeq = 5))
         refused(presented, proposal.copy(forSeq = 7))
         assertEquals(AWAIT_REMOTE_REPLY, project(presented + proposal).resume)
+        assertNull(project(presented + proposal).approvalProvenance)
         refused(presented + proposal, remote.copy(note = " "))
         refused(presented + proposal, remote.copy(cardHash = hash(90)))
         refused(presented + proposal + shown, remote)
         refused(presented + proposal + refusal, remote)
         assertEquals(APPROVED, project(presented + proposal + remote).resume)
         assertEquals(APPROVED, project(presented + proposal + remote + card.copy(forSeq = 8)).resume)
+    }
+
+    @Test
+    fun `approval projection distinguishes local from remote`() {
+        val proposal = card.copy(forSeq = 6)
+        val remote = Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key)
+        val localOrder = project(presented + proposal + approval)
+        val remoteOrder = project(presented + proposal + remote)
+        assertEquals(localOrder.approvalSeq, remoteOrder.approvalSeq)
+        assertEquals(ApprovalProvenance.Local, localOrder.approvalProvenance)
+        assertEquals(ApprovalProvenance.Remote(remote.channel, remote.note), remoteOrder.approvalProvenance)
+        assertNotEquals(localOrder, remoteOrder)
+    }
+
+    @Test
+    fun `remote approval projection preserves channel and note`() {
+        val proposal = card.copy(forSeq = 6)
+        val remote = Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key)
+        val original = project(presented + proposal + remote)
+        assertEquals(ApprovalProvenance.Remote(remote.channel, remote.note), original.approvalProvenance)
+        for (channel in RemoteChannel.entries.filter { it != remote.channel }) {
+            val changed = project(presented + proposal + remote.copy(channel = channel))
+            assertEquals(ApprovalProvenance.Remote(channel, remote.note), changed.approvalProvenance)
+            assertNotEquals(original, changed)
+        }
+        val note = " Customer confirmed by phone\n"
+        val changed = project(presented + proposal + remote.copy(note = note))
+        assertEquals(ApprovalProvenance.Remote(remote.channel, note), changed.approvalProvenance)
+        assertNotEquals(original, changed)
+    }
+
+    @Test
+    fun `remote approval refuses stale layout and proposal card independently`() {
+        val proposal = card.copy(forSeq = 6)
+        val remote = Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key)
+        val current = presented + proposal
+        val changed = current + choice.copy(refs = mapOf(BlobRole.LAYOUT to remaining)) +
+            shown.copy(chosenLayoutHash = remaining) +
+            proposal.copy(forSeq = 9, refs = mapOf(BlobRole.CARD to hash(90)))
+        val wrongLayout = remote.copy(chosenLayoutHash = remaining)
+        refused(current, wrongLayout)
+        markingAllowed(current + wrongLayout, false)
+        val staleLayout = remote.copy(cardHash = hash(90))
+        refused(changed, staleLayout)
+        markingAllowed(changed + staleLayout, false, remaining)
+        val staleCard = remote.copy(chosenLayoutHash = remaining)
+        refused(changed, staleCard)
+        markingAllowed(changed + staleCard, false, remaining)
+        val fresh = staleCard.copy(cardHash = hash(90))
+        assertEquals(APPROVED, project(changed + fresh).resume)
+        markingAllowed(changed + fresh, true, remaining)
+    }
+
+    @Test
+    fun `replan clears approval provenance for local and remote approvals`() {
+        val proposal = card.copy(forSeq = 6)
+        val remote = Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key)
+        val replan = Payload.Replanned(ReplanReason.OPTION_CHANGED, layout, 8, replanRefs)
+        val localOrder = project(presented + proposal + approval + replan)
+        val remoteOrder = project(presented + proposal + remote + replan)
+        assertEquals(localOrder, remoteOrder)
+        assertNull(remoteOrder.approvalSeq)
+        assertNull(remoteOrder.approvalProvenance)
     }
 
     @Test

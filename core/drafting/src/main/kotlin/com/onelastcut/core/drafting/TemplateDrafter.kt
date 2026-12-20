@@ -15,6 +15,7 @@ import com.onelastcut.core.model.EdgeRef
 import com.onelastcut.core.model.FieldError
 import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.Nudge
 import com.onelastcut.core.model.Order
 import com.onelastcut.core.model.Piece
 import com.onelastcut.core.model.PieceId
@@ -26,6 +27,7 @@ import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
+import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.Verdict
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -105,7 +107,7 @@ class TemplateDrafter private constructor(
         if (options.curveMode == CurveMode.ENVELOPE && template.variants.curveMode != CurveMode.ENVELOPE) {
             errors += error("curveMode", "unsupported")
         }
-        if (options.nudges.isNotEmpty()) errors += error("nudges", "unsupported")
+        val nudges = checkNudges(options.nudges, errors, warnings)
         if (options.boxMode && options.allowedJoins.isNotEmpty()) {
             errors += error("allowedJoins", "box_join_unsupported")
         } else if (options.allowedJoins.any { it.value !in template.joins }) {
@@ -140,7 +142,7 @@ class TemplateDrafter private constructor(
         val evaluator = Evaluator(template.derived, values)
         val pieces = mutableListOf<Piece>()
         for ((id, spec) in activePieces) {
-            val geometry = construct(spec, evaluator, order, bundledBlouse && id == "front")
+            val geometry = construct(spec, evaluator, order, bundledBlouse && id == "front", nudges[id].orEmpty())
             if (geometry == null) {
                 errors += error(id, "geometry")
                 continue
@@ -175,6 +177,39 @@ class TemplateDrafter private constructor(
         }
         if (pieces.map { it.id }.toSet().size != pieces.size) errors += error("pieces", "duplicate_id")
         return if (errors.isEmpty()) DraftResult.Drafted(pieces, warnings) else DraftResult.Invalid(errors)
+    }
+
+    /**
+     * A nudge moves one outline point of a template piece by whole eighths of an inch. Copies and the mirrored
+     * partner follow, because they are the same drafted shape.
+     */
+    private fun checkNudges(
+        nudges: List<Nudge>,
+        errors: MutableList<FieldError>,
+        warnings: MutableList<DraftWarning>,
+    ): Map<String, Map<String, VecUm>> {
+        val accepted = mutableMapOf<String, MutableMap<String, VecUm>>()
+        for ((index, nudge) in nudges.withIndex()) {
+            val field = "nudges.$index"
+            val spec = template.pieces[nudge.pieceId.value]
+            val outline = spec?.edges?.flatMap { listOf(it.from, it.to) }?.toSet().orEmpty()
+            val dx = nudge.by.dx.eighthsUm()
+            val dy = nudge.by.dy.eighthsUm()
+            when {
+                spec == null || nudge.pointId !in spec.points -> errors += error(field, "nudge.unknown_point")
+                // Curve controls and dart marks are evaluated separately, so moving them would not move the line.
+                nudge.pointId !in outline -> errors += error(field, "nudge.unsupported_point")
+                dx == null || dy == null -> errors += error(field, "nudge.step")
+                nudge.pointId in accepted[nudge.pieceId.value].orEmpty() -> errors += error(field, "nudge.duplicate")
+                else -> {
+                    accepted.getOrPut(nudge.pieceId.value) { mutableMapOf() }[nudge.pointId] = VecUm(dx, dy)
+                    if (dx.value * dx.value + dy.value * dy.value > NUDGE_WARN_UM * NUDGE_WARN_UM) {
+                        warnings += DraftWarning(field, SpokenText("draft.nudge.large"))
+                    }
+                }
+            }
+        }
+        return accepted
     }
 
     private fun unambiguousBoxBorders(selected: Set<String>, activePieces: Map<String, PieceSpec>): Boolean {
@@ -231,8 +266,12 @@ class TemplateDrafter private constructor(
         evaluator: Evaluator,
         order: Order,
         frontWaistDart: Boolean,
+        nudges: Map<String, VecUm>,
     ): DraftGeometry? {
-        val points = spec.points.mapValues { evaluator.point(it.value) ?: return null }
+        val points = spec.points.mapValues { (id, expr) ->
+            val at = evaluator.point(expr) ?: return null
+            nudges[id]?.let { PointUm(Um(at.x.value + it.dx.value), Um(at.y.value + it.dy.value)) } ?: at
+        }
         val fold = spec.edges.singleOrNull { it.id == spec.fold }
         if (fold != null && (
                 points.getValue(fold.from).x != Um(0) || points.getValue(fold.to).x != Um(0) ||
@@ -365,6 +404,18 @@ class TemplateDrafter private constructor(
 private val zeroAllowances = setOf(AllowanceClass.NONE, AllowanceClass.FOLD)
 private const val BINDING = "binding"
 private const val ONE_INCH_UM = 25_400L
+private const val EIGHTH_UM = 3_175L
+private const val NUDGE_WARN_UM = 2 * ONE_INCH_UM
+private const val NUDGE_LIMIT_UM = 12 * ONE_INCH_UM
+
+/** Whole eighths only: a tailor's step on the tape, not a free value. */
+private fun Mm.eighthsUm(): Um? {
+    if (!value.isFinite()) return null
+    val um = value * 1000
+    val steps = Math.round(um / EIGHTH_UM)
+    if (abs(um - steps * EIGHTH_UM) > 1.0) return null
+    return Um(steps * EIGHTH_UM).takeIf { abs(it.value) <= NUDGE_LIMIT_UM }
+}
 private const val LIMIT_MM = 60 * MM_PER_INCH
 private const val LIMIT_UM = 1_524_000L
 
