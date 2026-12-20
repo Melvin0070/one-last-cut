@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="order_style">Style</string>
+    <string name="order_plain_blouse">Plain blouse (darts)</string>
+    <string name="order_measurements">Measurements</string>
+    <string name="order_quarters">Inches · rounded to nearest ¼ in (halfway rounds up). Rounded value shown below each field.</string>
+    <string name="order_bust">Bust</string>
+    <string name="order_waist">Waist</string>
+    <string name="order_shoulder">Shoulder</string>
+    <string name="order_blouse_length">Blouse length</string>
+    <string name="order_sleeve_length">Sleeve length</string>
+    <string name="order_sleeve_round">Sleeve round</string>
+    <string name="order_armhole">Armhole</string>
+    <string name="order_front_neck">Front neck</string>
+    <string name="order_back_neck">Back neck</string>
+    <string name="order_field_inches">%1$s (in)</string>
+    <string name="order_required">Add %1$s</string>
+    <string name="order_invalid">Enter a non-negative inch value, for example 14¼ or 14.25.</string>
+    <string name="order_range">Outside the supported range for this measurement. Check your tape.</string>
+    <string name="order_waist_bust">Waist must be no more than bust plus 6 in.</string>
+    <string name="order_shoulder_bust">Shoulder must be less than half the bust.</string>
+    <string name="order_neck_width">Shoulder is too narrow for this neck. Check shoulder.</string>
+    <string name="order_neck_depth">Neck depth must be less than blouse length.</string>
+    <string name="order_sleeve_cap">Sleeve length must be at least bust ÷ 8 plus ½ in.</string>
+    <string name="order_sleeve_flare">Sleeve hem is wider than the sleeve cap. Check sleeve round.</string>
+    <string name="order_no_apex">No tested dart apex for this bust. Check drafted pieces before use.</string>
+    <string name="order_rounded">Uses %1$s in</string>
+    <string name="order_quarter">¼</string>
+    <string name="order_half">½</string>
+    <string name="order_three_quarters">¾</string>
+    <string name="order_choices">Choices</string>
+    <string name="order_measured_sleeve">Sleeve: use measured length above</string>
+    <string name="order_borders">Border goes on</string>
+    <string name="order_sleeve_hem">Sleeve hem</string>
+    <string name="order_back_hem">Back hem</string>
+    <string name="order_none">None</string>
+    <string name="order_folds">Ways of folding · at least one stays on</string>
+    <string name="order_one_fold">One fold</string>
+    <string name="order_gate">Both edges to centre</string>
+    <string name="order_strip">Strip for sleeves</string>
+    <string name="order_flat">No fold</string>
+    <string name="order_box">Box only (I draft my own curves)</string>
+    <string name="order_unsupported">Demo limits: no joins, neck piping, other styles or sleeve presets. Standard inlay; cautious curve envelopes. No cloth fit has been checked.</string>
+    <string name="order_draw_pieces">Draw pieces · demo</string>
+</resources>

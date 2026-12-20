@@ -17,7 +17,13 @@ import androidx.compose.ui.unit.dp
 import com.onelastcut.vision.capture.TableSurveyScreen
 
 @Composable
-internal fun FirstRunScreen(state: FirstRunState, model: FirstRunViewModel, onRehearse: () -> Unit) {
+internal fun FirstRunScreen(
+    state: FirstRunState,
+    model: FirstRunViewModel,
+    onRehearse: () -> Unit,
+    onDemoOrder: () -> Unit,
+    onResumeDemo: (() -> Unit)?,
+) {
     if (state.route == StoryRoute.SURVEY) {
         Scaffold { insets ->
             Column(Modifier.fillMaxSize().padding(insets)) {
@@ -60,6 +66,10 @@ internal fun FirstRunScreen(state: FirstRunState, model: FirstRunViewModel, onRe
                 StatusLabel(stringResource(R.string.setup_table_not_surveyed), isError = true)
                 Text(stringResource(R.string.setup_orders_blocked))
                 PrimaryAction(model::openOrder) { Text(stringResource(R.string.setup_new_order)) }
+                SecondaryAction(onDemoOrder) { Text(stringResource(R.string.story_action_new_order)) }
+                if (onResumeDemo != null) {
+                    SecondaryAction(onResumeDemo) { Text(stringResource(R.string.story_action_resume)) }
+                }
                 SecondaryAction(model::openSurvey) { Text(stringResource(R.string.story_action_survey)) }
                 SecondaryAction(model::openPractice) { Text(stringResource(R.string.story_action_practice)) }
                 SecondaryAction(model::openSettings) { Text(stringResource(R.string.story_action_settings)) }

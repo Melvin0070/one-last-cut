@@ -32,6 +32,7 @@ internal fun StoryScreen(
     actions: List<StoryAction>,
     onAction: (StoryAction) -> Unit,
     onConsent: (Boolean) -> Unit,
+    onOrderEdit: (OrderEntryState) -> Unit,
     onBack: () -> Unit,
 ) {
     if (state.route == StoryRoute.HOME) {
@@ -61,6 +62,15 @@ internal fun StoryScreen(
                 }
             }
         }
+        val isOrder = state.route == StoryRoute.ORDER
+        if (isOrder) {
+            OrderEntryForm(state.orderEntry, onOrderEdit)
+            OlcPrimaryButton(
+                stringResource(R.string.order_draw_pieces),
+                { onAction(StoryAction.CONTINUE) },
+                enabled = StoryAction.CONTINUE in actions,
+            )
+        }
         if (state.route == StoryRoute.CARD) {
             OlcPill(
                 stringResource(if (state.approved) R.string.story_approved else R.string.story_proposal),
@@ -80,9 +90,10 @@ internal fun StoryScreen(
                 )
             }
         }
-        actions.forEachIndexed { index, action ->
+        val pageActions = if (isOrder) actions - StoryAction.CONTINUE else actions
+        pageActions.forEachIndexed { index, action ->
             val label = stringResource(action.label)
-            if (index == 0 && action != StoryAction.HOME) {
+            if (!isOrder && index == 0 && action != StoryAction.HOME) {
                 OlcPrimaryButton(label, { onAction(action) })
             } else {
                 OlcSecondaryButton(label, { onAction(action) })

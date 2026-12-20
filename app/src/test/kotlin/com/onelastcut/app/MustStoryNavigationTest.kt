@@ -40,6 +40,7 @@ class MustStoryNavigationTest {
         go(StoryAction.CONTINUE, StoryRoute.CAPTURE)
         go(StoryAction.CONTINUE, StoryRoute.READING)
         go(StoryAction.CONTINUE, StoryRoute.ORDER)
+        nav.editOrder(demoOrderEntry())
         go(StoryAction.CONTINUE, StoryRoute.PIECES)
         go(StoryAction.CONTINUE, StoryRoute.OPTIONS)
         go(StoryAction.OPEN_OPTION, StoryRoute.DETAIL)
@@ -78,7 +79,9 @@ class MustStoryNavigationTest {
         nav.act(StoryAction.CONTINUE)
         assertEquals(StoryRoute.NOTICE, nav.state.value.route)
         nav.setConsent(true)
-        repeat(6) { nav.act(StoryAction.CONTINUE) }
+        repeat(3) { nav.act(StoryAction.CONTINUE) }
+        nav.editOrder(demoOrderEntry())
+        repeat(2) { nav.act(StoryAction.CONTINUE) }
         assertEquals(StoryRoute.OPTIONS, nav.state.value.route)
         nav.act(StoryAction.OPEN_OPTION)
         nav.act(StoryAction.SHOW_CUSTOMER)
@@ -123,6 +126,7 @@ class MustStoryNavigationTest {
         assertEquals(StoryRoute.CAPTURE, nav.state.value.route)
         nav.act(StoryAction.CONTINUE)
         nav.act(StoryAction.CONTINUE)
+        nav.editOrder(demoOrderEntry())
         nav.act(StoryAction.CONTINUE)
         assertEquals(StoryRoute.PIECES, nav.state.value.route)
         nav.back()

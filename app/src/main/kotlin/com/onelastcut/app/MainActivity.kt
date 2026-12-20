@@ -80,11 +80,15 @@ class MainActivity : ComponentActivity() {
             WorkwearTheme {
                 val state by viewModel.state.collectAsState()
                 val setup by firstRun.state.collectAsState()
+                val story by navigation.state.collectAsState()
+                val demoOrder = setup.route == StoryRoute.HOME && story.route != StoryRoute.HOME
                 LaunchedEffect(setup.route) {
                     if (setup.route == StoryRoute.SOLVER) viewModel.openSample()
                 }
                 val back = {
-                    if (setup.route == StoryRoute.SOLVER && state.stage in setOf(
+                    if (demoOrder) {
+                        navigation.back()
+                    } else if (setup.route == StoryRoute.SOLVER && state.stage in setOf(
                             SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED,
                         )
                     ) {
@@ -103,7 +107,13 @@ class MainActivity : ComponentActivity() {
                     if (rehearsing) rehearsalBack() else back()
                 }
                 if (rehearsing) {
-                    StoryScreen(story, rehearsal.actions, rehearsal::act, rehearsal::setConsent, rehearsalBack)
+                    StoryScreen(
+                        story, rehearsal.actions,
+                        onAction = rehearsal::act,
+                        onConsent = rehearsal::setConsent,
+                        onOrderEdit = rehearsal::editOrder,
+                        onBack = rehearsalBack,
+                    )
                 } else when (setup.route) {
                     StoryRoute.SOLVER -> SampleScreen(
                         state, viewModel, back, setup.saveFailed,
@@ -113,7 +123,22 @@ class MainActivity : ComponentActivity() {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
                     }
-                    else -> FirstRunScreen(setup, firstRun, onRehearse = { rehearsing = true })
+                    else -> FirstRunScreen(
+                        setup, firstRun,
+                        onRehearse = { rehearsing = true },
+                        onDemoOrder = {
+                            rehearsing = true
+                            rehearsal.act(StoryAction.NEW_ORDER)
+                        },
+                        onResumeDemo = if (story.orderStep != null) {
+                            {
+                                rehearsing = true
+                                rehearsal.act(StoryAction.RESUME)
+                            }
+                        } else {
+                            null
+                        },
+                    )
                 }
             }
         }
