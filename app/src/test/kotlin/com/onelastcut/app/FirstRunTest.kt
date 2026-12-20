@@ -21,6 +21,21 @@ class FirstRunTest {
         .getSharedPreferences("first-run", Context.MODE_PRIVATE)
 
     @Test
+    fun `direct layout check returns to its caller without certifying a table`() {
+        val prefs = preferences()
+        for (completed in listOf(false, true)) {
+            prefs.edit().putBoolean("completed", completed).commit()
+            val setup = FirstRunViewModel(prefs)
+            val start = setup.state.value
+            setup.openSolver()
+            assertEquals(StoryRoute.SOLVER, setup.state.value.route)
+            setup.back()
+            assertEquals(start, setup.state.value)
+            assertFalse(setup.state.value.tableSurveySaved)
+        }
+    }
+
+    @Test
     fun `sample option preview is reachable only from practice`() {
         val setup = FirstRunViewModel(preferences())
         setup.openSampleOptions()

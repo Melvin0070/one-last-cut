@@ -1,5 +1,4 @@
 package com.onelastcut.app
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,27 +45,28 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onelastcut.app.design.OlcColors
 import com.onelastcut.core.model.SpokenText
 import java.util.Locale
 
 // Answer screens are dark with large numerals so they read from a propped phone (UX spec principle 5).
-private val Night = Color(0xFF000000)
-private val Panel = Color(0xFF161616)
-private val Hairline = Color(0xFF2E2E2E)
-private val Dim = Color(0xFFA6A6A6)
-private val Paper = Color(0xFFFFFFFF)
+private val Ground = OlcColors.Paper
+private val Panel = OlcColors.Wash
+private val Hairline = OlcColors.Line
+private val Dim = OlcColors.MutedInk
+private val Ink = OlcColors.Ink
 private val Pill = RoundedCornerShape(28.dp)
 
 @Composable
-private fun DarkPage(band: String, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Night).safeDrawingPadding()) {
+private fun BoardPage(band: String, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().background(Ground).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize()) {
             Text(
                 band,
                 Modifier.fillMaxWidth().background(Panel).padding(horizontal = 20.dp, vertical = 10.dp),
-                color = Dim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                color = Dim, fontSize = 14.sp, fontWeight = FontWeight.Medium,
             )
-            CompositionLocalProvider(LocalContentColor provides Paper) { content() }
+            CompositionLocalProvider(LocalContentColor provides Ink) { content() }
         }
     }
 }
@@ -84,16 +84,16 @@ private fun BigButton(
         Button(
             onClick, modifier.heightIn(min = 72.dp), enabled = enabled, shape = shape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = Paper, contentColor = Night,
+                containerColor = Ink, contentColor = Ground,
                 disabledContainerColor = Hairline, disabledContentColor = Dim,
             ),
-        ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.Medium) }
     } else {
         OutlinedButton(
             onClick, modifier.heightIn(min = 72.dp), enabled = enabled, shape = shape,
             border = BorderStroke(1.5.dp, Dim),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Paper),
-        ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink),
+        ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.Medium) }
     }
 }
 
@@ -113,16 +113,17 @@ internal fun CustomerApprovalRehearsalScreen(
     onBack: () -> Unit,
     sampleSummary: @Composable () -> Unit,
 ) {
-    DarkPage(stringResource(R.string.approval_band)) {
+    BoardPage(stringResource(R.string.approval_band)) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
                 stringResource(R.string.approval_title), Modifier.semantics { heading() },
-                color = Paper, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold,
+                color = Ink, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium,
             )
             Text(stringResource(R.string.approval_demo_notice), color = Dim, fontSize = 15.sp)
+            SeamProgress(4, 5)
             sampleSummary()
             QuietLink(stringResource(R.string.sample_back_results), onBack)
         }
@@ -161,7 +162,7 @@ internal fun MarkingRehearsalScreen(
     LaunchedEffect(ready?.position, ready?.repeats, language) {
         ready?.let { speak(it.card.spoken, language.locale) }
     }
-    DarkPage(stringResource(R.string.marking_band)) {
+    BoardPage(stringResource(R.string.marking_band)) {
         if (ready != null) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
@@ -174,9 +175,9 @@ internal fun MarkingRehearsalScreen(
                     val chosen = option == language
                     OutlinedButton(
                         { language = option }, Modifier.weight(1f).heightIn(min = 56.dp), shape = Pill,
-                        border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Paper else Hairline),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (chosen) Paper else Dim),
-                    ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                        border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Ink else Hairline),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (chosen) Ink else Dim),
+                    ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.Medium) }
                 }
             }
         }
@@ -198,13 +199,13 @@ internal fun MarkingRehearsalScreen(
                 ) {
                     Text(
                         stringResource(R.string.marking_locked),
-                        color = Paper, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                        color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Medium,
                     )
                     Text(g.reason, color = Dim, fontSize = 18.sp)
                     Spacer(Modifier.weight(1f))
                     QuietLink(stringResource(R.string.story_back), onBack)
                 }
-                is MarkingGuide.Ready -> MarkingBody(g, onBack) { guide = it }
+                is MarkingGuide.Ready -> MarkingBody(g, language, onBack) { guide = it }
             }
         }
     }
@@ -213,6 +214,7 @@ internal fun MarkingRehearsalScreen(
 @Composable
 private fun ColumnScope.MarkingBody(
     g: MarkingGuide.Ready,
+    language: MarkingLanguage,
     onBack: () -> Unit,
     update: (MarkingGuide) -> Unit,
 ) {
@@ -221,10 +223,11 @@ private fun ColumnScope.MarkingBody(
         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.marking_never_cut), color = Paper, fontWeight = FontWeight.SemiBold)
+        SeamProgress(g.position + 1, g.cards.size)
+        Text(stringResource(R.string.marking_never_cut), color = Ink, fontWeight = FontWeight.Medium)
         Text(
             stringResource(R.string.marking_progress, g.position + 1, g.cards.size),
-            color = Dim, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            color = Dim, fontSize = 16.sp, fontWeight = FontWeight.Medium,
         )
         Box(
             Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp))
@@ -234,20 +237,22 @@ private fun ColumnScope.MarkingBody(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     card.figure ?: stringResource(R.string.marking_no_figure),
-                    color = Paper, fontSize = if (card.figure != null) 88.sp else 40.sp,
-                    lineHeight = if (card.figure != null) 92.sp else 46.sp, fontWeight = FontWeight.Black,
+                    color = Ink, fontSize = if (card.figure != null) 88.sp else 40.sp,
+                    lineHeight = if (card.figure != null) 92.sp else 46.sp, fontWeight = FontWeight.Medium,
                 )
                 card.edge?.let {
                     Text(
                         stringResource(R.string.marking_from, it),
-                        color = Paper, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                        color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Medium,
                     )
                 }
             }
         }
-        Text(card.english, color = Paper, fontSize = 20.sp, lineHeight = 28.sp)
+        Text(
+            if (language == MarkingLanguage.EN) card.english else card.hindi,
+            color = Ink, fontSize = 20.sp, lineHeight = 28.sp,
+        )
         if (g.repeats > 0) Text(stringResource(R.string.marking_repeated, g.repeats), color = Dim, fontSize = 14.sp)
-        Text(card.hindi, color = Dim, fontSize = 18.sp, lineHeight = 26.sp)
         Text(stringResource(R.string.marking_keys_hint), color = Dim, fontSize = 14.sp)
     }
     Column(

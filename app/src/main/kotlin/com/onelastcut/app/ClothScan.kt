@@ -1,0 +1,181 @@
+package com.onelastcut.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.TagId
+import com.onelastcut.vision.capture.SurveyInput
+import com.onelastcut.vision.capture.SurveyResult
+import com.onelastcut.vision.capture.TagPair
+import com.onelastcut.vision.capture.solveSurvey
+import com.onelastcut.vision.reading.ClassicMatResult
+import com.onelastcut.vision.reading.ClassicMatSegmenter
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal data class ScanTable(val bars: List<Mm>, val distances: Map<TagPair, Mm>) {
+    fun solve() = solveSurvey(SurveyInput(distances, bars.indices.associate { TagId(it) to bars[it] }))
+}
+
+@Serializable
+internal data class ImageFraction(val x: Double, val y: Double)
+
+@Serializable
+internal data class ClothScan(
+    val message: String,
+    val corners: List<ImageFraction> = emptyList(),
+    val grain: Int? = null,
+    val width: Int? = null,
+    val table: ScanTable? = null,
+) {
+    fun applyTo(
+        input: TapeInput,
+    ) = input.copy(length = grain?.toString().orEmpty(), width = width?.toString().orEmpty())
+}
+
+// Proposals for the manual order only. Never issue a certified RectifiedPlan from an unprofiled camera.
+internal object ClothScanner {
+    fun read(photo: Bitmap, table: ScanTable?): ClothScan = try {
+        estimate(photo, table)
+    } catch (_: RuntimeException) {
+        ClothScan("Scanner unavailable. Enter tape measurements.")
+    }
+
+    private fun pixels(photo: Bitmap) = IntArray(photo.width * photo.height).also {
+        photo.getPixels(it, 0, photo.width, 0, 0, photo.width, photo.height)
+    }
+
+    private fun coordinates(points: List<ScanPoint>) = FloatArray(points.size * 2) {
+        val p = points[it / 2]
+        (if (it % 2 == 0) p.x else p.y).toFloat()
+    }
+
+    private fun project(points: List<ScanPoint>, matrix: Matrix): List<ScanPoint> {
+        val xy = coordinates(points)
+        matrix.mapPoints(xy)
+        return points.indices.map { ScanPoint(xy[2 * it].toDouble(), xy[2 * it + 1].toDouble()) }
+    }
+
+    private fun estimate(photo: Bitmap, table: ScanTable?): ClothScan {
+        fun frame() = KitCorners(photo.width, photo.height, pixels(photo))
+        val solved = table?.solve() as? SurveyResult.Solved
+        if (solved == null) {
+            val possible = frame().unscaledOutline()
+            val message = if (possible.isEmpty()) "No scale" else "Possible edges · No scale"
+            return ClothScan("$message. Set up markers or enter tape measurements.", possible)
+        }
+        val missing = ClothScan("Show all six markers clearly or enter tape measurements.")
+        val tags = frame().find() ?: return missing
+        val centres = tags.map { centre(it) ?: return missing }
+        val world = tags.indices.map { id ->
+            val p = solved.centres.getValue(TagId(id))
+            ScanPoint(p.x.value, p.y.value)
+        }
+        val invalid = ClothScan("Check marker positions and camera angle. Retake or use a tape.")
+        val indices = listOf(0, 2, 5, 3)
+        val h = Matrix()
+        if (!h.setPolyToPoly(
+                coordinates(indices.map { centres[it] }), 0, coordinates(indices.map { world[it] }), 0, 4,
+            )
+        ) {
+            return invalid
+        }
+        val mapped = project(centres, h)
+        val squares = project(tags.flatten(), h).chunked(4)
+        for (i in world.indices) {
+            if (distance(mapped[i], world[i]) !in 0.0..1.0) return invalid
+            val side = table.bars[i].value * 1.2
+            for (j in 0..3) {
+                val d = distance(squares[i][j], squares[i][(j + 1) % 4])
+                if (!d.isFinite() || abs(d - side) > 0.6) return invalid
+            }
+        }
+        // Keep the A4 sheets outside the bare, 30 mm sampling ring.
+        val left = maxOf(world[0].x, world[3].x)
+        val right = minOf(world[2].x, world[5].x)
+        val near = world.take(3).maxOf { it.y } + 185
+        val far = world.drop(3).minOf { it.y } - 185
+        val w = ((right - left) * 2).toInt()
+        val height = ((far - near) * 2).toInt()
+        if (w !in 121..4096 || height !in 121..4096 || w * height > 8_100_000) {
+            return ClothScan("Table outside scan range. Use a tape.")
+        }
+        val region =
+            listOf(ScanPoint(left, far), ScanPoint(right, far), ScanPoint(right, near), ScanPoint(left, near))
+        val inverse = Matrix()
+        if (!h.invert(inverse)) return invalid
+        val source = project(region, inverse)
+        if (source.any { it.x !in 0.0..photo.width.toDouble() || it.y !in 0.0..photo.height.toDouble() }) {
+            return invalid
+        }
+        val target = region.map { ScanPoint((it.x - left) * 2, (far - it.y) * 2) }
+        val warp = Matrix()
+        if (!warp.setPolyToPoly(coordinates(source), 0, coordinates(target), 0, 4)) return invalid
+        val heap = Runtime.getRuntime()
+        val available = heap.maxMemory() - heap.totalMemory() + heap.freeMemory()
+        if (w * height * 20L + 32_000_000 > available) return ClothScan("Low memory. Use a tape or restart the app.")
+        val crop = Bitmap.createBitmap(w, height, Bitmap.Config.ARGB_8888)
+        val rgb = try {
+            Canvas(crop).drawBitmap(photo, warp, Paint(Paint.FILTER_BITMAP_FLAG))
+            pixels(crop)
+        } finally {
+            crop.recycle()
+        }
+        val shape = ClassicMatSegmenter.segment(w, height, rgb, matPresent = true)
+            as? ClassicMatResult.Outline ?: return ClothScan("Edges unclear. Leave bare mat around all four sides.")
+        if (shape.outer.any { it.x.value !in 30.0..(w * 0.5 - 30) || it.y.value !in 30.0..(height * 0.5 - 30) }) {
+            return ClothScan("Leave more bare mat around the cloth.")
+        }
+        val box = rectangularBounds(shape)
+            ?: return ClothScan("Check for holes or uneven edges. Only plain rectangles are supported.")
+        val outline = project(box.map { ScanPoint(left + it.x, far - it.y) }, inverse)
+        return ClothScan(
+            "Camera estimate", outline.map { ImageFraction(it.x / photo.width, it.y / photo.height) },
+            (box[1].x - box[0].x).toInt(), (box[2].y - box[1].y).toInt(), table,
+        )
+    }
+
+    private fun distance(a: ScanPoint, b: ScanPoint) = hypot(a.x - b.x, a.y - b.y)
+
+    // The intersection of diagonals survives perspective. Averaging image corners does not.
+    private fun centre(p: List<ScanPoint>): ScanPoint? {
+        val a = p[0]
+        val b = p[1]
+        val dx = p[2].x - a.x
+        val dy = p[2].y - a.y
+        val ex = p[3].x - b.x
+        val ey = p[3].y - b.y
+        val t = ((b.x - a.x) * ey - (b.y - a.y) * ex) / (dx * ey - dy * ex)
+        return if (t in 0.0..1.0) ScanPoint(a.x + t * dx, a.y + t * dy) else null
+    }
+}
+
+// The grain runs parallel to the marker rows. Take the inner limit of each edge, never an enclosing box.
+internal fun rectangularBounds(shape: ClassicMatResult.Outline): List<ScanPoint>? {
+    val ring = shape.outer
+    if (shape.holes.isNotEmpty() || ring.size < 4) return null
+    val l = ring.minOf { it.x.value }
+    val r = ring.maxOf { it.x.value }
+    val t = ring.minOf { it.y.value }
+    val b = ring.maxOf { it.y.value }
+    if (r - l < 50 || b - t < 50) return null
+    var inset = 0.0
+    for (i in ring.indices) {
+        val a = ring[i]
+        val next = ring[(i + 1) % ring.size]
+        val x = a.x.value
+        val y = a.y.value
+        val mx = (x + next.x.value) / 2
+        val my = (y + next.y.value) / 2
+        inset = maxOf(inset, minOf(x - l, r - x, y - t, b - y), minOf(mx - l, r - mx, my - t, b - my))
+    }
+    if (inset > 5) return null
+    return listOf(
+        ScanPoint(l + inset, t + inset), ScanPoint(r - inset, t + inset),
+        ScanPoint(r - inset, b - inset), ScanPoint(l + inset, b - inset),
+    )
+}

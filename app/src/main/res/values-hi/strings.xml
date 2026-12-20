@@ -29,7 +29,7 @@
     <string name="sample_solving">इस डिवाइस पर ऑर्डर का हर विकल्प जाँचा जा रहा है…</string>
     <string name="sample_results">विकल्प बोर्ड</string>
     <string name="sample_results_intro">हर कतार इसी फ़ोन पर बनाई और हल की गई। FIT के लिए जाँचा हुआ लेआउट चाहिए। NO FIT के लिए पूरी खोज चाहिए। बाकी सब NOT DECIDED है।</string>
-    <string name="sample_fixture">%1$s · %2$d × %3$d mm</string>
+    <string name="sample_fixture">%1$s\n%2$d × %3$d mm</string>
     <string name="sample_fit">FIT · जाँचा हुआ लेआउट</string>
     <string name="sample_fit_reason">सॉल्वर ने किनारे की छूट और पीसों की दूरी के साथ %1$d जगहें जाँचीं।</string>
     <string name="sample_anchor">पीस %1$d का कोना: x %2$d mm, y %3$d mm</string>
@@ -108,7 +108,7 @@
     <string name="log_stale_check">पुराने प्लान की जाँच</string>
     <string name="log_backend_self_test">बैकएंड स्व-जाँच</string>
     <string name="log_session">सत्र</string>
-    <string name="sample_cloth">सैंपल कपड़ा: %1$d × %2$d mm। ग्राहक को मंज़ूर दूसरे विकल्प: 6 इंच या 5 इंच की आस्तीन। एक छोटा सैंपल टुकड़ा (300 × 500 mm) यह जाँचता है कि मना तभी दिखे जब पूरी खोज हो चुकी हो।</string>
+    <string name="sample_cloth">ग्राहक को मंज़ूर दूसरे विकल्प: 6 इंच या 5 इंच की आस्तीन। एक छोटा सैंपल टुकड़ा (300 × 500 mm) यह जाँचता है कि मना तभी दिखे जब पूरी खोज हो चुकी हो।</string>
     <string name="sample_ordered">जैसा ऑर्डर है · 8 इंच की आस्तीन</string>
     <string name="sample_sleeve_6">विकल्प · 6 इंच की आस्तीन</string>
     <string name="sample_sleeve_5">विकल्प · 5 इंच की आस्तीन</string>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="offline">ऑफ़लाइन</string>
+    <string name="try_sample">नमूना देखें →</string>
+    <string name="prepare_table">टेबल सेटअप</string>
+    <string name="pitch">क्या इस कपड़े में ब्लाउज़ बनेगा?</string>
+    <string name="welcome_body">काटने से पहले ब्लाउज़ का लेआउट जाँचें। कैमरे या प्रिंटर की ज़रूरत नहीं है।</string>
+    <string name="check_layout">नमूना लेआउट जाँचें</string>
+    <string name="sample_hint">नाप दर्ज करने और मंज़ूरी लेने का अभ्यास करें।</string>
+    <string name="table_setup">टेबल सेटअप</string>
+    <string name="locked">टेबल की सत्यापित फ़ोटो सहेजने की सुविधा मिलने तक असली ऑर्डर बंद हैं।</string>
+    <string name="placement_details">जगह का विवरण देखें</string>
+    <string name="hide_details">विवरण छिपाएँ</string>
+    <string name="review_option">%1$d इंच की आस्तीन देखें</string>
+    <string name="practice_tools">अभ्यास</string>
+    <string name="blouse">सादा डार्ट वाला ब्लाउज़ · M</string>
+    <string name="cloth_size">%1$d × %2$d mm</string>
+    <string name="sample_home">नमूने पर 8, 6 और 5 इंच की आस्तीन की तुलना करें।</string>
+    <string name="resume">डेमो जारी रखें</string>
+    <string name="illustration">चित्र · कैमरा बंद</string>
+</resources>

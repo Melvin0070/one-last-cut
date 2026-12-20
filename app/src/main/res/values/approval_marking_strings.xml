@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="approval_band">For the customer · rehearsal only</string>
-    <string name="approval_title">Practice the customer response</string>
-    <string name="approval_demo_notice">This is an invented sample. No customer preview is shown and neither response authorizes a cut.</string>
-    <string name="approval_refuse">Refuse demo</string>
-    <string name="approval_approve">Approve demo</string>
+    <string name="approval_title">Does this work?</string>
+    <string name="approval_demo_notice">Sample only. Approval does not authorize cutting.</string>
+    <string name="approval_refuse">Decline</string>
+    <string name="approval_approve">Approve</string>
     <string name="marking_band">Marking rehearsal · do not cut</string>
-    <string name="marking_rehearse">Practice marking controls</string>
-    <string name="marking_rehearsal_notice">Practice uses separate placeholder distances, not this sample layout or your cloth.</string>
-    <string name="marking_never_cut">Placeholder distances · never use these to mark or cut cloth</string>
+    <string name="marking_rehearse">Practise marking</string>
+    <string name="marking_rehearsal_notice">Marking uses separate practice distances.</string>
+    <string name="marking_never_cut">Practice distances · Do not cut</string>
     <string name="marking_locked">Marking locked</string>
     <string name="marking_progress">Step %1$d of %2$d</string>
     <string name="marking_no_figure">Set up</string>
