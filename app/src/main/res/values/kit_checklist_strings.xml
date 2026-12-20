@@ -7,6 +7,9 @@
     <string name="kit_need_mat">A matte dark mat, for classic reading</string>
     <string name="kit_need_fixing">Tape to hold each sheet flat on the table</string>
     <string name="kit_layout">Place T0, T1, T2 along the near long edge and T3, T4, T5 along the far edge, each left to right.</string>
+    <string name="kit_layout_far">Far edge</string>
+    <string name="kit_layout_mat">Dark mat</string>
+    <string name="kit_layout_near">Near edge</string>
     <string name="kit_no_printer">No printer? Try practice cloth</string>
-    <string name="kit_no_printer_note">Practice uses invented geometry and needs no kit. It never measures your table or cloth.</string>
+    <string name="kit_no_printer_note">If you have a supplied printed kit, use it for the table survey. Without a kit, try practice cloth. It uses invented geometry and never measures your table or cloth.</string>
 </resources>
