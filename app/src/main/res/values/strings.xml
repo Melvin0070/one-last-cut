@@ -116,4 +116,5 @@
     <string name="log_stale_check">Stale-plan check</string>
     <string name="log_backend_self_test">Backend self-test</string>
     <string name="log_session">Session</string>
+    <string name="sample_layout_preview">Verified sample layout · Preview only, do not cut</string>
 </resources>

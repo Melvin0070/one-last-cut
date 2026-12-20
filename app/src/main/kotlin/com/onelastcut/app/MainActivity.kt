@@ -10,7 +10,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -32,6 +34,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -182,7 +188,10 @@ private fun SampleScreen(
                 PrimaryAction(model::runSolver) { Text(stringResource(R.string.sample_retry)) }
             }
             SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> {
-                state.approvalResult?.let { SampleResultRow(it) }
+                state.approvalResult?.let {
+                    SampleResultRow(it)
+                    if (it.preview.isNotEmpty()) SampleLayoutPreview(it)
+                }
                 Text(stringResource(R.string.sample_review_notice))
                 when (state.stage) {
                     SampleStage.APPROVAL -> {
@@ -255,4 +264,31 @@ private fun SyntheticFixture.label() = when (this) {
     SyntheticFixture.SLEEVE_6 -> R.string.sample_sleeve_6
     SyntheticFixture.SLEEVE_5 -> R.string.sample_sleeve_5
     SyntheticFixture.REMNANT -> R.string.sample_remnant
+}
+
+@Composable
+private fun SampleLayoutPreview(result: SyntheticResult) {
+    val label = stringResource(R.string.sample_layout_preview)
+    val cloth = MaterialTheme.colorScheme.surfaceVariant
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(label, style = MaterialTheme.typography.titleMedium)
+    Canvas(
+        Modifier.fillMaxWidth()
+            .aspectRatio(result.fixture.widthMm.toFloat() / result.fixture.heightMm.toFloat())
+            .semantics { contentDescription = label },
+    ) {
+        drawRect(cloth)
+        val scale = size.width / (result.fixture.widthMm * 1_000f)
+        result.preview.forEach { polygon ->
+            val outline = Path()
+            polygon.vertices.forEachIndexed { index, point ->
+                val x = point.x.value.toFloat() * scale
+                val y = point.y.value.toFloat() * scale
+                if (index == 0) outline.moveTo(x, y) else outline.lineTo(x, y)
+            }
+            outline.close()
+            drawPath(outline, ink.copy(alpha = 0.2f))
+            drawPath(outline, ink, style = Stroke(width = 2.dp.toPx()))
+        }
+    }
 }

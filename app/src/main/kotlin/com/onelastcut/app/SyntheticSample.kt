@@ -28,6 +28,7 @@ import com.onelastcut.core.planning.FoldInput
 import com.onelastcut.core.planning.draftFoldHalf
 import com.onelastcut.core.planning.draftFoldPair
 import com.onelastcut.core.planning.planFlatFirstFold
+import com.onelastcut.core.planning.unfoldFlatFoldPieces
 import kotlin.coroutines.coroutineContext
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -56,7 +57,12 @@ internal enum class SyntheticFixture(
     REMNANT(VariantId("sample-remnant-5in"), 5, 300, 500, ordered = false, remnant = true),
 }
 
-internal data class SyntheticResult(val fixture: SyntheticFixture, val verdict: Verdict, val millis: Long = 0) {
+internal data class SyntheticResult(
+    val fixture: SyntheticFixture,
+    val verdict: Verdict,
+    val millis: Long = 0,
+    val preview: List<PolygonUm> = emptyList(),
+) {
     val canRehearseApproval get() = verdict is Verdict.Fits && verdict.basis.proof == Proof.SAFE_LAYOUT
 }
 
@@ -92,12 +98,43 @@ internal object SyntheticSample {
 
     private suspend fun solveOne(fixture: SyntheticFixture, budget: Budget): SyntheticResult {
         val started = TimeSource.Monotonic.markNow()
-        val verdict = when (val problem = withContext(Dispatchers.Default) { problem(fixture) }) {
+        val problem = withContext(Dispatchers.Default) { problem(fixture) }
+        val verdict = when (problem) {
             null -> Verdict.Unresolved(emptyBasis(), "The bundled blouse could not be drafted for this sample")
             // Fold search is out of scope here; flat feasibility alone decides the row (decision 0009).
             else -> planFlatFirstFold(problem, setOf(FoldScheme.FLAT), Um(0), budget, Budget(0, 0)).flat
         }
-        return SyntheticResult(fixture, verdict, started.elapsedNow().inWholeMilliseconds)
+        val preview = if (problem != null && verdict is Verdict.Fits && verdict.basis.proof == Proof.SAFE_LAYOUT) {
+            withContext(Dispatchers.Default) { flatPreview(problem, verdict) }
+        } else {
+            emptyList()
+        }
+        return SyntheticResult(fixture, verdict, started.elapsedNow().inWholeMilliseconds, preview)
+    }
+
+    private fun flatPreview(problem: Problem, verdict: Verdict.Fits): List<PolygonUm> {
+        val layout = verdict.layout
+        if (layout.foldLines.isNotEmpty() || layout.stripDepth != null) return emptyList()
+        // As in flat projection, pair partners retain their own cut rings and fold halves are unfolded.
+        val flat = unfoldFlatFoldPieces(problem.copy(pieces = problem.pieces.map { it.copy(pairOf = null) }))
+            as? FoldInput.Ready ?: return emptyList()
+        val byId = flat.value.pieces.associateBy { it.id }
+        if (layout.placements.map { it.pieceId }.toSet() != byId.keys) return emptyList()
+        return layout.placements.map { placement ->
+            if (placement.mirrored || placement.layers != 1) return emptyList()
+            val piece = byId[placement.pieceId] ?: return emptyList()
+            PolygonUm(piece.cutLine.vertices.map { point ->
+                val x = point.x.value
+                val y = point.y.value
+                val (rx, ry) = when (placement.turn) {
+                    Turn.DEG_0 -> x to y
+                    Turn.DEG_90 -> -y to x
+                    Turn.DEG_180 -> -x to -y
+                    Turn.DEG_270 -> y to -x
+                }
+                PointUm(Um(rx + placement.at.x.value), Um(ry + placement.at.y.value))
+            })
+        }
     }
 
     fun order(fixture: SyntheticFixture): Order = Order(
