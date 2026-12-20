@@ -1,5 +1,6 @@
 package com.onelastcut.app
 
+import com.onelastcut.core.model.Change
 import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.Um
@@ -43,9 +44,9 @@ class OptionBoardPresenterTest {
     }
 
     @Test
-    fun `tight row carries the smallest change as relaxation text`() {
+    fun `tight row carries a suggested change rather than promising a fit`() {
         val tight = view.rows.single { it.tone == VerdictTone.TIGHT }
-        assertEquals("Fits if: shorten sleeve by 4 in", tight.fix)
+        assertEquals("Suggested change: shorten sleeve by 4 in", tight.fix)
         assertNull(view.rows.first().fix)
     }
 
@@ -58,6 +59,18 @@ class OptionBoardPresenterTest {
     fun `relaxations list the change that fits`() {
         assertEquals("Shorten sleeve by 4 in", view.relaxations.single().change)
         assertEquals(VerdictTone.FITS, view.relaxations.single().tone)
+    }
+
+    @Test
+    fun `checked changes keep exact dimensions rather than rounding to a different option`() {
+        assertEquals(
+            "Shorten sleeve by 4 mm",
+            OptionBoardPresenter.changeText(Change.ShortenSleeve(Um(250_000)), sleeve),
+        )
+        assertEquals(
+            "Narrow side allowance to 10.001 mm",
+            OptionBoardPresenter.changeText(Change.NarrowSideAllowance(Um(10_001)), sleeve),
+        )
     }
 
     @Test
@@ -86,14 +99,57 @@ class OptionBoardPresenterTest {
         val fit = board.variants.first().verdict as Verdict.Fits
         val unproven = fit.copy(basis = fit.basis.copy(proof = Proof.INCOMPLETE))
         assertEquals(VerdictTone.NOT_DECIDED, OptionBoardPresenter.tone(unproven))
+        val noPlacements = fit.copy(layout = fit.layout.copy(placements = emptyList()))
+        assertEquals(VerdictTone.NOT_DECIDED, OptionBoardPresenter.tone(noPlacements))
     }
 
     @Test
-    fun `nothing fits only once computing is over`() {
-        val misses = board.copy(variants = board.variants.drop(2))
+    fun `all no fit header requires a completed board with proven misses`() {
+        val misses = board.copy(variants = board.variants.map { it.copy(verdict = board.asOrdered) })
         assertTrue(OptionBoardPresenter.present(misses, Canned.cloth, sleeve, computing = false).nothingFits)
         assertFalse(OptionBoardPresenter.present(misses, Canned.cloth, sleeve, computing = true).nothingFits)
         assertFalse(view.nothingFits)
+        val partial = Canned.cloth.copy(partial = true)
+        assertFalse(OptionBoardPresenter.present(misses, partial, sleeve, computing = false).nothingFits)
+        for (uncertain in board.variants.drop(2)) {
+            val unresolved = misses.copy(variants = listOf(uncertain))
+            assertFalse(OptionBoardPresenter.present(unresolved, Canned.cloth, sleeve, computing = false).nothingFits)
+        }
+    }
+
+    @Test
+    fun `unresolved as asked or relaxation can be retried without variant rows`() {
+        val unresolved = board.variants.single { it.verdict is Verdict.Unresolved }.verdict
+        val askedOnly = board.copy(asOrdered = unresolved, variants = emptyList(), relaxations = emptyList())
+        val retry = OptionBoardPresenter.present(askedOnly, Canned.cloth, sleeve, computing = false)
+        assertTrue(retry.canRetry)
+        assertFalse(retry.nothingFits)
+        assertFalse(OptionBoardPresenter.present(askedOnly, Canned.cloth, sleeve, computing = true).canRetry)
+        val relaxation = board.relaxations.single().copy(verdict = unresolved)
+        val failedProbe = board.copy(variants = emptyList(), relaxations = listOf(relaxation))
+        val probe = OptionBoardPresenter.present(failedProbe, Canned.cloth, sleeve, computing = false)
+        assertTrue(probe.canRetry)
+        assertEquals(VerdictTone.NOT_DECIDED, probe.relaxations.single().tone)
+    }
+
+    @Test
+    fun `sample basis does not report a photo measurement or reader run`() {
+        val sample = OptionBoardPresenter.present(board, Canned.cloth, sleeve, computing = false, sample = true)
+        assertTrue(sample.asAskedBasis.endsWith("canned inputs · not measured"))
+        assertFalse(sample.asAskedBasis.contains("photo error"))
+        assertFalse(sample.asAskedBasis.contains("AI read"))
+    }
+
+    @Test
+    fun `incomplete grid verdict has no tight badge or change hint`() {
+        val row = board.variants.single { it.verdict is Verdict.Tight }
+        val tight = row.verdict as Verdict.Tight
+        val incomplete = tight.copy(basis = tight.basis.copy(proof = Proof.INCOMPLETE))
+        val snapshot = board.copy(variants = listOf(row.copy(verdict = incomplete)))
+        val progress = OptionBoardPresenter.present(snapshot, Canned.cloth, sleeve, computing = true)
+        assertEquals(0, progress.decidedCount)
+        assertEquals(VerdictTone.NOT_DECIDED, progress.rows.single().tone)
+        assertNull(progress.rows.single().fix)
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.onelastcut.app
 
 import com.onelastcut.core.model.PieceId
+import com.onelastcut.core.model.Proof
+import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.model.fakes.Canned
 import kotlin.test.Test
@@ -40,6 +42,29 @@ class ClothPreviewTest {
             val r = result(it)
             assertNull(ClothPreviewBuilder.build(r.verdict, r.variant, Canned.pieces, Canned.cloth))
         }
+    }
+
+    @Test
+    fun `an unverified or partially unmapped layout is not drawn`() {
+        val r = result("short_sleeve")
+        val fit = r.verdict as Verdict.Fits
+        val unverified = fit.copy(basis = fit.basis.copy(proof = Proof.INCOMPLETE))
+        assertNull(ClothPreviewBuilder.build(unverified, r.variant, Canned.pieces, Canned.cloth))
+        assertNull(ClothPreviewBuilder.build(fit, r.variant, Canned.pieces.drop(1), Canned.cloth))
+    }
+
+    @Test
+    fun `preview applies placement turn after rotating the draft into solver frame`() {
+        val r = result("short_sleeve")
+        val fit = r.verdict as Verdict.Fits
+        val placement = fit.layout.placements.first().copy(turn = Turn.DEG_90)
+        val rotated = fit.copy(layout = fit.layout.copy(placements = listOf(placement)))
+        val piece = Canned.pieces.single { it.id == placement.pieceId }
+        val preview = assertNotNull(ClothPreviewBuilder.build(rotated, r.variant, Canned.pieces, Canned.cloth))
+        val expected = piece.cutLine.vertices.map {
+            DrawPoint(placement.at.x.value / 1000.0 + it.x.value, placement.at.y.value / 1000.0 + it.y.value)
+        }
+        assertEquals(expected, preview.pieces.single().outline)
     }
 
     @Test

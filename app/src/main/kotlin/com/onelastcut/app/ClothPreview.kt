@@ -18,6 +18,8 @@ internal data class PreviewPiece(
     val bordered: Boolean,
     /** The hem edge in the cloth frame, set only for bordered pieces so the band can be hatched on it. */
     val hem: Pair<DrawPoint, DrawPoint>?,
+    val garmentOutline: List<DrawPoint>,
+    val garmentHem: Pair<DrawPoint, DrawPoint>?,
 )
 
 internal data class ClothPreview(
@@ -39,45 +41,55 @@ internal object ClothPreviewBuilder {
             is Verdict.FitsWithJoin -> verdict.layout
             else -> return null
         }
-        if (OptionBoardPresenter.tone(verdict).let {
-                it != VerdictTone.FITS && it != VerdictTone.FITS_JOIN
-            }
-        ) {
-            return null
-        }
+        if (!OptionBoardPresenter.tone(verdict).hasLayout) return null
         val all = pieces + ((verdict as? Verdict.FitsWithJoin)?.join?.pieces ?: emptyList())
         val bordered = OptionBoardPresenter.borderedPieces(variant, all)
         val byId = all.associateBy { it.id }
-        val xs = cloth.outline.vertices.map { it.x.value }
-        val ys = cloth.outline.vertices.map { it.y.value }
-        val drawn = layout.placements.mapNotNull { placement ->
-            val piece = byId[placement.pieceId] ?: return@mapNotNull null
+        val vertices = cloth.outline.vertices
+        if (vertices.size < 3 || vertices.any { !it.x.value.isFinite() || !it.y.value.isFinite() }) return null
+        val width = vertices.maxOf { it.x.value } - vertices.minOf { it.x.value }
+        val height = vertices.maxOf { it.y.value } - vertices.minOf { it.y.value }
+        val frame = cloth.tableToCloth ?: return null
+        val clothSize = when (frame.rotationDeg) {
+            0.0, -0.0, 180.0, -180.0 -> width to height
+            90.0, -90.0, 270.0, -270.0 -> height to width
+            else -> return null
+        }
+        if (!clothSize.first.isFinite() || clothSize.first <= 0.0 ||
+            !clothSize.second.isFinite() || clothSize.second <= 0.0
+        ) {
+            return null
+        }
+        val drawn = layout.placements.map { placement ->
+            val piece = byId[placement.pieceId] ?: return null
+            val garment = piece.cutLine.vertices.map { DrawPoint(it.x.value, it.y.value) }
+            if (garment.size < 3 || garment.any { !it.x.isFinite() || !it.y.isFinite() }) return null
+            if (garment.all { it.x == garment.first().x } || garment.all { it.y == garment.first().y }) return null
             val ax = placement.at.x.value / 1000.0
             val ay = placement.at.y.value / 1000.0
-            fun place(px: Double, py: Double): DrawPoint {
-                val sx = if (placement.mirrored) -px else px
-                // Turn 0 lays the piece's length (its y) along cloth +x (system architecture, Piece).
+            fun place(p: DrawPoint): DrawPoint {
+                // Match the planner: rotate the draft into the solver frame, then apply the placement there.
+                val x = p.y
+                val y = if (placement.mirrored) p.x else -p.x
                 return when (placement.turn) {
-                    Turn.DEG_0 -> DrawPoint(ax + py, ay + sx)
-                    Turn.DEG_90 -> DrawPoint(ax - sx, ay + py)
-                    Turn.DEG_180 -> DrawPoint(ax - py, ay - sx)
-                    Turn.DEG_270 -> DrawPoint(ax + sx, ay - py)
+                    Turn.DEG_0 -> DrawPoint(ax + x, ay + y)
+                    Turn.DEG_90 -> DrawPoint(ax - y, ay + x)
+                    Turn.DEG_180 -> DrawPoint(ax - x, ay - y)
+                    Turn.DEG_270 -> DrawPoint(ax + y, ay - x)
                 }
             }
-            val outline = piece.cutLine.vertices.map { place(it.x.value, it.y.value) }
             val isBordered = piece.id in bordered
-            val hem = if (isBordered) {
-                val maxY = piece.cutLine.vertices.maxOf { it.y.value }
-                val hemPoints = piece.cutLine.vertices.filter { it.y.value == maxY }
-                if (hemPoints.size >= 2) {
-                    place(hemPoints.minOf { it.x.value }, maxY) to place(hemPoints.maxOf { it.x.value }, maxY)
-                } else {
-                    null
-                }
+            val garmentHem = if (isBordered) {
+                val maxY = garment.maxOf { it.y }
+                val hemPoints = garment.filter { it.y == maxY }
+                if (hemPoints.size >= 2) hemPoints.minBy { it.x } to hemPoints.maxBy { it.x } else null
             } else {
                 null
             }
-            PreviewPiece(piece.id, piece.name, outline, isBordered, hem)
+            PreviewPiece(
+                piece.id, piece.name, garment.map(::place), isBordered,
+                garmentHem?.let { place(it.first) to place(it.second) }, garment, garmentHem,
+            )
         }
         val remnant = (verdict as? Verdict.Fits)?.remnant?.let {
             val x = it.x.value / 1000.0
@@ -87,8 +99,8 @@ internal object ClothPreviewBuilder {
             listOf(DrawPoint(x, y), DrawPoint(x + w, y), DrawPoint(x + w, y + h), DrawPoint(x, y + h))
         }
         return ClothPreview(
-            width = xs.max() - xs.min(),
-            height = ys.max() - ys.min(),
+            width = clothSize.first,
+            height = clothSize.second,
             pieces = drawn,
             folds = layout.foldLines.map {
                 DrawPoint(it.from.x.value / 1000.0, it.from.y.value / 1000.0) to

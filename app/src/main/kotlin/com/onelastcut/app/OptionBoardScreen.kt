@@ -176,14 +176,18 @@ private fun DarkButton(text: String, primary: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun OptionBoardScreen(
     view: BoardView?,
+    failed: Boolean,
     onOpen: (VariantId) -> Unit,
     onRetry: () -> Unit,
     onChangeOrder: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    DarkPage("SAMPLE cloth · Do not cut from this board", "Options for this cloth") {
+    DarkPage("CANNED SAMPLE · Not measured · Do not cut", "Options for sample cloth") {
         if (view == null) {
-            Text("Checking…", color = Paper, fontSize = 18.sp)
+            val message = if (failed) "Not decided: sample check unavailable" else "Checking…"
+            Text(message, color = Paper, fontSize = 18.sp)
+            if (failed) DarkButton("Try again", primary = false, onClick = onRetry)
+            DarkButton("Back", primary = false, onClick = onBack)
             return@DarkPage
         }
         if (view.nothingFits) {
@@ -206,7 +210,7 @@ internal fun OptionBoardScreen(
         }
         if (view.computing) {
             Text(
-                "Checking… ${view.doneCount} done",
+                "Checking… ${view.decidedCount} options decided",
                 color = Dim,
                 fontSize = 16.sp,
                 modifier = Modifier.testTag("computing"),
@@ -214,7 +218,7 @@ internal fun OptionBoardScreen(
         }
         SectionLabel("Other ways this cloth can go")
         view.rows.forEach { row -> OptionCard(row, onOpen) }
-        if (view.rows.any { it.tone == VerdictTone.NOT_DECIDED } && !view.computing) {
+        if (view.canRetry) {
             DarkButton("Check undecided options again", primary = false, onClick = onRetry)
         }
         if (!view.nothingFits) Relaxations(view)
@@ -226,7 +230,8 @@ internal fun OptionBoardScreen(
 @Composable
 private fun Relaxations(view: BoardView) {
     if (view.relaxations.isEmpty()) return
-    SectionLabel("Smallest change that fits")
+    val title = if (view.relaxations.all { it.tone.hasLayout }) "Changes that fit" else "Changes checked"
+    SectionLabel(title)
     view.relaxations.forEach { r ->
         Column(
             Modifier.fillMaxWidth().background(Card, RoundedCornerShape(16.dp)).padding(16.dp).testTag("relaxation"),
@@ -266,7 +271,7 @@ private fun OptionCard(row: OptionRow, onOpen: (VariantId) -> Unit) {
         VerdictChip(row.tone)
         Text(row.figure, color = Paper, fontSize = 16.sp)
         row.fix?.let {
-            Text(it, color = toneColor(VerdictTone.FITS), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(it, color = Dim, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         BasisLine(row.basis)
     }
@@ -287,7 +292,7 @@ internal fun OptionDetailScreen(
     onBack: () -> Unit,
 ) {
     var asGarment by remember { mutableStateOf(false) }
-    DarkPage("SAMPLE layout · Do not cut from this preview", "Option detail") {
+    DarkPage("CANNED SAMPLE · Not measured · Do not cut", "Option detail") {
         Row(
             Modifier.fillMaxWidth().background(Card, RoundedCornerShape(50)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -403,8 +408,8 @@ private fun GarmentDrawing(preview: ClothPreview) {
                         .background(Color(0xFF26282C), RoundedCornerShape(12.dp)),
                 ) {
                     shown.forEachIndexed { i, piece ->
-                        val xs = piece.outline.map { it.x }
-                        val ys = piece.outline.map { it.y }
+                        val xs = piece.garmentOutline.map { it.x }
+                        val ys = piece.garmentOutline.map { it.y }
                         val w = (xs.max() - xs.min()).toFloat()
                         val h = (ys.max() - ys.min()).toFloat()
                         val body = piece.name == "front" || piece.name == "back"
@@ -417,11 +422,12 @@ private fun GarmentDrawing(preview: ClothPreview) {
                         }
                         val slot = Offset(slotX, size.height * 0.05f)
                         val boxW = if (body) size.width * 0.5f else size.width * 0.25f
-                        // Rotate back to the seam frame: cloth x was the piece's length, so it becomes screen y.
-                        val k = minOf(boxW / h, size.height * 0.9f / w)
+                        val k = minOf(boxW / w, size.height * 0.9f / h)
                         fun o(p: DrawPoint) =
-                            slot + Offset((p.y - ys.min()).toFloat() * k, (p.x - xs.min()).toFloat() * k)
-                        drawPiece(piece.outline.map(::o), piece.hem?.let { o(it.first) to o(it.second) }, null)
+                            slot + Offset((p.x - xs.min()).toFloat() * k, (p.y - ys.min()).toFloat() * k)
+                        drawPiece(
+                            piece.garmentOutline.map(::o), piece.garmentHem?.let { o(it.first) to o(it.second) }, null,
+                        )
                     }
                 }
             }

@@ -12,7 +12,9 @@ import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.fakes.Canned
 import kotlin.math.roundToLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -20,6 +22,7 @@ import kotlinx.coroutines.launch
 internal data class OptionsState(
     val board: OptionBoard? = null,
     val computing: Boolean = false,
+    val failed: Boolean = false,
     val selected: VariantId? = null,
     val compareWith: VariantId? = null,
 )
@@ -42,11 +45,26 @@ internal class OptionsViewModel(
     val orderedSleeve: Um get() = Um((order.options.sleeveLength.value * 1000).roundToLong())
 
     fun start() {
-        if (job?.isActive == true || (current.value.board != null && !current.value.computing)) return
+        val snapshot = current.value
+        if (snapshot.computing || snapshot.board != null || snapshot.failed) return
+        current.value = OptionsState(computing = true)
         job = viewModelScope.launch {
-            current.value = current.value.copy(computing = true)
-            planner.board(cloth, order, guard).collect { current.value = current.value.copy(board = it) }
-            current.value = current.value.copy(computing = false)
+            try {
+                planner.board(cloth, order, guard).collect {
+                    ensureActive()
+                    current.value = current.value.copy(board = it)
+                }
+                ensureActive()
+                current.value = current.value.copy(computing = false, failed = current.value.board == null)
+            } catch (cancelled: CancellationException) {
+                // Cancellation of this job must not overwrite its replacement; upstream can also cancel itself.
+                ensureActive()
+                current.value = OptionsState(failed = true)
+                throw cancelled
+            } catch (_: Exception) {
+                ensureActive()
+                current.value = OptionsState(failed = true)
+            }
         }
     }
 
@@ -56,12 +74,21 @@ internal class OptionsViewModel(
         start()
     }
 
-    fun select(id: VariantId) {
-        current.value = current.value.copy(selected = id, compareWith = null)
+    fun select(id: VariantId): Boolean {
+        val snapshot = current.value
+        if (!snapshot.canOpen(id)) return false
+        current.value = snapshot.copy(selected = id, compareWith = null)
+        return true
     }
 
     fun compare(id: VariantId?) {
-        current.value = current.value.copy(compareWith = id?.takeIf { it != current.value.selected })
+        val snapshot = current.value
+        current.value = snapshot.copy(compareWith = id?.takeIf { it != snapshot.selected && snapshot.canOpen(it) })
+    }
+
+    private fun OptionsState.canOpen(id: VariantId): Boolean {
+        val verdict = board?.variants?.singleOrNull { it.variant.id == id }?.verdict ?: return false
+        return OptionBoardPresenter.tone(verdict).hasLayout
     }
 
     private companion object {

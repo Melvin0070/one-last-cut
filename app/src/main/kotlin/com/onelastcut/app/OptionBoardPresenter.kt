@@ -2,6 +2,7 @@ package com.onelastcut.app
 
 import com.onelastcut.core.model.Change
 import com.onelastcut.core.model.ClothRecord
+import com.onelastcut.core.model.Layout
 import com.onelastcut.core.model.OptionBoard
 import com.onelastcut.core.model.Piece
 import com.onelastcut.core.model.PieceId
@@ -13,6 +14,7 @@ import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Variant
 import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.Verdict
+import java.math.BigDecimal
 
 /** The five words of UX spec section 4, ordered as the board sorts them. */
 internal enum class VerdictTone(val word: String) {
@@ -20,7 +22,10 @@ internal enum class VerdictTone(val word: String) {
     FITS_JOIN("FITS WITH 1 JOIN"),
     NOT_DECIDED("NOT DECIDED"),
     TIGHT("TOO TIGHT"),
-    NO_FIT("NO FIT"),
+    NO_FIT("NO FIT");
+
+    val hasLayout: Boolean get() = this == FITS || this == FITS_JOIN
+    val canRetry: Boolean get() = this == NOT_DECIDED || this == TIGHT
 }
 
 internal data class OptionRow(
@@ -43,7 +48,8 @@ internal data class BoardView(
     val rows: List<OptionRow>,
     val relaxations: List<RelaxationRow>,
     val computing: Boolean,
-    val doneCount: Int,
+    val decidedCount: Int,
+    val canRetry: Boolean,
     val nothingFits: Boolean,
 )
 
@@ -53,16 +59,25 @@ internal data class BoardView(
  */
 internal object OptionBoardPresenter {
     fun tone(verdict: Verdict): VerdictTone = when (verdict) {
-        is Verdict.Fits -> if (verdict.basis.proof == Proof.SAFE_LAYOUT) VerdictTone.FITS else VerdictTone.NOT_DECIDED
-        is Verdict.FitsWithJoin ->
-            if (verdict.basis.proof == Proof.SAFE_LAYOUT) VerdictTone.FITS_JOIN else VerdictTone.NOT_DECIDED
-        is Verdict.Tight -> VerdictTone.TIGHT
+        is Verdict.Fits -> fitTone(verdict.basis, verdict.layout, VerdictTone.FITS)
+        is Verdict.FitsWithJoin -> fitTone(verdict.basis, verdict.layout, VerdictTone.FITS_JOIN)
+        is Verdict.Tight ->
+            if (verdict.basis.proof == Proof.NONE_ON_GRID) VerdictTone.TIGHT else VerdictTone.NOT_DECIDED
         is Verdict.NoFit ->
             if (verdict.basis.proof == Proof.NONE_ANYWHERE) VerdictTone.NO_FIT else VerdictTone.NOT_DECIDED
         is Verdict.Unresolved -> VerdictTone.NOT_DECIDED
     }
 
-    fun present(board: OptionBoard, cloth: ClothRecord?, orderedSleeve: Um?, computing: Boolean): BoardView {
+    private fun fitTone(basis: SearchBasis, layout: Layout, fit: VerdictTone): VerdictTone =
+        if (basis.proof == Proof.SAFE_LAYOUT && layout.placements.isNotEmpty()) fit else VerdictTone.NOT_DECIDED
+
+    fun present(
+        board: OptionBoard,
+        cloth: ClothRecord?,
+        orderedSleeve: Um?,
+        computing: Boolean,
+        sample: Boolean = false,
+    ): BoardView {
         val asked = board.asOrdered
         val askedTone = tone(asked)
         val rows = board.variants.map { result ->
@@ -72,35 +87,43 @@ internal object OptionBoardPresenter {
                 name = variantName(result.variant, orderedSleeve),
                 tone = t,
                 figure = figure(result.verdict, t),
-                basis = basisLine(result.verdict.basis, cloth),
-                fix = smallestChange(result.verdict, orderedSleeve),
-                showsLayout = t == VerdictTone.FITS || t == VerdictTone.FITS_JOIN,
+                basis = basisLine(result.verdict.basis, cloth, sample),
+                fix = if (t == VerdictTone.TIGHT || t == VerdictTone.NO_FIT) {
+                    suggestedChange(result.verdict, result.variant.sleeveLength)
+                } else {
+                    null
+                },
+                showsLayout = t.hasLayout,
             )
         }.sortedWith(compareBy({ it.tone.ordinal }, { shortfallOf(board, it.id) }))
         val relaxations = board.relaxations.map {
             val t = tone(it.verdict)
             RelaxationRow(
-                changeText(it.change, orderedSleeve), t, figure(it.verdict, t), basisLine(it.verdict.basis, cloth),
+                changeText(it.change, orderedSleeve), t, figure(it.verdict, t), basisLine(it.verdict.basis, cloth, sample),
             )
         }
-        val askedFits = askedTone == VerdictTone.FITS || askedTone == VerdictTone.FITS_JOIN
-        val nothingFits = !computing && !askedFits &&
-            rows.none { it.showsLayout }
+        val nothingFits = !computing && cloth?.partial != true && askedTone == VerdictTone.NO_FIT &&
+            rows.all { it.tone == VerdictTone.NO_FIT }
+        val canRetry = !computing &&
+            (askedTone.canRetry || rows.any { it.tone.canRetry } || relaxations.any { it.tone.canRetry })
         return BoardView(
             asAsked = "As asked",
             asAskedTone = askedTone,
             asAskedFigure = figure(asked, askedTone),
-            asAskedBasis = basisLine(asked.basis, cloth),
+            asAskedBasis = basisLine(asked.basis, cloth, sample),
             rows = rows,
             relaxations = relaxations,
             computing = computing,
-            doneCount = board.variants.size,
+            decidedCount = rows.count { !it.tone.canRetry },
+            canRetry = canRetry,
             nothingFits = nothingFits,
         )
     }
 
     fun figure(verdict: Verdict, tone: VerdictTone): String = when {
         tone == VerdictTone.NOT_DECIDED && verdict is Verdict.Unresolved -> reasonText(verdict.reason)
+        tone == VerdictTone.NOT_DECIDED && (verdict is Verdict.Fits || verdict is Verdict.FitsWithJoin) ->
+            "No verified layout to show"
         tone == VerdictTone.NOT_DECIDED -> "Search not finished"
         verdict is Verdict.Fits -> "Room to spare: ${inchesDown(verdict.minClearance)}"
         verdict is Verdict.FitsWithJoin -> "Join: ${wornText(verdict.join.wornKey)}"
@@ -110,35 +133,38 @@ internal object OptionBoardPresenter {
         else -> ""
     }
 
-    fun smallestChange(verdict: Verdict, orderedSleeve: Um?): String? {
+    private fun suggestedChange(verdict: Verdict, sleeve: Um): String? {
         val diagnostics = when (verdict) {
             is Verdict.Tight -> verdict.diagnostics
             is Verdict.NoFit -> verdict.diagnostics
             else -> return null
         }
         return diagnostics.filterIsInstance<Shortfall.NeedsChange>().firstOrNull()
-            ?.let { "Fits if: ${changeText(it.change, orderedSleeve).replaceFirstChar(Char::lowercase)}" }
+            ?.let { "Suggested change: ${changeText(it.change, sleeve).replaceFirstChar(Char::lowercase)}" }
     }
 
     fun changeText(change: Change, orderedSleeve: Um?): String = when (change) {
         is Change.ShortenSleeve -> orderedSleeve?.takeIf { it.value > change.to.value }
-            ?.let { "Shorten sleeve by ${inchesUp(Um(it.value - change.to.value))}" }
-            ?: "Shorten sleeve to ${inchesDown(change.to)}"
-        is Change.NarrowSideAllowance -> "Narrow side allowance to ${inchesDown(change.to)}"
+            ?.let { "Shorten sleeve by ${exactLength(Um(it.value - change.to.value))}" }
+            ?: "Shorten sleeve to ${exactLength(change.to)}"
+        is Change.NarrowSideAllowance -> "Narrow side allowance to ${exactLength(change.to)}"
         is Change.AllowCrossGrain -> "Allow ${pretty(change.pieceId.value)} across the grain"
         is Change.ReleaseBorder -> "Drop the border on the ${pretty(change.border.value)}"
         is Change.AllowJoin -> "Allow a join at the ${pretty(change.join.value)}"
     }
 
     /** Spec section 4 basis line. Photo error is the worst outline uncertainty the reader reported, never a guess. */
-    fun basisLine(basis: SearchBasis, cloth: ClothRecord?): String {
-        val turns = if (basis.turns.size <= 1) {
-            "no turning"
-        } else {
-            "turns " + basis.turns.sortedBy { it.ordinal }.joinToString(" ") { degrees(it) }
+    fun basisLine(basis: SearchBasis, cloth: ClothRecord?, sample: Boolean = false): String {
+        val turns = when (basis.turns) {
+            emptySet<Turn>() -> "turns unknown"
+            setOf(Turn.DEG_0) -> "no turning"
+            else -> "turns " + basis.turns.sortedBy { it.ordinal }.joinToString(" ") { degrees(it) }
         }
         val parts = mutableListOf("${mmText(basis.grid)} grid", turns, "margin ${mmText(basis.guard)}")
-        if (cloth != null) {
+        if (sample) {
+            parts += "canned inputs"
+            parts += "not measured"
+        } else if (cloth != null) {
             val error = cloth.outline.uncertainty.maxOfOrNull { it.value }
             parts += if (error != null) "photo error ${oneDecimal(error)} mm" else "photo error unknown"
             parts += when (cloth.captureMode.name) {
@@ -146,16 +172,16 @@ internal object OptionBoardPresenter {
                 "CLASSIC" -> "classic read"
                 else -> "hand traced"
             }
-            if (cloth.partial) parts += "PART OF CLOTH"
         } else {
             parts += "photo error unknown"
         }
+        if (cloth?.partial == true) parts += "PART OF CLOTH"
         return parts.joinToString(" · ")
     }
 
     fun variantName(variant: Variant, orderedSleeve: Um?): String {
         val sleeve = if (orderedSleeve != null && variant.sleeveLength != orderedSleeve) {
-            "Sleeve ${inchesDown(variant.sleeveLength)}"
+            "Sleeve ${exactLength(variant.sleeveLength)}"
         } else {
             "Sleeve as asked"
         }
@@ -211,7 +237,14 @@ internal object OptionBoardPresenter {
     fun inchesDown(um: Um): String = eighths(um.value / EIGHTH_UM)
 
     /** Shortfalls are rounded up to the eighth so the screen never understates what is missing. */
-    fun inchesUp(um: Um): String = eighths((um.value + EIGHTH_UM - 1) / EIGHTH_UM)
+    fun inchesUp(um: Um): String = eighths(um.value / EIGHTH_UM + if (um.value % EIGHTH_UM > 0) 1 else 0)
+
+    // A rounded target might describe a different change from the one the planner checked.
+    private fun exactLength(um: Um): String = if (um.value % EIGHTH_UM == 0L) {
+        inchesDown(um)
+    } else {
+        "${BigDecimal.valueOf(um.value, 3).stripTrailingZeros().toPlainString()} mm"
+    }
 
     private fun eighths(count: Long): String {
         val whole = count / 8

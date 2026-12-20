@@ -8,16 +8,17 @@ import com.onelastcut.core.model.VariantId
 
 @Composable
 internal fun OptionsRoute(options: OptionsViewModel, navigation: FirstRunViewModel) {
-    LaunchedEffect(Unit) { options.start() }
+    LaunchedEffect(options) { options.start() }
     val state by options.state.collectAsState()
-    val view = state.board?.let {
-        OptionBoardPresenter.present(it, options.cloth, options.orderedSleeve, state.computing)
+    val snapshot = state
+    val view = snapshot.board?.let {
+        OptionBoardPresenter.present(it, options.cloth, options.orderedSleeve, snapshot.computing, sample = true)
     }
     OptionBoardScreen(
         view = view,
+        failed = snapshot.failed,
         onOpen = {
-            options.select(it)
-            navigation.openSampleDetail()
+            if (options.select(it)) navigation.openSampleDetail()
         },
         onRetry = options::retry,
         onChangeOrder = null,
@@ -28,15 +29,17 @@ internal fun OptionsRoute(options: OptionsViewModel, navigation: FirstRunViewMod
 @Composable
 internal fun DetailRoute(options: OptionsViewModel, navigation: FirstRunViewModel) {
     val state by options.state.collectAsState()
-    val board = state.board
-    val view = board?.let { OptionBoardPresenter.present(it, options.cloth, options.orderedSleeve, state.computing) }
-    val selected = state.selected ?: view?.rows?.firstOrNull { it.showsLayout }?.id
+    val snapshot = state
+    val board = snapshot.board
+    val view = board?.let {
+        OptionBoardPresenter.present(it, options.cloth, options.orderedSleeve, snapshot.computing, sample = true)
+    }
     fun detail(id: VariantId?): DetailView? {
-        val row = view?.rows?.firstOrNull { it.id == id } ?: return null
-        val result = board.variants.first { it.variant.id == id }
+        val row = view?.rows?.singleOrNull { it.id == id && it.showsLayout } ?: return null
+        val result = board?.variants?.singleOrNull { it.variant.id == id } ?: return null
         return DetailView(row, ClothPreviewBuilder.build(result.verdict, result.variant, options.pieces, options.cloth))
     }
-    val primary = detail(selected)
+    val primary = detail(snapshot.selected)
     if (view == null || primary == null) {
         // Nothing selected yet (or the board is gone): fall back to the board instead of drawing an empty detail.
         LaunchedEffect(Unit) { navigation.back() }
@@ -44,7 +47,7 @@ internal fun DetailRoute(options: OptionsViewModel, navigation: FirstRunViewMode
     }
     OptionDetailScreen(
         primary = primary,
-        second = detail(state.compareWith),
+        second = detail(snapshot.compareWith),
         candidates = view.rows,
         onCompare = options::compare,
         onShowCustomer = null,
