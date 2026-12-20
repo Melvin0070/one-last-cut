@@ -34,6 +34,7 @@ class CameraXLiveSession internal constructor(
     private val onTimeout: (Refused) -> Unit,
     private val providerRequest: CameraXProviderRequest?,
     private val clock: () -> Long,
+    private val onFailed: (CameraFailure) -> Unit = {},
 ) : AutoCloseable {
     constructor(
         context: Context,
@@ -69,8 +70,11 @@ class CameraXLiveSession internal constructor(
     private val timer = object : Runnable {
         override fun run() {
             if (!running) return
-            if (session?.state?.value is CameraSessionState.Failed) {
+            val failed = session?.state?.value as? CameraSessionState.Failed
+            if (failed != null) {
                 stop()
+                // Without this a waiting owner never learns that permission, binding or the camera failed.
+                onFailed(failed.reason)
                 return
             }
             gate.tick()

@@ -43,3 +43,22 @@ Before closing #34, wire the actual capture screen and on a handset timestamp sc
 Fake-clock tests prove one automatic signal at exactly 500 ms for the supplied processed-frame schedule, no early signal, resets for each blocking gate and unavailable evidence, stale-result rejection, manual arbitration and no-frame timeout. A Robolectric test delivers synthetic frames through the installed CameraX analyzer and checks one shutter at that boundary. This does not measure phone latency: at a real stream's cadence the first eligible frame can arrive after 500 ms. It does not prove pixel measurements, camera performance or physical gate correctness.
 
 Still required before closing #35: production pixel/sensor facts evaluation (architecture §5.2–5.3), app screen and gate-chip/coaching integration, shutter vibration/click, gate/run-log and immutable-still/audit handoff, recorded failing device clips for each gate, and measured all-green-to-shutter timing on the handset. No recorded clip or device timing is fabricated here. This builds on #34's merged camera implementation; #34's device release-timing check remains pending.
+
+# Capture controller (T-403 wiring)
+
+`CameraCaptureController` implements the shared `CaptureController` on `CameraXLiveSession`, so `AppGraph` can replace `FakeCaptureController` without an Activity:
+
+```kotlin
+CameraCaptureController(gateSource: CaptureGateSource, stillSink: CaptureStillSink)
+// optional: analysisExecutor, storageDispatcher (Dispatchers.IO), newCaptureId (random UUID)
+```
+
+`stillSink` persists the original JPEG (in the app, `PrivateStillSaver` bound to the current order, mapping its refusals to a `Refused`). `gateSource` supplies per-frame gate facts; until a pixel evaluator exists, `UnavailableGateEvidence` reports every frame as unavailable, so the automatic shutter never fires and an attempt ends only by manual shutter (still audited by rectify), a camera failure or the 60 s timeout.
+
+The camera runs only while a screen is attached, the controller is started and the screen is resumed. A Compose screen requests CAMERA permission, hosts a `PreviewView`, calls `attach(CaptureScreen(context, lifecycleOwner, previewView.surfaceProvider))` when it enters composition and closes the returned handle on dispose. Its shutter button calls `manualShutter()`. Pause and detach release the camera and cancel a waiting `capture()` with the cancelled refusal; resume rebinds while started.
+
+`start(config)` begins an attempt and `gates` follows its live gate (empty and not ready when evidence is unavailable or nothing is bound). The next `capture()` returns that attempt's outcome: a `Still` from the automatic or manual shutter carrying the gates at shutter, the partial declaration and `manualShutter`, or a `Refused` for a camera failure (`CameraFailure.refusal()`, keys resolved by `captureTextResource`), a storage refusal or the gate timeout. A consumed attempt is replaced on the next `capture()`. `stop()` unbinds inside the call and cancels a waiting capture; a later capture refuses as not ready instead of suspending. Cancelling `capture()` releases the binding.
+
+Metadata the transport does not read is reported as unknown: camera id `"unreported"`, distortion correction `UNAVAILABLE`, intrinsics `ASSUMED`, and null exposure, ISO, focus, focal length and stabilisation. Reading the bound camera id and capture results needs Camera2 interop that is not wired yet.
+
+The Robolectric regressions drive the real `CameraXLiveSession` through a fake CameraX bridge with synthetic frames and stills. Nothing here has run against a real camera; release latency on a handset remains unmeasured.
