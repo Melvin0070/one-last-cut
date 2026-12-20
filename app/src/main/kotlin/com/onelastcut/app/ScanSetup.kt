@@ -64,6 +64,7 @@ internal fun ScanImage(photo: Bitmap?, corners: List<ImageFraction>) {
 internal fun ScanSetup(model: LiveOrders, close: () -> Unit) {
     BackHandler { if (!model.busy) close() }
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     var export by rememberSaveable { mutableStateOf<MarkerKitSave?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
@@ -95,13 +96,13 @@ internal fun ScanSetup(model: LiveOrders, close: () -> Unit) {
             when (val result = setup.solve()) {
                 is SurveyResult.Solved -> model.configure(setup, close)
                 is SurveyResult.Refused -> error = when (val reason = result.action) {
-                    is SurveyAction.Reprint -> context.getString(R.string.live_reprint, reason.tag.value)
-                    is SurveyAction.EnterCheckBar -> context.getString(R.string.live_bar_error, reason.tag.value)
+                    is SurveyAction.Reprint -> resources.getString(R.string.live_reprint, reason.tag.value)
+                    is SurveyAction.EnterCheckBar -> resources.getString(R.string.live_bar_error, reason.tag.value)
                     is SurveyAction.EnterDistance -> {
                         val pair = reason.pair.name.replace('_', '–')
-                        context.getString(R.string.live_distance_error, pair)
+                        resources.getString(R.string.live_distance_error, pair)
                     }
-                    else -> context.getString(R.string.live_disagree)
+                    else -> resources.getString(R.string.live_disagree)
                 }
             }
         }, !model.busy) { Text(stringResource(R.string.live_table_save)) }
