@@ -1,14 +1,22 @@
 package com.onelastcut.core.drafting
 
+import com.onelastcut.core.model.AllowanceClass
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.CaptureMode
 import com.onelastcut.core.model.ClothRecord
+import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.DraftPoint
+import com.onelastcut.core.model.DraftResult
+import com.onelastcut.core.model.EdgeAllowances
 import com.onelastcut.core.model.Flaw
 import com.onelastcut.core.model.FlawId
 import com.onelastcut.core.model.FlawSource
+import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.Layout
+import com.onelastcut.core.model.MarkingStep
 import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.Order
+import com.onelastcut.core.model.OrderOptions
 import com.onelastcut.core.model.Piece
 import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.Placement
@@ -67,12 +75,92 @@ class FlatGuidanceBuilderTest {
     }
 
     @Test
+    fun `size M patti marks replay rigidly but a complete blouse gives no partial plan`() {
+        for (mode in CurveMode.entries) {
+            val drafter = TemplateDrafter.bundledPlainDartedBlouse()
+            val pieces = assertIs<DraftResult.Drafted>(drafter.draft(blouseOrder(mode))).pieces
+            val patti = pieces.filter { it.name == "patti" }
+            assertEquals(4, patti.size)
+            val poses = patti.mapIndexed { i, strip ->
+                val at = pt(10, 40 + 24L * i)
+                Placement(strip.id, Turn.DEG_0, false, at.shifted(1000, -1200), 1)
+            }
+            val strips = layout.copy(placements = poses)
+            val steps = assertIs<GuidanceResult.Ready>(builder.build(cloth, strips, patti)).plan.steps
+            assertEquals(patti.map { it.id }, steps.takeLast(4).map { it.pieceId })
+            assertTrue(steps.takeLast(4).all { it.kind == StepKind.CUT })
+            assertTrue(steps.dropLast(4).none { it.kind == StepKind.CUT })
+            for ((i, strip) in patti.withIndex()) {
+                val marks = steps.filter { it.pieceId == strip.id }
+                val across = 40 + 24L * i
+                val anchor = marks.single { it.kind == StepKind.ANCHOR }.readFrom(pt(0, 0))
+                // Architecture 05 §5.1 size M: patti has no allowance, 2½ in wide and W/4 + 1 = 8½ in long.
+                assertEquals(pt(10, across - 20), anchor)
+                assertEquals(
+                    listOf(pt(10, across - 20), pt(78, across - 20), pt(78, across), pt(10, across)),
+                    marks.filter { it.kind == StepKind.POINT }.map { it.readFrom(anchor) },
+                )
+                val allowances = marks.filter { it.kind == StepKind.ALLOWANCE }
+                assertEquals(List(4) { 0 }, allowances.map { it.distances.single().count })
+            }
+            assertEquals(GuidanceResult.Refused(GuidanceRefusal.GEOMETRY), builder.build(cloth, strips, patti.drop(1)))
+            val bodiesAndSleeves = (pieces - patti.toSet()).map {
+                Placement(it.id, Turn.DEG_0, false, pt(90, 50), 1)
+            }
+            val blouse = strips.copy(placements = poses + bodiesAndSleeves)
+            assertEquals(GuidanceResult.Refused(GuidanceRefusal.UNSUPPORTED), builder.build(cloth, blouse, pieces))
+            assertTrue(builder.marking(cloth, blouse, pieces).steps.isEmpty())
+        }
+    }
+
+    @Test
+    fun `nearest eighth replay refuses a diagonal shift greater than two millimetres`() {
+        val offTape = layout.copy(placements = layout.placements.map { it.copy(at = it.at.shifted(1500, 1500)) })
+        assertEquals(GuidanceResult.Refused(GuidanceRefusal.OFF_TAPE), builder.build(cloth, offTape, listOf(piece)))
+    }
+
+    @Test
+    fun `safe original refuses when snap loses exact flaw clearance`() {
+        val shifted = layout.copy(placements = layout.placements.map { it.copy(at = it.at.shifted(1, 0)) })
+        // Table x of cut's original left edge minus 10 mm. Snapping reduces the gap by 1 µm.
+        val right = 40 * EIGHTH_MM + 0.001
+        val flaw = Polygon(
+            listOf(right - 5 to 185.0, right to 185.0, right to 190.0, right - 5 to 190.0)
+                .map { (x, y) -> PointMm(Mm(x), Mm(y)) },
+        )
+        assertIs<GuidanceResult.Ready>(builder.build(cloth, shifted, listOf(piece)))
+        val flawed = cloth.copy(flaws = listOf(Flaw(FlawId("snap"), flaw, null, FlawSource.TAILOR)))
+        assertEquals(
+            GuidanceResult.Refused(GuidanceRefusal.NOT_VERIFIED),
+            builder.build(flawed, shifted, listOf(piece)),
+        )
+    }
+
+    @Test
+    fun `a hole can block a tape path without blocking the cut`() {
+        val hole = UncertainPolygon(shift(rect(10, 10, 12, 12)).vertices, List(4) { Mm(0.0) })
+        assertEquals(
+            GuidanceResult.Refused(GuidanceRefusal.REFERENCES),
+            builder.build(cloth.copy(holes = listOf(hole)), layout, listOf(piece)),
+        )
+    }
+
+    @Test
+    fun `one-way cloth refuses a reversed piece`() {
+        val reversed = layout.copy(placements = listOf(Placement(id, Turn.DEG_180, false, pt(64, 50), 1)))
+        assertIs<GuidanceResult.Ready>(builder.build(cloth, reversed, listOf(piece)))
+        assertEquals(
+            GuidanceResult.Refused(GuidanceRefusal.NOT_VERIFIED),
+            builder.build(cloth.copy(oneWay = true), reversed, listOf(piece)),
+        )
+    }
+
+    @Test
     fun `an unsafe or unverifiable layout gives no steps`() {
         val flawed = cloth.copy(
             flaws = listOf(Flaw(FlawId("f1"), shift(rect(50, 52, 54, 56)), null, FlawSource.TAILOR)),
         )
-        // A guard-grown flaw ring may be too complex to re-check exactly, which is also a refusal.
-        assertIs<GuidanceResult.Refused>(builder.build(flawed, layout, listOf(piece)))
+        assertEquals(GuidanceResult.Refused(GuidanceRefusal.NOT_VERIFIED), builder.build(flawed, layout, listOf(piece)))
         assertTrue(builder.marking(flawed, layout, listOf(piece)).steps.isEmpty())
 
         val offCloth = Layout(listOf(Placement(id, Turn.DEG_0, false, pt(178, 58), 1)), emptyList(), null)
@@ -103,11 +191,43 @@ class FlatGuidanceBuilderTest {
         val curved = piece.copy(draftPoints = piece.draftPoints.map { it.copy(textKey = "mark.curve_point") })
         assertIs<GuidanceResult.Refused>(builder.build(cloth, layout, listOf(curved)))
     }
+
+    private fun blouseOrder(mode: CurveMode): Order {
+        fun inch(value: Double) = Mm(value * 25.4)
+        return Order(
+            "blouse.plain_darted",
+            mapOf("B" to 36.0, "W" to 30.0, "SH" to 14.0, "BL" to 14.0, "SG" to 11.0, "FND" to 7.0, "BND" to 5.5)
+                .mapValues { inch(it.value) },
+            OrderOptions(
+                inch(8.0), emptyList(), setOf("patti"), emptySet(), setOf(FoldScheme.FLAT),
+                false, mode, emptySet(), emptyList(),
+            ),
+            EdgeAllowances(
+                mapOf(
+                    AllowanceClass.SIDE to inch(1.5), AllowanceClass.HEM to inch(1.5),
+                    AllowanceClass.SHOULDER to inch(0.5), AllowanceClass.ARMHOLE to inch(0.5),
+                    AllowanceClass.NECK to inch(0.25),
+                ),
+            ),
+            emptySet(),
+        )
+    }
 }
 
 private const val EIGHTH_MM = 3.175
 
 private fun pt(x: Long, y: Long) = PointUm(Um(x * 3175), Um(y * 3175))
+
+private fun PointUm.shifted(dx: Long, dy: Long) = PointUm(Um(x.value + dx), Um(y.value + dy))
+
+private fun MarkingStep.readFrom(origin: PointUm): PointUm {
+    assertEquals(2, distances.size)
+    val (along, across) = distances.map {
+        assertEquals(TapeUnit.EIGHTH_INCH, it.unit)
+        it.count.toLong() * 3175
+    }
+    return origin.shifted(along, across)
+}
 
 private fun rect(x0: Long, y0: Long, x1: Long, y1: Long) = Polygon(
     listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1).map { (x, y) -> PointMm(Mm(x * EIGHTH_MM), Mm(y * EIGHTH_MM)) },

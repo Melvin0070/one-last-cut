@@ -1,13 +1,9 @@
 package com.onelastcut.core.drafting
 
-import com.onelastcut.core.geometry.OffsetResult
-import com.onelastcut.core.geometry.PolygonRegionUm
 import com.onelastcut.core.geometry.TransformResult
 import com.onelastcut.core.geometry.TransformUm
-import com.onelastcut.core.geometry.offset
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.ClothRecord
-import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.GuidanceBuilder
 import com.onelastcut.core.model.Layout
 import com.onelastcut.core.model.LineUm
@@ -19,13 +15,10 @@ import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.PrintRepeat
 import com.onelastcut.core.model.Problem
-import com.onelastcut.core.model.Proof
-import com.onelastcut.core.model.SearchBasis
 import com.onelastcut.core.model.SolvePiece
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VecUm
-import com.onelastcut.core.model.Verdict
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToLong
@@ -42,10 +35,11 @@ sealed interface GuidanceResult {
  * The production [GuidanceBuilder] for flat, single-layer layouts of rectangular pieces.
  *
  * It does not trust the layout it is given. It rebuilds the solve problem from the cloth record with the shop's
- * [baseGuard], [pieceGap] and [grid], then the marking renderer re-checks every placement exactly (cloth clearance,
- * flaws, piece gap) after rounding to the tape. Anything it cannot verify is refused, never approximated.
+ * [baseGuard], [pieceGap] and [grid], then checks every cut both before and after tape replay. Only a rigid anchor
+ * shift within 2 mm is allowed; seam and allowance dimensions must already be exact eighths. No missing pieces
+ * are silently skipped. The caller must supply the complete intended set of pieces, not an order with implicit pieces.
  * The interface returns a plain [MarkingPlan], so a refusal there is a plan with no steps; call [build] for the reason.
- * Folds, borders, print repeats, joins and curved or darted pieces are not yet supported and are refused.
+ * Folds, borders, print repeats, joins and curved or darted pieces are outside this path's scope.
  */
 class FlatGuidanceBuilder(
     private val baseGuard: Um,
@@ -73,21 +67,15 @@ class FlatGuidanceBuilder(
         val seamToSolver = TransformUm(Turn.DEG_270)
         val solve = pieces.map { piece ->
             val cut = piece.cutLine.vertices.exactRing(seamToSolver) ?: return refuse(GuidanceRefusal.GEOMETRY)
-            SolvePiece(piece.id, cut, piece.turns, emptyList(), null, null)
+            val turns = if (cloth.oneWay) piece.turns intersect setOf(Turn.DEG_0) else piece.turns
+            if (turns.isEmpty()) return refuse(GuidanceRefusal.NOT_VERIFIED)
+            SolvePiece(piece.id, cut, turns, emptyList(), null, null)
         }
         val problem = Problem(
-            stock.outline, stock.holes, stock.guards, stock.flaws, emptyList(), PrintRepeat.None, solve, pieceGap,
+            stock.outline, stock.holes, stock.guards, emptyList(), emptyList(), PrintRepeat.None, solve, pieceGap,
             grid, emptyList(),
         )
-        // The renderer demands a verified flat fit. This is a claim it re-checks, not one it trusts.
-        val claim = Verdict.Fits(
-            layout, FoldScheme.FLAT, Um(0), null,
-            SearchBasis(
-                grid, pieces.flatMap { it.turns }.toSet(), stock.guards.maxBy { it.value }, pieceGap,
-                Proof.SAFE_LAYOUT, 0, 0, 0,
-            ),
-        )
-        return when (val rendered = buildVerifiedFlatMarking(problem, claim, pieces, references)) {
+        return when (val rendered = replayFlatRectangles(problem, layout, pieces, references, stock.rawFlaws, baseGuard)) {
             is FlatMarkingResult.Ready -> GuidanceResult.Ready(rendered.plan)
             is FlatMarkingResult.Refused -> refuse(
                 when (rendered.reason) {
@@ -105,7 +93,7 @@ class FlatGuidanceBuilder(
         val outline: PolygonUm,
         val holes: List<PolygonUm>,
         val guards: List<Um>,
-        val flaws: List<PolygonUm>,
+        val rawFlaws: List<PolygonUm>,
     )
 
     private fun ClothRecord.stock(): Stock? {
@@ -122,7 +110,7 @@ class FlatGuidanceBuilder(
             turn,
             VecUm(frame.translation.dx.exactUm() ?: return null, frame.translation.dy.exactUm() ?: return null),
         )
-        if (holes.size + flaws.size > 64) return null
+        if (holes.size > 64 || flaws.size > 64 - holes.size) return null
         val outline = this.outline.vertices.exactRing(transform) ?: return null
         val holes = this.holes.map { it.vertices.exactRing(transform) ?: return null }
         val guards = (listOf(this.outline) + this.holes).flatMap { boundary ->
@@ -133,13 +121,9 @@ class FlatGuidanceBuilder(
                 Um(baseGuard.value + ceil(margin).toLong()).takeIf { it.value <= LIMIT } ?: return null
             }
         }
-        // As in planning: flaws are grown by the base guard and must stay a single ring.
-        val flaws = flaws.map { flaw ->
-            val raw = flaw.polygon.vertices.exactRing(transform) ?: return null
-            val grown = (PolygonRegionUm(raw).offset(baseGuard) as? OffsetResult.Offset)?.regions?.singleOrNull()
-            grown?.takeIf { it.holes.isEmpty() }?.outer ?: return null
-        }
-        return Stock(outline, holes, guards, flaws)
+        // Rounded offset polygons are search obstacles, not exact flaw clearances.
+        val rawFlaws = flaws.map { it.polygon.vertices.exactRing(transform) ?: return null }
+        return Stock(outline, holes, guards, rawFlaws)
     }
 
     private companion object {
