@@ -60,6 +60,7 @@ internal class FirstRunViewModel(private val preferences: SharedPreferences) : V
 
     fun openSettings() = show(StoryRoute.SETTINGS)
     fun openOrders() = show(StoryRoute.ORDERS)
+    fun openProbe() = show(StoryRoute.PROBE)
 
     fun openLog() {
         logReturn = current.value.route
@@ -93,6 +94,7 @@ internal class FirstRunViewModel(private val preferences: SharedPreferences) : V
             StoryRoute.DETAIL -> StoryRoute.OPTIONS
             StoryRoute.LOG -> logReturn
             StoryRoute.ORDERS -> StoryRoute.SETTINGS
+            StoryRoute.PROBE -> StoryRoute.SETTINGS
             else -> if (current.value.completed) StoryRoute.HOME else StoryRoute.KIT
         },
     )

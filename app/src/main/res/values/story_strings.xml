@@ -49,7 +49,7 @@
     <string name="story_log_title">Run log</string>
     <string name="story_log_body">No diagnostics recorded by this navigation rehearsal. Placeholder: capture gates, residual, guard band, mode, model, backend, fallback, timing, solver nodes and three-mode comparison. No performance evidence or export generated.</string>
     <string name="story_probe_title">Phone check</string>
-    <string name="story_probe_body">Placeholder: SoC, RAM, page size, Android, camera capabilities, backend self-tests and offline voices. No device probe or self-test ran. No internet permission is requested.</string>
+    <string name="story_probe_body">SoC, RAM, page size, Android, camera capabilities, ML backends and offline voices, read from this phone.</string>
     <string name="story_kit_export_title">Table marker kit</string>
     <string name="story_kit_export_body">Save the existing marker PDF on this device.</string>
     <string name="story_solver_title">Sample geometry</string>

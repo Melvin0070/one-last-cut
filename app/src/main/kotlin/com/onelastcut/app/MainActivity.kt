@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { OptionsViewModel((application as OneLastCutApp).graph.planner) } }
     }
     private val ordersTimeline: OrdersTimelineViewModel by viewModels()
+    private val probeViewModel: ProbeViewModel by viewModels()
     private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
 
     private fun chooseMarkerKitDestination() {
@@ -126,6 +127,20 @@ class MainActivity : ComponentActivity() {
                     StoryRoute.KIT_EXPORT -> {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
+                    }
+                    StoryRoute.PROBE -> {
+                        val probe by probeViewModel.state.collectAsState()
+                        ProbeScreen(
+                            probe, probeViewModel::run,
+                            onExport = { text ->
+                                try {
+                                    startActivity(probeShareIntent(text))
+                                } catch (_: ActivityNotFoundException) {
+                                    // No share target: the values stay on screen.
+                                }
+                            },
+                            onBack = firstRun::back,
+                        )
                     }
                     StoryRoute.ORDERS -> OrdersTimelineScreen(ordersTimeline.timeline, firstRun::back)
                     StoryRoute.OPTIONS -> OptionsRoute(options, firstRun)
