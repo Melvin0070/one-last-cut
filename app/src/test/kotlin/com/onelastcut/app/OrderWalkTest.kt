@@ -1,8 +1,18 @@
 package com.onelastcut.app
 
+import com.onelastcut.core.model.CurveMode
+import com.onelastcut.core.model.EnteredNudge
 import com.onelastcut.core.model.EventType
+import com.onelastcut.core.model.FoldScheme
+import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.ModelId
+import com.onelastcut.core.model.Nudge
+import com.onelastcut.core.model.OrderOptions
 import com.onelastcut.core.model.OrderState
+import com.onelastcut.core.model.PieceId
+import com.onelastcut.core.model.Um
+import com.onelastcut.core.model.VecMm
+import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.fakes.Canned
 import com.onelastcut.core.model.fakes.FakeOptionPlanner
 import kotlin.io.path.createTempDirectory
@@ -75,6 +85,17 @@ class OrderWalkTest {
         assertEquals(WalkStep.NO_APPROVABLE_OPTION, steps.last())
         assertEquals(EventType.BOARD_COMPUTED, graph.orders.timeline(id).first().last().type)
         assertEquals(OrderState.DECIDED, graph.orders.order(id).first().state)
+    }
+
+    @Test
+    fun `the order entered event carries the tailor nudge in micrometres`() {
+        val nudge = Nudge(PieceId("front"), "CP", VecMm(Mm(3.175), Mm(-6.35)))
+        val options = OrderOptions(
+            Mm(200.0), emptyList(), emptySet(), emptySet(), setOf(FoldScheme.FLAT), false,
+            CurveMode.ENVELOPE, emptySet(), listOf(nudge),
+        )
+        val entered = with(walk) { options.entered() }
+        assertEquals(listOf(EnteredNudge(PieceId("front"), "CP", VecUm(Um(3_175), Um(-6_350)))), entered.nudges)
     }
 
     @Test
