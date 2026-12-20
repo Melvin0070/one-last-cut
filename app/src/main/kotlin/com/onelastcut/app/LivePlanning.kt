@@ -1,21 +1,25 @@
 package com.onelastcut.app
 
 import com.onelastcut.core.drafting.TemplateDrafter
+import com.onelastcut.core.geometry.ClearanceResult
 import com.onelastcut.core.geometry.PolygonRegionUm
 import com.onelastcut.core.geometry.TransformResult
 import com.onelastcut.core.geometry.TransformUm
 import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.geometry.isSeparatedFrom
+import com.onelastcut.core.geometry.minimumLayoutClearance
 import com.onelastcut.core.model.Budget
 import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.DraftResult
 import com.onelastcut.core.model.FoldScheme
+import com.onelastcut.core.model.Layout
 import com.onelastcut.core.model.Order
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.PrintRepeat
 import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.Proof
+import com.onelastcut.core.model.SearchBasis
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VecUm
@@ -26,6 +30,8 @@ import com.onelastcut.core.planning.draftFoldPair
 import com.onelastcut.core.planning.unfoldFlatFoldPieces
 import com.onelastcut.core.solver.BitLayoutSolver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
@@ -54,7 +60,15 @@ internal data class TapeInput(
 }
 
 @Serializable
-internal data class LiveOption(val shorter: Boolean, val sleeve: String, val fit: Verdict.Fits?, val message: String)
+internal data class LiveOption(
+    val shorter: Boolean,
+    val sleeve: String,
+    val fit: Verdict.Fits?,
+    val message: String,
+    val decision: LiveDecision = if (fit != null) LiveDecision.GRID else LiveDecision.UNKNOWN,
+    val minimumMm: Long = 0,
+    val remainingMm: Long = -1,
+)
 
 internal data class Outline(val id: String, val outline: PolygonUm)
 
@@ -67,15 +81,51 @@ internal object LivePlanning {
     suspend fun solve(input: TapeInput): List<LiveOption> = withContext(Dispatchers.Default) {
         if (input.order(false) == null) return@withContext emptyList()
         val choices = if (input.alternate.isBlank()) listOf(false) else listOf(false, true)
-        choices.map { shorter ->
-            val size = if (shorter) input.alternate else input.values.getValue(OrderField.SLEEVE_LENGTH)
-            val sleeve = checkNotNull(quarterInput(size)).text
-            val problem = problem(input, shorter)
-                ?: return@map LiveOption(shorter, sleeve, null, "Check these measurements")
-            val result = BitLayoutSolver().decide(problem, Budget(8000, 200_000))
-            val fit = (result as? Verdict.Fits)?.takeIf { verified(problem, it) != null }
-            LiveOption(shorter, sleeve, fit, if (fit != null) "Fits" else "Undecided")
+        choices.map { shorter -> async { solveChoice(input, shorter) } }.awaitAll()
+    }
+
+    private suspend fun solveChoice(input: TapeInput, shorter: Boolean): LiveOption {
+        val size = if (shorter) input.alternate else input.values.getValue(OrderField.SLEEVE_LENGTH)
+        val sleeve = checkNotNull(quarterInput(size)).text
+        fun refusal(reason: LiveDecision, minimum: Long = 0) =
+            LiveOption(shorter, sleeve, null, reason.name, reason, minimum)
+
+        val problem = problem(input, shorter) ?: return refusal(LiveDecision.DRAFT)
+        val start = System.nanoTime()
+        val rectangle = LiveRectangle(problem)
+        rectangle.shortfall()?.let { return refusal(it.first, it.second) }
+        val candidate = rectangle.columns()
+        if (candidate != null) {
+            val outlines = checkLayout(problem, candidate.layout) ?: return refusal(LiveDecision.UNKNOWN)
+            val regions = outlines.map { PolygonRegionUm(it.outline) }
+            val flaws = problem.flaws.map { PolygonRegionUm(it) }
+            val clearance = minimumLayoutClearance(regions, PolygonRegionUm(problem.cloth), flaws)
+                as? ClearanceResult.Measured ?: return refusal(LiveDecision.UNKNOWN)
+            val basis = SearchBasis(
+                grid, setOf(Turn.DEG_0), guard, gap, Proof.SAFE_LAYOUT, 0,
+                candidate.nodes, (System.nanoTime() - start) / 1_000_000L,
+            )
+            val slack = Um((clearance.distance.value - guard.value).coerceAtLeast(0))
+            val fit = Verdict.Fits(candidate.layout, FoldScheme.FLAT, slack, null, basis)
+            return success(input, shorter, sleeve, fit, outlines, LiveDecision.ROWS)
         }
+        val result = BitLayoutSolver().decide(problem, Budget(8000, 200_000))
+        if (result !is Verdict.Fits) return refusal(gridDecision(result))
+        val outlines = verified(problem, result) ?: return refusal(LiveDecision.UNKNOWN)
+        return success(input, shorter, sleeve, result, outlines, LiveDecision.GRID)
+    }
+
+    private fun success(
+        input: TapeInput,
+        shorter: Boolean,
+        sleeve: String,
+        fit: Verdict.Fits,
+        shapes: List<Outline>,
+        decision: LiveDecision,
+    ): LiveOption {
+        val right = shapes.maxOf { shape -> shape.outline.vertices.maxOf { it.x.value } }
+        val remaining = (input.length.toLong() * 1000 - right - guard.value) / 1000
+        return LiveOption(shorter, sleeve, fit, "Fits", decision, remainingMm = remaining)
     }
 
     fun replay(input: TapeInput, option: LiveOption): List<Outline>? {
@@ -113,21 +163,27 @@ internal object LivePlanning {
     }
 
     private fun verified(problem: Problem, fit: Verdict.Fits): List<Outline>? {
-        val layout = fit.layout
         if (fit.basis.proof != Proof.SAFE_LAYOUT || fit.scheme != FoldScheme.FLAT ||
-            layout.foldLines.isNotEmpty() || layout.stripDepth != null || layout.placements.size != 4 ||
             fit.basis.guard != guard || fit.basis.pieceGap != gap || fit.basis.grid != grid
         ) {
             return null
         }
+        return checkLayout(problem, fit.layout)
+    }
+
+    private fun checkLayout(problem: Problem, layout: Layout): List<Outline>? {
+        if (layout.foldLines.isNotEmpty() || layout.stripDepth != null || layout.placements.size != 4) return null
         val stock = PolygonRegionUm(problem.cloth)
+        val flaws = problem.flaws.map { PolygonRegionUm(it) }
         val placed = mutableListOf<PolygonRegionUm>()
         return problem.pieces.map { piece ->
             val pose = layout.placements.singleOrNull { it.pieceId == piece.id } ?: return null
             if (pose.mirrored || pose.layers != 1 || pose.turn !in piece.turns) return null
+            if (pose.at.x.value % grid.value != 0L || pose.at.y.value % grid.value != 0L) return null
             val transform = TransformUm(pose.turn, VecUm(pose.at.x, pose.at.y))
             val ring = (transform.apply(piece.cutLine) as? TransformResult.Success)?.value ?: return null
             val region = PolygonRegionUm(ring)
+            if (flaws.any { !it.isSeparatedFrom(region, Um(0)) }) return null
             if (!stock.coversWithClearance(region, guard) || placed.any {
                     !it.isSeparatedFrom(region, gap)
                 }

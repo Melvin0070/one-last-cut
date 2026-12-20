@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_fits">फिट की पुष्टि हुई</string>
+    <string name="live_no_fit">एक परत में फिट नहीं</string>
+    <string name="live_tight">ग्रिड पर जगह कम है</string>
+    <string name="live_check_size">नाप जाँचें</string>
+    <string name="live_undecided">तय नहीं हुआ</string>
+    <string name="live_grid">10 मिमी ग्रिड पर जाँच</string>
+    <string name="live_columns">कतार में रखे हिस्से</string>
+    <string name="live_remaining">%1$s · किनारे की जगह छोड़कर ताने की दिशा में %2$d मिमी बाकी।</string>
+    <string name="live_short">एक हिस्से के लिए ही किनारों समेत ताने की दिशा में कम से कम %1$d मिमी चाहिए। लंबाई जाँचें।</string>
+    <string name="live_narrow">एक हिस्से के लिए ही किनारों समेत कम से कम %1$d मिमी चौड़ाई चाहिए। चौड़ाई जाँचें।</string>
+    <string name="live_area">इस चौड़ाई पर सिर्फ़ हिस्सों के क्षेत्रफल के लिए कम से कम %1$d मिमी लंबाई चाहिए। खाली जगह और घुमाव के लिए और कपड़ा रखें।</string>
+    <string name="live_draft_refused">चारों हिस्सों का पैटर्न नहीं बन सका। ब्लाउज़ और आस्तीन के नाप पैटर्न से मिलाएँ।</string>
+    <string name="live_none">ताने और किनारों की इन शर्तों में चारों हिस्से साथ नहीं आ सकते। छोटी आस्तीन या ज़्यादा कपड़ा आज़माएँ।</string>
+    <string name="live_try_smaller">10 मिमी ग्रिड पर सुरक्षित जगह नहीं मिली। बारीक बदलाव से जगह बन सकती है। हाथ से जाँचें या छोटी आस्तीन आज़माएँ।</string>
+    <string name="live_retry">लेआउट की पुष्टि नहीं हुई। फिर जाँचें या काटने से पहले कागज़ का पैटर्न बिछाकर देखें।</string>
+</resources>
