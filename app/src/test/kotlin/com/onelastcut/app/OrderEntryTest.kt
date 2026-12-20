@@ -120,6 +120,14 @@ class OrderEntryTest {
         nav.act(StoryAction.NEW_ORDER)
         assertEquals(OrderEntryState(), nav.state.value.orderEntry)
     }
+
+    @Test
+    fun `the sample size M fills every field with a valid order`() {
+        val checked = OrderEntryState(values = sampleSizeM).checked()
+        assertEquals(emptyMap(), checked.errors)
+        assertEquals(OrderField.entries.toSet(), sampleSizeM.keys)
+        assertNotNull(checked.order)
+    }
 }
 
 internal fun demoOrderEntry(): OrderEntryState = OrderEntryState(

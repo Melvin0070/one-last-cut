@@ -30,6 +30,9 @@ internal fun OrderEntryForm(entry: OrderEntryState, onEdit: (OrderEntryState) ->
         Text(stringResource(R.string.order_plain_blouse))
         Text(stringResource(R.string.order_measurements), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.order_quarters))
+        SecondaryAction({ onEdit(entry.copy(values = sampleSizeM)) }) {
+            Text(stringResource(R.string.order_fill_sample))
+        }
         for (field in OrderField.entries) {
             val text = entry.values[field].orEmpty()
             val error = checked.errors[field]

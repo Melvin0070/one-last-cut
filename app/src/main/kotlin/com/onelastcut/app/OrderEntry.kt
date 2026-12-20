@@ -136,6 +136,13 @@ private fun messageResource(message: String): Int = when (message) {
     else -> R.string.order_range
 }
 
+/** The spec's example size M, offered so a walkthrough need not type nine numbers. Not a customer's measurements. */
+internal val sampleSizeM: Map<OrderField, String> = mapOf(
+    OrderField.BUST to "36", OrderField.WAIST to "30", OrderField.SHOULDER to "14",
+    OrderField.BLOUSE_LENGTH to "14", OrderField.SLEEVE_LENGTH to "8", OrderField.SLEEVE_ROUND to "11",
+    OrderField.ARMHOLE to "16", OrderField.FRONT_NECK to "7", OrderField.BACK_NECK to "5½",
+)
+
 internal data class CheckedOrder(
     val order: Order?,
     val errors: Map<OrderField, Int>,

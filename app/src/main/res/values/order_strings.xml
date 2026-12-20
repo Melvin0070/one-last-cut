@@ -42,4 +42,5 @@
     <string name="order_box">Box only (I draft my own curves)</string>
     <string name="order_unsupported">Demo limits: no joins, neck piping, other styles or sleeve presets. Standard inlay; cautious curve envelopes. No cloth fit has been checked.</string>
     <string name="order_draw_pieces">Draw pieces · demo</string>
+    <string name="order_fill_sample">Fill sample size M · Invented numbers</string>
 </resources>

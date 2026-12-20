@@ -43,4 +43,5 @@
     <string name="order_box">केवल चौखटा (गोलाई मैं खुद बनाता/बनाती हूँ)</string>
     <string name="order_unsupported">डेमो की सीमाएँ: जोड़, गले की पाइपिंग, दूसरे स्टाइल या तय आस्तीन नहीं। सामान्य दबाव; गोलाई के लिए थोड़ी ज़्यादा जगह रखी गई है। कपड़े पर फ़िटिंग नहीं जाँची गई।</string>
     <string name="order_draw_pieces">पीस बनाइए · डेमो</string>
+    <string name="order_fill_sample">नमूना साइज़ M भरें · बनावटी नाप</string>
 </resources>
