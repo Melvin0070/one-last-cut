@@ -48,4 +48,11 @@
     <string name="capture_camera_still_action">फ़ोटो फिर लें</string>
     <string name="capture_gate_timeout">फ़ोटो की जाँच का समय समाप्त हो गया</string>
     <string name="capture_check_lighting_and_six_markers">रोशनी और छहों मार्कर जाँचें</string>
+    <string name="survey_anchor_invalid_still_identity">मूल आधार फ़ोटो की पहचान मौजूद नहीं है या गलत है</string>
+    <string name="survey_anchor_invalid_still_raster">आधार फ़ोटो का आकार या दिशा गलत है</string>
+    <string name="survey_anchor_invalid_shutter_gates">आधार फ़ोटो सभी ज़रूरी जाँचों में सफल नहीं हुई</string>
+    <string name="survey_anchor_repeated_still">एक आधार फ़ोटो का एक से अधिक बार उपयोग हुआ</string>
+    <string name="survey_anchor_audit_identity_mismatch">जाँच इस सर्वे और मूल फ़ोटो से मेल नहीं खाती</string>
+    <string name="survey_anchor_rotations">मार्करों के घुमाव मौजूद नहीं हैं, गलत हैं या अस्पष्ट हैं</string>
+    <string name="survey_anchor_retake">तीन नई जाँची गई फ़ोटो के साथ आधार फ़ोटो प्रक्रिया फिर शुरू करें</string>
 </resources>

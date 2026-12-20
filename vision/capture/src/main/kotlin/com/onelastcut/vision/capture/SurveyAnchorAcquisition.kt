@@ -10,8 +10,8 @@ import com.onelastcut.core.model.Still
 import com.onelastcut.core.model.TagId
 import java.util.Collections
 
-internal sealed interface AnchorAuditOutcome {
-    class Passed(val report: AuditedAnchorStill) : AnchorAuditOutcome
+sealed interface AnchorAuditOutcome {
+    class Passed internal constructor(val report: AuditedAnchorStill) : AnchorAuditOutcome
     data class Refused(val reason: StageRefusal) : AnchorAuditOutcome
 }
 
