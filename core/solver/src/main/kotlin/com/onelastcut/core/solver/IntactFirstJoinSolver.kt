@@ -23,7 +23,7 @@ data class JoinSearchResult(val verdict: Verdict, val intact: Verdict?)
 class IntactFirstJoinSolver {
     private val kernel = BitLayoutSolver()
 
-    /** Explicit options are tried in caller order, then the optional sleeve sweep in ascending offset order. */
+    /** Explicit options are tried in caller order, then the optional sleeve sweep and the optional under-arm sweep, each in ascending offset order. */
     suspend fun decide(
         problem: Problem,
         budget: Budget,
@@ -32,6 +32,7 @@ class IntactFirstJoinSolver {
         bandReferences: List<BandReferenceSegment> = emptyList(),
         hasPendingUncertainty: Boolean = false,
         innerSleeve: ApprovedInnerSleeveSweep? = null,
+        underarm: ApprovedUnderarmPiecing? = null,
     ): JoinSearchResult {
         val context = coroutineContext
         val limit = Limit(budget) { !context.isActive }
@@ -74,7 +75,13 @@ class IntactFirstJoinSolver {
                 requireSolver(innerSleeveJoin in allowedJoins, "Inner-sleeve family is not approved for this order")
                 prepareInnerSleeveSweep(problem, innerSleeve, JOIN_CANDIDATE_CAP - explicit.size, limit)
             }
-            for (replacement in explicit + sleeve) {
+            val side = if (underarm == null) {
+                emptyList()
+            } else {
+                requireSolver(underarmJoin in allowedJoins, "Under-arm family is not approved for this order")
+                prepareUnderarmPiecing(problem, underarm, JOIN_CANDIDATE_CAP - explicit.size - sleeve.size, limit)
+            }
+            for (replacement in explicit + sleeve + side) {
                 limit.requireRemainingNodes()
                 joinsTried++
                 for (turn in replacement.turns.sortedBy { it.ordinal }) {
