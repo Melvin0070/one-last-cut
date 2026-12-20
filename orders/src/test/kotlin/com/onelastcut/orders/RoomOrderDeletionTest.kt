@@ -11,10 +11,10 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -53,7 +53,7 @@ class RoomOrderDeletionTest {
                     sqlite.execSQL("UPDATE journal_event SET payload = X'00' WHERE orderId = ?", arrayOf(other.value))
                 }
             }
-            assertEquals("Deleted", fixture.remove(first)?.javaClass?.simpleName)
+            assertEquals(OrderDeletion.Deleted, fixture.remove(first))
         }
     }
 
@@ -81,7 +81,7 @@ class RoomOrderDeletionTest {
             fixture.assertFilesGone(other)
             assertFalse(orphan.exists())
             assertEquals("survey", keep.readText())
-            assertEquals("Deleted", fixture.remove(null)?.javaClass?.simpleName)
+            assertEquals(OrderDeletion.Deleted, fixture.remove(null))
         }
     }
 
@@ -91,11 +91,10 @@ class RoomOrderDeletionTest {
             fixture.seed(first)
             val failure = IOException("simulated delete failure")
             val result = fixture.remove(first) { throw failure }
-            assertEquals("Failed", result?.javaClass?.simpleName)
-            assertEquals(failure, result?.javaClass?.getMethod("getCause")?.invoke(result))
+            assertEquals(failure, assertIs<OrderDeletion.Failed>(result).cause)
             fixture.assertRows(first, 0)
             assertTrue(fixture.blob(first).isFile)
-            assertEquals("Deleted", fixture.remove(first)?.javaClass?.simpleName)
+            assertEquals(OrderDeletion.Deleted, fixture.remove(first))
             fixture.assertFilesGone(first)
         }
     }
@@ -110,7 +109,7 @@ class RoomOrderDeletionTest {
                         "BEGIN SELECT RAISE(ABORT, 'test'); END",
                 )
             }
-            assertEquals("Failed", fixture.remove(first)?.javaClass?.simpleName)
+            assertIs<OrderDeletion.Failed>(fixture.remove(first))
             fixture.assertRows(first, 1)
             assertTrue(fixture.blob(first).isFile)
         }
@@ -125,7 +124,7 @@ class RoomOrderDeletionTest {
                 parentFile!!.mkdirs()
                 writeText("keep")
             }
-            assertEquals("Deleted", fixture.remove(unsafe)?.javaClass?.simpleName)
+            assertEquals(OrderDeletion.Deleted, fixture.remove(unsafe))
             fixture.assertRows(unsafe, 0)
             assertFalse(File(fixture.files, "orders/${encoded(unsafe)}").exists())
             assertEquals("keep", keep.readText())
@@ -133,7 +132,7 @@ class RoomOrderDeletionTest {
             Files.createSymbolicLink(
                 File(fixture.files, "orders/${first.value}/outside").toPath(), keep.parentFile!!.toPath(),
             )
-            assertEquals("Deleted", fixture.remove(first)?.javaClass?.simpleName)
+            assertEquals(OrderDeletion.Deleted, fixture.remove(first))
             assertEquals("keep", keep.readText())
         }
     }
@@ -199,18 +198,9 @@ class RoomOrderDeletionTest {
                 }
             }
 
-        // Until deletion exists, the executable baseline leaves the existing writers' data untouched.
-        suspend fun remove(id: OrderId?, delete: (Path) -> Unit = { Files.delete(it) }): Any? {
-            val type = try {
-                Class.forName("com.onelastcut.orders.RoomOrderDeletion")
-            } catch (_: ClassNotFoundException) {
-                return null
-            }
-            val instance = type.constructors.single().newInstance(journal, logs, files, cache, delete)
-            val method = type.methods.single { it.name.startsWith(if (id == null) "deleteAll" else "deleteOrder") }
-            return suspendCoroutineUninterceptedOrReturn { continuation ->
-                if (id == null) method.invoke(instance, continuation) else method.invoke(instance, id.value, continuation)
-            }
+        suspend fun remove(id: OrderId?, delete: (Path) -> Unit = { Files.delete(it) }): OrderDeletion {
+            val deletion = RoomOrderDeletion(journal, logs, files, cache, delete)
+            return if (id == null) deletion.deleteAll() else deletion.deleteOrder(id)
         }
 
         override fun close() {

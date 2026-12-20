@@ -134,6 +134,30 @@ internal interface OrderJournalDao {
     @Insert
     suspend fun insertEvent(row: JournalEventRow)
 
+    @Query("DELETE FROM journal_head WHERE orderId = :id")
+    suspend fun deleteHead(id: String)
+
+    @Query("DELETE FROM journal_event WHERE orderId = :id")
+    suspend fun deleteEvents(id: String)
+
+    @Query("DELETE FROM journal_head")
+    suspend fun deleteHeads()
+
+    @Query("DELETE FROM journal_event")
+    suspend fun deleteAllEvents()
+
+    @Transaction
+    suspend fun deleteOrder(id: String) {
+        deleteEvents(id)
+        deleteHead(id)
+    }
+
+    @Transaction
+    suspend fun deleteAll() {
+        deleteAllEvents()
+        deleteHeads()
+    }
+
     @Transaction
     suspend fun admit(row: JournalEventRow, expected: JournalHead?): JournalWrite {
         val storedHead = head(row.orderId)
