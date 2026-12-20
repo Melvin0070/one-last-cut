@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -37,7 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 /** Tone for pills and cards. Each tone pairs with words; never rely on colour alone. */
@@ -119,10 +120,10 @@ fun OlcOutlineButton(text: String, onClick: () -> Unit, modifier: Modifier = Mod
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
-/** Low-emphasis text link, still 48dp tall for touch. */
+/** Low-emphasis text link with the same touch minimum as other actions. */
 @Composable
 fun OlcTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick, modifier.heightIn(min = 48.dp)) {
+    TextButton(onClick, modifier.sizeIn(minWidth = OlcSpace.buttonHeight, minHeight = OlcSpace.buttonHeight)) {
         Text(text, style = MaterialTheme.typography.labelLarge, color = OlcColors.Ink)
     }
 }
@@ -164,7 +165,7 @@ fun OlcCard(
         val source = remember { MutableInteractionSource() }
         Surface(
             onClick = onClick,
-            modifier = modifier.fillMaxWidth().then(pressScale(source)),
+            modifier = modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight).then(pressScale(source)),
             shape = OlcShapes.card,
             color = c.container,
             contentColor = c.content,
@@ -188,8 +189,6 @@ fun OlcActionCard(
                 Text(
                     title,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle != null) {
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = OlcColors.MutedInk)
@@ -231,11 +230,13 @@ fun OlcPage(
     bottomBar: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // At large font scales, pinned actions can consume the viewport (especially in landscape).
+    val pinActions = LocalDensity.current.fontScale < 2f
     Scaffold(
         modifier,
         containerColor = OlcColors.Paper,
         bottomBar = {
-            if (bottomBar != null) {
+            if (pinActions && bottomBar != null) {
                 Surface(color = OlcColors.Paper, shadowElevation = 8.dp) {
                     Column(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(OlcSpace.md),
@@ -250,8 +251,10 @@ fun OlcPage(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState())
                 .padding(horizontal = OlcSpace.page, vertical = OlcSpace.lg),
             verticalArrangement = Arrangement.spacedBy(OlcSpace.md),
-            content = content,
-        )
+        ) {
+            content()
+            if (!pinActions) bottomBar?.invoke(this)
+        }
     }
 }
 

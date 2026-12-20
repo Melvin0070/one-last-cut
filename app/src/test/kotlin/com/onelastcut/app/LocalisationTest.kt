@@ -1,6 +1,7 @@
 package com.onelastcut.app
 
 import android.content.res.Configuration
+import com.onelastcut.app.design.OlcSpace
 import java.io.File
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
@@ -57,6 +58,6 @@ class LocalisationTest {
 
     @Test
     fun `touch target floor matches the UX spec`() {
-        assertEquals(56f, MinTouchTarget.value)
+        assertEquals(56f, OlcSpace.buttonHeight.value)
     }
 }

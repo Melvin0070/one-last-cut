@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.onelastcut.app.design.OlcSpace
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.Verdict
 
@@ -138,7 +139,7 @@ private fun SampleScreen(
             SampleStage.CONSENT -> {
                 Text(stringResource(R.string.sample_notice))
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
+                    Modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight)
                         .toggleable(state.consentChecked, role = Role.Checkbox, onValueChange = model::setConsent),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
