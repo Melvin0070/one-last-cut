@@ -68,6 +68,12 @@ internal interface RunLogDao {
     @Query("SELECT payload FROM run_log_entry WHERE order_id = :orderId ORDER BY sequence ASC")
     fun forOrder(orderId: String): Flow<List<String>>
 
+    @Query("DELETE FROM run_log_entry WHERE order_id = :orderId")
+    suspend fun deleteForOrder(orderId: String)
+
+    @Query("DELETE FROM run_log_entry")
+    suspend fun deleteAll()
+
     @Query("DELETE FROM run_log_entry WHERE order_id IS NULL AND ts < :cutoffMs")
     suspend fun pruneExpiredSessionRows(cutoffMs: Long)
 

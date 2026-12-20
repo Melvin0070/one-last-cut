@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private val options: OptionsViewModel by viewModels {
         viewModelFactory { initializer { OptionsViewModel((application as OneLastCutApp).graph.planner) } }
     }
+    private val ordersTimeline: OrdersTimelineViewModel by viewModels()
     private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
 
     private fun chooseMarkerKitDestination() {
@@ -126,6 +127,7 @@ class MainActivity : ComponentActivity() {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
                     }
+                    StoryRoute.ORDERS -> OrdersTimelineScreen(ordersTimeline.timeline, firstRun::back)
                     StoryRoute.OPTIONS -> OptionsRoute(options, firstRun)
                     StoryRoute.DETAIL -> DetailRoute(options, firstRun)
                     else -> FirstRunScreen(
