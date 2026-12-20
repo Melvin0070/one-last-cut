@@ -16,6 +16,7 @@ import com.onelastcut.core.model.FlawSource
 import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.JoinId
 import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.Nudge
 import com.onelastcut.core.model.OptionBoard
 import com.onelastcut.core.model.Order
 import com.onelastcut.core.model.OrderOptions
@@ -137,6 +138,21 @@ class RestrictedFlatOptionPlannerTest {
         assertUnresolved(planner.board(cloth.copy(holes = listOf(hole)), noAlternatives, guard).single())
         val flaw = Flaw(FlawId("stain"), Polygon(hole.vertices), null, FlawSource.TAILOR)
         assertUnresolved(planner.board(cloth.copy(flaws = listOf(flaw)), noAlternatives, guard).single())
+    }
+
+    @Test
+    fun `a tailor nudge re-drafts the piece and the board re-runs on it`() = runBlocking<Unit> {
+        fun nudged(vararg moves: Pair<String, Double>) = order.copy(
+            options = order.options.copy(
+                nudges = moves.map { (point, dx) -> Nudge(PieceId("sleeve"), point, VecMm(Mm(dx), Mm(0.0))) },
+            ),
+        )
+        // An eighth of an inch wider still fits the 80 mm wide cloth.
+        assertIs<Verdict.Fits>(planner.board(cloth, nudged("BR" to 3.175), guard).toList().first().asOrdered)
+        // Three inches wider cannot sit inside 80 mm, so the re-run board must not keep the old fit.
+        val wide = nudged("TR" to 76.2, "BR" to 76.2)
+        val baseline = planner.board(cloth, wide, guard).toList().first().asOrdered
+        assertTrue(baseline !is Verdict.Fits, baseline.toString())
     }
 
     @Test
