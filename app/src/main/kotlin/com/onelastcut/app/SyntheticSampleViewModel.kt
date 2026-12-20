@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 internal enum class SampleRoute { HOME, SAMPLE, KIT }
 
-internal enum class SampleStage { CONSENT, READY, SOLVING, FAILED, RESULTS, APPROVAL, APPROVED, REFUSED }
+internal enum class SampleStage { CONSENT, READY, SOLVING, FAILED, RESULTS, APPROVAL, APPROVED, REFUSED, MARKING_REHEARSAL }
 
 internal data class SampleState(
     val route: SampleRoute = SampleRoute.HOME,
@@ -40,10 +40,11 @@ internal class SyntheticSampleViewModel(
 
     fun back() {
         val snapshot = current.value
-        if (snapshot.route == SampleRoute.SAMPLE && snapshot.stage in approvalStages) {
-            showResults()
-        } else {
-            current.value = snapshot.copy(route = SampleRoute.HOME)
+        when {
+            snapshot.route != SampleRoute.SAMPLE -> current.value = snapshot.copy(route = SampleRoute.HOME)
+            snapshot.stage == SampleStage.MARKING_REHEARSAL -> current.value = snapshot.copy(stage = SampleStage.APPROVED)
+            snapshot.stage in approvalStages -> showResults()
+            else -> current.value = snapshot.copy(route = SampleRoute.HOME)
         }
     }
 
@@ -89,6 +90,10 @@ internal class SyntheticSampleViewModel(
         } else {
             it.copy(stage = if (approved) SampleStage.APPROVED else SampleStage.REFUSED)
         }
+    }
+
+    fun openMarkingRehearsal() = atStage(SampleStage.APPROVED) {
+        if (it.approvalResult != null) it.copy(stage = SampleStage.MARKING_REHEARSAL) else it
     }
 
     fun showResults() = transition(SampleRoute.SAMPLE) {

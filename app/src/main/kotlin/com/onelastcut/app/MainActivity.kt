@@ -48,7 +48,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.onelastcut.app.design.OlcSpace
 import com.onelastcut.core.model.Proof
+import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.Verdict
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val viewModel: SyntheticSampleViewModel by viewModels {
@@ -88,16 +90,13 @@ class MainActivity : ComponentActivity() {
             WorkwearTheme {
                 val state by viewModel.state.collectAsState()
                 val setup by firstRun.state.collectAsState()
-                val story by navigation.state.collectAsState()
-                val demoOrder = setup.route == StoryRoute.HOME && story.route != StoryRoute.HOME
                 LaunchedEffect(setup.route) {
                     if (setup.route == StoryRoute.SOLVER) viewModel.openSample()
                 }
                 val back = {
-                    if (demoOrder) {
-                        navigation.back()
-                    } else if (setup.route == StoryRoute.SOLVER && state.stage in setOf(
+                    if (setup.route == StoryRoute.SOLVER && state.stage in setOf(
                             SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED,
+                            SampleStage.MARKING_REHEARSAL,
                         )
                     ) {
                         viewModel.back()
@@ -126,6 +125,7 @@ class MainActivity : ComponentActivity() {
                     StoryRoute.SOLVER -> SampleScreen(
                         state, viewModel, back, setup.saveFailed,
                         onComplete = { firstRun.completePractice(state) },
+                        say = { step, locale -> (application as OneLastCutApp).graph.speaker.say(step, locale) },
                     )
                     StoryRoute.PRACTICE -> {
                         val run by practice.state.collectAsState()
@@ -200,12 +200,28 @@ private fun SampleScreen(
     onBack: () -> Unit,
     saveFailed: Boolean,
     onComplete: () -> Unit,
+    say: (SpokenText, Locale) -> Unit,
 ) {
     val title = when (state.stage) {
+        SampleStage.APPROVAL -> {
+            val result = state.approvalResult
+            CustomerApprovalRehearsalScreen(
+                canRespond = result != null,
+                onRespond = model::respond,
+                onBack = onBack,
+            ) {
+                result?.let { SampleResultRow(it) }
+            }
+            return
+        }
+        SampleStage.MARKING_REHEARSAL -> {
+            MarkingRehearsalScreen(rehearsalApproved = state.approvalResult != null, onBack = onBack, say = say)
+            return
+        }
         SampleStage.CONSENT -> R.string.sample_consent_title
         SampleStage.READY, SampleStage.SOLVING -> R.string.sample_geometry
         SampleStage.FAILED, SampleStage.RESULTS -> R.string.sample_results
-        SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_review
+        SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_review
     }
     SamplePage(title) {
         when (state.stage) {
@@ -255,28 +271,25 @@ private fun SampleScreen(
                 Text(stringResource(R.string.sample_failed))
                 PrimaryAction(model::runSolver) { Text(stringResource(R.string.sample_retry)) }
             }
-            SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> {
+            SampleStage.APPROVED -> {
                 state.approvalResult?.let {
                     SampleResultRow(it)
                     if (it.preview.isNotEmpty()) SampleLayoutPreview(it)
                 }
-                Text(stringResource(R.string.sample_review_notice))
-                when (state.stage) {
-                    SampleStage.APPROVAL -> {
-                        PrimaryAction({ model.respond(approved = true) }) {
-                            Text(stringResource(R.string.sample_approve))
-                        }
-                        SecondaryAction({ model.respond(approved = false) }) {
-                            Text(stringResource(R.string.sample_decline))
-                        }
-                    }
-                    SampleStage.APPROVED -> Text(stringResource(R.string.sample_approved))
-                    SampleStage.REFUSED -> Text(stringResource(R.string.sample_declined))
+                Text(stringResource(R.string.sample_approved))
+                Text(stringResource(R.string.marking_rehearsal_notice))
+                PrimaryAction(model::openMarkingRehearsal, enabled = state.approvalResult != null) {
+                    Text(stringResource(R.string.marking_rehearse))
                 }
             }
+            SampleStage.REFUSED -> {
+                state.approvalResult?.let { SampleResultRow(it) }
+                Text(stringResource(R.string.sample_declined))
+            }
+            SampleStage.APPROVAL, SampleStage.MARKING_REHEARSAL -> Unit
         }
         val backLabel = when (state.stage) {
-            SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_back_results
+            SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_back_results
             else -> R.string.kit_back
         }
         SecondaryAction(onBack) { Text(stringResource(backLabel)) }
