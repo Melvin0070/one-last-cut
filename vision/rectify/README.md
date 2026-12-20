@@ -10,6 +10,16 @@ The same JPEG decode supplies detector luma and warp colour. After all six tags 
 
 This is the module entry point, not app wiring or a persisted `RectifiedPlan`. The app still needs a source of sensor-axis provenance, matching optics evidence, a verified survey record adapter, and metric raster storage/profile selection. The current JPEG transport alone does not establish that provenance. No preview-derived or manufactured evidence is accepted as a substitute. This path cannot bootstrap #33's rotations because its fit requires those fixed rotations as input.
 
+## `Rectifier` adapter
+
+`AuditedStillRectifier(filesDir, deviceModel, posture, evidence, rotations, rasters)` implements the core `Rectifier` over `rectifyOriginalStill`. It reads the original JPEG at `Still.imageRef` under `filesDir` (refusing paths outside it), and takes from its constructor what `Still` and `TableSurvey` do not carry: `SensorEvidenceSource` (saver digest, measured intrinsics, lens clearance), `SurveyRotationsSource` (the fixed rotations of the same verified survey row) and `MetricRasterSink` (stores the raster, for example via `encodeMetricRasterJpeg`, and returns `RectifiedPlan.imageRef`). Missing evidence, unknown rotations or an unsaved raster are refusals, never defaults.
+
+The profile key is (`deviceModel`, the still's camera id, `posture`). No profile gives the 10 mm unmeasured guard with `accuracyMeasured = false`; a profile with worst error above 5 mm is refused as not offered, and one whose guard is below 5 mm or below twice its worst error is refused as damaged. Partial stills are refused because the pipeline does not clip to the section 6.6 inset. Every pipeline refusal maps to a `Refused` with `rectify.*` keys that `rectifyTextResource` resolves in English and Hindi. A corner outlier names the tag but cannot tell lifted from moved, so its action names both.
+
+`rectify` blocks with `runBlocking`: the contract is not suspending and the pipeline already runs on `Dispatchers.Default`, one still at a time. Call it off the main thread.
+
+`AuditedStillRectifierTest` drives the whole adapter on JVM with a synthetic tilted pinhole scene and a real JPEG through admission, decode (ImageIO standing in for BitmapFactory) and warp; detection is replaced by projected corners with ±0.2 px jitter. It covers 0.5 mm point recovery, raster orientation, profile selection, a lifted tag, missing tags, wrong surveys, corrupt, changed and missing originals, unverified optics, steep incidence, partial stills and unsaved rasters. It does not exercise native detection or a phone photo of the printed kit.
+
 ## Straight-edge lens check (#39)
 
 `checkStraightEdge` takes at least three detected points along one known-straight physical edge in raw still sensor pixels, before any app undistortion. It fits an orthogonal least-squares line through the centroid and reports maximum and RMS perpendicular distance in px. Section 4's gate uses maximum deviation: ≤ 1 px returns `Pass`, above returns `Fail`. Only `Fail.offerCalibration` is true; invalid, insufficient or directionless data returns `Refused`, not evidence that calibration is needed or unnecessary.
