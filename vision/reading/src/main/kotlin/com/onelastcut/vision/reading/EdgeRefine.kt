@@ -33,26 +33,6 @@ internal sealed interface EdgeRefineResult {
 }
 
 /**
- * Pass the selected decoder probability directly to refinement, without thresholding or copying it.
- * [registration] must describe the Lab L* and certified contours from this same 0.5 mm grid;
- * [origin] is the upper-left pixel edge in table coordinates. Keep [lightness] stable during the call.
- * An estimate still needs caller confirmation and presentation of its audit and highlights.
- */
-internal fun refineAdmittedMaskEdges(
-    proposal: ModelMaskAdmissionResult.Proposal,
-    registration: ModelMaskAdmissionRegistration,
-    origin: PointMm,
-    lightness: FloatArray,
-    outer: Polygon,
-    holes: List<Polygon> = emptyList(),
-): EdgeRefineResult {
-    if (proposal.candidate.registration !== registration) {
-        return EdgeRefineResult.Retained(outer, holes, EdgeRefineReason.INPUT, EdgeRefineAudit(0, 0, 0))
-    }
-    return refineEdges(EdgeRefineRaster(origin, lightness, proposal.candidate), outer, holes)
-}
-
-/**
  * Post-contouring portion of §4. The caller supplies an already certified, registered 0.5 mask region
  * (including all confirmed holes) and co-registered Lab L* and unsmoothed decoder probability. No logits,
  * contour extraction, colour conversion, measurement certification or solver hand-off happen here.
