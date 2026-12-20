@@ -75,7 +75,8 @@ class FlatGuidanceBuilder(
             stock.outline, stock.holes, stock.guards, emptyList(), emptyList(), PrintRepeat.None, solve, pieceGap,
             grid, emptyList(),
         )
-        return when (val rendered = replayFlatRectangles(problem, layout, pieces, references, stock.rawFlaws, baseGuard)) {
+        val rendered = replayFlatRectangles(problem, layout, pieces, references, stock.rawFlaws, baseGuard)
+        return when (rendered) {
             is FlatMarkingResult.Ready -> GuidanceResult.Ready(rendered.plan)
             is FlatMarkingResult.Refused -> refuse(
                 when (rendered.reason) {

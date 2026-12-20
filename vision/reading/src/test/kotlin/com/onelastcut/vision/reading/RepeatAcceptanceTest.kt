@@ -25,12 +25,20 @@ class RepeatAcceptanceTest {
     fun `straight block print repeat is measured within 2 mm on both axes`() {
         // 30 mm across (60 px) by 42 mm down (84 px), motif blocks plus low sensor noise.
         val proposal = assertIs<RepeatProposal.Regular>(
-            estimator.estimate(rgbaRaster { x, y ->
-                val u = x % 60
-                val v = y % 84
-                val motif = if (u in 8..27 && v in 10..39) 190 else if (u in 35..50 && v in 50..70) 60 else 125
-                motif + (mix(x, y) and 7)
-            }),
+            estimator.estimate(
+                rgbaRaster { x, y ->
+                    val u = x % 60
+                    val v = y % 84
+                    val motif = if (u in 8..27 && v in 10..39) {
+                        190
+                    } else if (u in 35..50 && v in 50..70) {
+                        60
+                    } else {
+                        125
+                    }
+                    motif + (mix(x, y) and 7)
+                },
+            ),
         )
         assertTrue(proposal.strong, "$proposal")
         val lengths = listOfNotNull(proposal.v1, proposal.v2).map { hypot(it.dx.value, it.dy.value) }.sorted()

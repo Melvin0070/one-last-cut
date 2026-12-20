@@ -22,7 +22,8 @@ internal enum class VerdictTone(val word: String) {
     FITS_JOIN("FITS WITH 1 JOIN"),
     NOT_DECIDED("NOT DECIDED"),
     TIGHT("TOO TIGHT"),
-    NO_FIT("NO FIT");
+    NO_FIT("NO FIT"),
+    ;
 
     val hasLayout: Boolean get() = this == FITS || this == FITS_JOIN
     val canRetry: Boolean get() = this == NOT_DECIDED || this == TIGHT
@@ -99,7 +100,8 @@ internal object OptionBoardPresenter {
         val relaxations = board.relaxations.map {
             val t = tone(it.verdict)
             RelaxationRow(
-                changeText(it.change, orderedSleeve), t, figure(it.verdict, t), basisLine(it.verdict.basis, cloth, sample),
+                changeText(it.change, orderedSleeve), t, figure(it.verdict, t),
+                basisLine(it.verdict.basis, cloth, sample),
             )
         }
         val nothingFits = !computing && cloth?.partial != true && askedTone == VerdictTone.NO_FIT &&

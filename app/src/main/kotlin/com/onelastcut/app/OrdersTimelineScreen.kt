@@ -39,7 +39,11 @@ internal fun OrdersTimelineScreen(timeline: OrdersTimeline, onBack: () -> Unit) 
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(state.orders, key = { it.id.value }) { order ->
                             SecondaryAction({ timeline.select(order.id) }) {
-                                Text(stringResource(R.string.orders_row, order.orderNo, order.label ?: "", order.state.name))
+                                Text(
+                                    stringResource(
+                                        R.string.orders_row, order.orderNo, order.label ?: "", order.state.name,
+                                    ),
+                                )
                             }
                         }
                     }
@@ -52,7 +56,9 @@ internal fun OrdersTimelineScreen(timeline: OrdersTimeline, onBack: () -> Unit) 
                         Text(stringResource(R.string.orders_event, event.seq, event.type.name, event.time.toString()))
                     }
                 }
-                SecondaryAction({ timeline.askDeleteOne(selected.id) }) { Text(stringResource(R.string.orders_delete_one)) }
+                SecondaryAction({
+                    timeline.askDeleteOne(selected.id)
+                }) { Text(stringResource(R.string.orders_delete_one)) }
             }
             SecondaryAction(back) { Text(stringResource(R.string.story_back)) }
         }
@@ -80,7 +86,9 @@ internal fun OrdersTimelineScreen(timeline: OrdersTimeline, onBack: () -> Unit) 
                 }
             },
             dismissButton = {
-                TextButton(timeline::cancelDelete, enabled = !state.deleting) { Text(stringResource(R.string.orders_cancel)) }
+                TextButton(timeline::cancelDelete, enabled = !state.deleting) {
+                    Text(stringResource(R.string.orders_cancel))
+                }
             },
         )
     }

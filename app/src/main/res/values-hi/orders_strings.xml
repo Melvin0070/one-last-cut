@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Draft Hindi wording (decision 0016, proposed until interviews). -->
+<resources>
+    <string name="orders_title">इस फ़ोन के ऑर्डर</string>
+    <string name="orders_empty">इस फ़ोन पर कोई ऑर्डर नहीं।</string>
+    <string name="orders_row">ऑर्डर %1$d %2$s · %3$s</string>
+    <string name="orders_event">%1$d · %2$s · %3$s</string>
+    <string name="orders_delete_one">यह ऑर्डर मिटाइए</string>
+    <string name="orders_delete_all">सभी ऑर्डर मिटाइए</string>
+    <string name="orders_confirm_one">ऑर्डर %1$d मिटाएँ?</string>
+    <string name="orders_confirm_all">सभी %1$d ऑर्डर मिटाएँ?</string>
+    <string name="orders_confirm_shared_cards">इसकी फ़ोटो और रिकॉर्ड इस फ़ोन से हट जाएँगे। ग्राहकों को भेजे जा चुके कार्ड ऐप के बाहर हैं और नहीं मिटते।</string>
+    <string name="orders_confirm_delete">मिटाइए</string>
+    <string name="orders_cancel">रद्द कीजिए</string>
+    <string name="orders_delete_failed">मिटाया नहीं जा सका। कुछ भी हटने की पुष्टि नहीं हुई; फिर कोशिश कीजिए।</string>
+    <string name="story_orders_title">ऑर्डर</string>
+    <string name="story_orders_body">ऑर्डर की टाइमलाइन, एक या सभी ऑर्डर मिटाने के साथ।</string>
+    <string name="story_action_orders">ऑर्डर और मिटाना</string>
+</resources>

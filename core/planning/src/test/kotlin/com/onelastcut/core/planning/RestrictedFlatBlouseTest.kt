@@ -45,6 +45,7 @@ class RestrictedFlatBlouseTest {
     private val planner = RestrictedFlatOptionPlanner.bundledPlainDartedBlouse(
         Um(50_000), gap, PreparedFlatBoardBudget(30_000, Budget(10_000, 200_000), 2),
     )
+
     // Architecture 05 §5.1 reference M. Roomy test cloth is not a demo or field measurement.
     private val order = Order(
         "blouse.plain_darted",

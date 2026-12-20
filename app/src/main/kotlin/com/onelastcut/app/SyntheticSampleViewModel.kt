@@ -11,7 +11,17 @@ import kotlinx.coroutines.launch
 
 internal enum class SampleRoute { HOME, SAMPLE, KIT }
 
-internal enum class SampleStage { CONSENT, READY, SOLVING, FAILED, RESULTS, APPROVAL, APPROVED, REFUSED, MARKING_REHEARSAL }
+internal enum class SampleStage {
+    CONSENT,
+    READY,
+    SOLVING,
+    FAILED,
+    RESULTS,
+    APPROVAL,
+    APPROVED,
+    REFUSED,
+    MARKING_REHEARSAL,
+}
 
 internal data class SampleState(
     val route: SampleRoute = SampleRoute.HOME,
@@ -42,7 +52,9 @@ internal class SyntheticSampleViewModel(
         val snapshot = current.value
         when {
             snapshot.route != SampleRoute.SAMPLE -> current.value = snapshot.copy(route = SampleRoute.HOME)
-            snapshot.stage == SampleStage.MARKING_REHEARSAL -> current.value = snapshot.copy(stage = SampleStage.APPROVED)
+            snapshot.stage == SampleStage.MARKING_REHEARSAL ->
+                current.value =
+                    snapshot.copy(stage = SampleStage.APPROVED)
             snapshot.stage in approvalStages -> showResults()
             else -> current.value = snapshot.copy(route = SampleRoute.HOME)
         }

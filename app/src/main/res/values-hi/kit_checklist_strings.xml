@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Draft Hindi wording (decision 0016, proposed until interviews). -->
+<resources>
+    <string name="kit_need_title">आपको चाहिए</string>
+    <string name="kit_need_sheets">छपी हुई छह मार्कर शीट, T0 से T5</string>
+    <string name="kit_need_rule">स्टील का फीता, 100 mm पट्टियाँ जाँचने के लिए</string>
+    <string name="kit_need_tape">इंची टेप, टेबल सर्वे के लिए</string>
+    <string name="kit_need_mat">बिना चमक वाली गहरे रंग की चटाई, सादी पढ़ाई के लिए</string>
+    <string name="kit_need_fixing">टेप, हर शीट को टेबल पर सपाट चिपकाने के लिए</string>
+    <string name="kit_layout">T0, T1, T2 को पास वाले लंबे किनारे पर और T3, T4, T5 को दूर वाले किनारे पर रखिए, हर कतार बाएँ से दाएँ।</string>
+    <string name="kit_layout_far">दूर वाला किनारा</string>
+    <string name="kit_layout_mat">गहरी चटाई</string>
+    <string name="kit_layout_near">पास वाला किनारा</string>
+    <string name="kit_no_printer">प्रिंटर नहीं है? अभ्यास कपड़ा आज़माइए</string>
+    <string name="kit_no_printer_note">अगर आपके पास दी हुई छपी किट है, तो टेबल सर्वे के लिए वही उपयोग कीजिए। किट न हो तो अभ्यास कपड़ा आज़माइए। उसमें बनावटी नाप हैं और वह आपकी टेबल या कपड़ा कभी नहीं नापता।</string>
+</resources>

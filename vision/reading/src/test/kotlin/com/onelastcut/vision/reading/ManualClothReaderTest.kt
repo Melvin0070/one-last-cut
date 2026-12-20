@@ -108,7 +108,8 @@ class ManualClothReaderTest {
             session.apply(nextFrame, session.snapshot.stamp, ManualCoordinates.TABLE_MILLIMETRES, trace, scales),
         )
         assertEquals(SpokenText("manual_read.stale_frame"), refusal.cause)
-        assertSame(refusal, assertIs<ManualReadHandoff.Rejected>(session.confirm(frame, session.snapshot.stamp)).refusal)
+        val rejected = assertIs<ManualReadHandoff.Rejected>(session.confirm(frame, session.snapshot.stamp))
+        assertSame(refusal, rejected.refusal)
     }
 
     @Test

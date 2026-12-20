@@ -123,17 +123,19 @@ internal object SyntheticSample {
         return layout.placements.map { placement ->
             if (placement.mirrored || placement.layers != 1) return emptyList()
             val piece = byId[placement.pieceId] ?: return emptyList()
-            PolygonUm(piece.cutLine.vertices.map { point ->
-                val x = point.x.value
-                val y = point.y.value
-                val (rx, ry) = when (placement.turn) {
-                    Turn.DEG_0 -> x to y
-                    Turn.DEG_90 -> -y to x
-                    Turn.DEG_180 -> -x to -y
-                    Turn.DEG_270 -> y to -x
-                }
-                PointUm(Um(rx + placement.at.x.value), Um(ry + placement.at.y.value))
-            })
+            PolygonUm(
+                piece.cutLine.vertices.map { point ->
+                    val x = point.x.value
+                    val y = point.y.value
+                    val (rx, ry) = when (placement.turn) {
+                        Turn.DEG_0 -> x to y
+                        Turn.DEG_90 -> -y to x
+                        Turn.DEG_180 -> -x to -y
+                        Turn.DEG_270 -> y to -x
+                    }
+                    PointUm(Um(rx + placement.at.x.value), Um(ry + placement.at.y.value))
+                },
+            )
         }
     }
 

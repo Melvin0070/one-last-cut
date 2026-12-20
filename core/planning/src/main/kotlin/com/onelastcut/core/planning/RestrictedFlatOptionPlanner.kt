@@ -174,7 +174,8 @@ class RestrictedFlatOptionPlanner private constructor(
     private fun orderRefusal(order: Order): String? {
         val options = order.options
         return when {
-            order.templateId != (template?.id ?: "blouse.plain_darted") -> "Order does not match the configured template"
+            order.templateId != (template?.id ?: "blouse.plain_darted") ->
+                "Order does not match the configured template"
             order.done.isNotEmpty() -> "Previously cut pieces are outside flat board scope"
             options.foldSchemes != setOf(FoldScheme.FLAT) -> "Only explicitly flat orders are supported"
             options.allowedJoins.isNotEmpty() -> "Joined orders are outside flat board scope"

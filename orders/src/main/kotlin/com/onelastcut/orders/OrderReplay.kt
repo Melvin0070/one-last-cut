@@ -425,7 +425,8 @@ private class OrderReplay {
         val step = resume()
         return OrderProjection(
             last.orderId, state, step, last.seq, last.eventHash, first.time, last.time, closed,
-            entry?.templateId, entry?.revision, orderPayloadHash, cloth, board, layout, approval?.seq, approvalProvenance,
+            entry?.templateId, entry?.revision, orderPayloadHash, cloth, board, layout, approval?.seq,
+            approvalProvenance,
             Collections.unmodifiableSet(LinkedHashSet(done)), markingSelection(last, step),
         )
     }

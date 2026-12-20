@@ -90,7 +90,8 @@ class ManualClothReader {
         val footprint = raster.footprint() ?: return reject("invalid_raster")
         if (!footprint.covers(coverage)) return reject("invalid_coverage")
         val editor = ManualTableEditor(PrecertifiedManualFrame(frame, coverage.polygon, plan.partial), repeat)
-        val session = ManualReadSession(editor, frame, plan.imageRef, plan.baseGuard, plan.accuracyMeasured, plan.partial)
+        val session =
+            ManualReadSession(editor, frame, plan.imageRef, plan.baseGuard, plan.accuracyMeasured, plan.partial)
         return ManualReadOpen.Opened(session)
     }
 

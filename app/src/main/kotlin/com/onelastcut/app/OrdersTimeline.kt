@@ -47,7 +47,16 @@ internal class OrdersTimeline(private val store: OrderStore, private val scope: 
             store.orders().collect { orders ->
                 current.update { s ->
                     val stillThere = s.selected?.takeIf { id -> orders.any { it.id == id } }
-                    s.copy(orders = orders, selected = stillThere, events = if (stillThere == null) emptyList() else s.events)
+                    s.copy(
+                        orders = orders, selected = stillThere,
+                        events = if (stillThere ==
+                            null
+                        ) {
+                            emptyList()
+                        } else {
+                            s.events
+                        },
+                    )
                 }
             }
         }
@@ -58,7 +67,17 @@ internal class OrdersTimeline(private val store: OrderStore, private val scope: 
         current.update { it.copy(selected = id, events = emptyList()) }
         if (id == null) return
         watchingEvents = scope.launch {
-            store.timeline(id).collect { events -> current.update { if (it.selected == id) it.copy(events = events) else it } }
+            store.timeline(id).collect { events ->
+                current.update {
+                    if (it.selected ==
+                        id
+                    ) {
+                        it.copy(events = events)
+                    } else {
+                        it
+                    }
+                }
+            }
         }
     }
 

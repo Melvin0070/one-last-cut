@@ -12,10 +12,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -39,18 +39,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.onelastcut.app.design.OlcSpace
 import com.onelastcut.app.design.OlcCard
 import com.onelastcut.app.design.OlcOutlineButton
 import com.onelastcut.app.design.OlcPage
 import com.onelastcut.app.design.OlcPill
+import com.onelastcut.app.design.OlcSpace
 import com.onelastcut.app.design.OlcTone
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.SpokenText
@@ -126,53 +126,55 @@ class MainActivity : ComponentActivity() {
                         onOrderEdit = rehearsal::editOrder,
                         onBack = rehearsalBack,
                     )
-                } else when (setup.route) {
-                    StoryRoute.SOLVER -> SampleScreen(
-                        state, viewModel, back, setup.saveFailed,
-                        onComplete = { firstRun.completePractice(state) },
-                        say = { step, locale -> (application as OneLastCutApp).graph.speaker.say(step, locale) },
-                    )
-                    StoryRoute.PRACTICE -> {
-                        val run by practice.state.collectAsState()
-                        PracticeScreen(run, practice, firstRun::back, onSolver = firstRun::openSolver)
-                    }
-                    StoryRoute.KIT_EXPORT -> {
-                        val save by kitViewModel.save.collectAsState()
-                        MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
-                    }
-                    StoryRoute.PROBE -> {
-                        val probe by probeViewModel.state.collectAsState()
-                        ProbeScreen(
-                            probe, probeViewModel::run,
-                            onExport = { text ->
-                                try {
-                                    startActivity(probeShareIntent(text))
-                                } catch (_: ActivityNotFoundException) {
-                                    // No share target: the values stay on screen.
-                                }
+                } else {
+                    when (setup.route) {
+                        StoryRoute.SOLVER -> SampleScreen(
+                            state, viewModel, back, setup.saveFailed,
+                            onComplete = { firstRun.completePractice(state) },
+                            say = { step, locale -> (application as OneLastCutApp).graph.speaker.say(step, locale) },
+                        )
+                        StoryRoute.PRACTICE -> {
+                            val run by practice.state.collectAsState()
+                            PracticeScreen(run, practice, firstRun::back, onSolver = firstRun::openSolver)
+                        }
+                        StoryRoute.KIT_EXPORT -> {
+                            val save by kitViewModel.save.collectAsState()
+                            MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
+                        }
+                        StoryRoute.PROBE -> {
+                            val probe by probeViewModel.state.collectAsState()
+                            ProbeScreen(
+                                probe, probeViewModel::run,
+                                onExport = { text ->
+                                    try {
+                                        startActivity(probeShareIntent(text))
+                                    } catch (_: ActivityNotFoundException) {
+                                        // No share target: the values stay on screen.
+                                    }
+                                },
+                                onBack = firstRun::back,
+                            )
+                        }
+                        StoryRoute.ORDERS -> OrdersTimelineScreen(ordersTimeline.timeline, firstRun::back)
+                        StoryRoute.OPTIONS -> OptionsRoute(options, firstRun)
+                        StoryRoute.DETAIL -> DetailRoute(options, firstRun)
+                        else -> FirstRunScreen(
+                            setup, firstRun,
+                            onRehearse = { rehearsing = true },
+                            onDemoOrder = {
+                                rehearsing = true
+                                rehearsal.act(StoryAction.NEW_ORDER)
                             },
-                            onBack = firstRun::back,
+                            onResumeDemo = if (story.orderStep != null) {
+                                {
+                                    rehearsing = true
+                                    rehearsal.act(StoryAction.RESUME)
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
-                    StoryRoute.ORDERS -> OrdersTimelineScreen(ordersTimeline.timeline, firstRun::back)
-                    StoryRoute.OPTIONS -> OptionsRoute(options, firstRun)
-                    StoryRoute.DETAIL -> DetailRoute(options, firstRun)
-                    else -> FirstRunScreen(
-                        setup, firstRun,
-                        onRehearse = { rehearsing = true },
-                        onDemoOrder = {
-                            rehearsing = true
-                            rehearsal.act(StoryAction.NEW_ORDER)
-                        },
-                        onResumeDemo = if (story.orderStep != null) {
-                            {
-                                rehearsing = true
-                                rehearsal.act(StoryAction.RESUME)
-                            }
-                        } else {
-                            null
-                        },
-                    )
                 }
             }
         }
@@ -360,7 +362,7 @@ private fun SyntheticFixture.label() = when (this) {
 }
 
 @Composable
-private fun SampleLayoutPreview(result: SyntheticResult) {
+private fun ColumnScope.SampleLayoutPreview(result: SyntheticResult) {
     val label = stringResource(R.string.sample_layout_preview)
     val cloth = MaterialTheme.colorScheme.surfaceVariant
     val ink = MaterialTheme.colorScheme.onSurfaceVariant

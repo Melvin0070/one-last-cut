@@ -24,7 +24,8 @@ import kotlinx.coroutines.launch
 /** The built-in cloth (US-904): a stored still and its rectified plan, so no camera is opened. */
 internal data class PracticeCloth(val still: Still, val plan: RectifiedPlan, val order: Order) {
     companion object {
-        val builtIn get() = PracticeCloth(Canned.still, Canned.plan, Canned.order)
+        /** The order must be the one the graph's drafter and planner were built for. */
+        fun builtIn(order: Order) = PracticeCloth(Canned.still, Canned.plan, order)
     }
 }
 
@@ -52,7 +53,7 @@ internal data class PracticeState(
  */
 internal class PracticeViewModel(
     private val graph: AppGraph,
-    private val cloth: PracticeCloth = PracticeCloth.builtIn,
+    private val cloth: PracticeCloth = PracticeCloth.builtIn(graph.order),
 ) : ViewModel() {
     private val current = MutableStateFlow(PracticeState())
     val state = current.asStateFlow()

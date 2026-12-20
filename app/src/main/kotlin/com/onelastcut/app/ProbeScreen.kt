@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -62,7 +63,7 @@ internal fun ProbeScreen(state: ProbeState, onRun: () -> Unit, onExport: (String
 }
 
 @Composable
-private fun ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit) {
+private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit) {
     if (probe.internetPermission) {
         StatusLabel(stringResource(R.string.probe_internet_requested), isError = true)
     } else {

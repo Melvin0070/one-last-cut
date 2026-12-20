@@ -22,7 +22,8 @@ import kotlinx.coroutines.test.runTest
 class OrdersTimelineTest {
     private val filesDir = createTempDirectory().toFile()
     private val store = FakeOrderStore(filesDir)
-    private val consent = EventDraft(EventType.CONSENT_TICKED, Instant.fromEpochMilliseconds(0), Payload.ConsentTicked(1, "en-IN", 12))
+    private val consent =
+        EventDraft(EventType.CONSENT_TICKED, Instant.fromEpochMilliseconds(0), Payload.ConsentTicked(1, "en-IN", 12))
 
     @AfterTest
     fun deleteFiles() {
@@ -30,7 +31,9 @@ class OrdersTimelineTest {
     }
 
     // The fake camera keeps its source stills under fakes/; order documents live under the store's folder.
-    private fun filesUnder() = filesDir.walk().filter { it.isFile && !it.startsWith(filesDir.resolve("fakes")) }.toList()
+    private fun filesUnder() = filesDir.walk().filter {
+        it.isFile && !it.startsWith(filesDir.resolve("fakes"))
+    }.toList()
 
     private fun TestScope.timeline(): OrdersTimeline {
         val scope = kotlinx.coroutines.CoroutineScope(UnconfinedTestDispatcher(testScheduler))

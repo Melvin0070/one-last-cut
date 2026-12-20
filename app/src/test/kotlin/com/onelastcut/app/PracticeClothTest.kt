@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PracticeClothTest {
@@ -35,6 +36,12 @@ class PracticeClothTest {
     private val orders = FakeOrderStore(filesDir)
     private val graph = AppGraph(filesDir, capture = NoCamera, orders = orders)
 
+    /** The real planner searches off the main thread, so each step is awaited before it is asserted. */
+    private fun PracticeViewModel.settled(action: () -> Unit) {
+        action()
+        runBlocking { withTimeout(30_000) { state.first { it.step != PracticeStep.WORKING } } }
+    }
+
     @AfterTest
     fun cleanUp() {
         Dispatchers.resetMain()
@@ -47,7 +54,7 @@ class PracticeClothTest {
         val model = PracticeViewModel(graph)
         val seen = mutableListOf(model.state.value.step)
         fun step(action: () -> Unit) {
-            action()
+            model.settled(action)
             seen += model.state.value.step
         }
         step(model::start)
@@ -77,13 +84,13 @@ class PracticeClothTest {
     fun `marking cannot start without the customer's approval`() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val model = PracticeViewModel(graph)
-        model.start()
-        model.confirmReading()
-        model.checkCloth()
-        model.photoAfterCut()
+        model.settled(model::start)
+        model.settled(model::confirmReading)
+        model.settled(model::checkCloth)
+        model.settled(model::photoAfterCut)
         assertEquals(PracticeStep.BOARD, model.state.value.step)
         model.choose(model.state.value.approvable.first())
-        model.photoAfterCut()
+        model.settled(model::photoAfterCut)
         assertEquals(PracticeStep.APPROVAL, model.state.value.step)
     }
 
@@ -91,9 +98,9 @@ class PracticeClothTest {
     fun `options that need a join or do not fit cannot be approved in practice`() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val model = PracticeViewModel(graph)
-        model.start()
-        model.confirmReading()
-        model.checkCloth()
+        model.settled(model::start)
+        model.settled(model::confirmReading)
+        model.settled(model::checkCloth)
         val board = checkNotNull(model.state.value.board)
         board.variants.filterNot { it in model.state.value.approvable }.forEach {
             model.choose(it)

@@ -81,4 +81,10 @@
     <string name="story_action_change_order">डेमो ऑर्डर बदलिए</string>
     <string name="story_action_timeline">ऑर्डर टाइमलाइन</string>
     <string name="story_action_solver">सैंपल सॉल्वर शुरू कीजिए</string>
+    <string name="home_value_line">पहली कटिंग से पहले देखिए कि इस कपड़े से अब भी क्या बन सकता है</string>
+    <string name="home_how_it_works">यह कैसे काम करता है</string>
+    <string name="home_step_photo">फ़ोटो</string>
+    <string name="home_step_options">विकल्प</string>
+    <string name="home_step_approve">मंज़ूरी</string>
+    <string name="home_practice_subtitle">सैंपल कपड़े पर असली लेआउट सॉल्वर चलाता है</string>
 </resources>

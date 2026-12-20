@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Draft Hindi wording (decision 0016, proposed until interviews). -->
+<resources>
+    <string name="practice_banner">अभ्यास ऑर्डर। ग्राहक के ऑर्डर की तरह नहीं सहेजा जाता। ऐप के साथ आया कपड़ा, कैमरा नहीं।</string>
+    <string name="practice_choose_title">अभ्यास कपड़े पर आज़माइए</string>
+    <string name="practice_choose_body">ऐप के साथ आई कपड़े की फ़ोटो पर पढ़ाई, पीस, विकल्प बोर्ड, मंज़ूरी, निशान और दोबारा जाँच देखिए। जवाब बने-बनाए डेटा से आते हैं, नापे हुए कपड़े से नहीं। इनसे कभी कटिंग मत कीजिए।</string>
+    <string name="practice_try">अभ्यास कपड़ा उपयोग कीजिए</string>
+    <string name="practice_working">काम चल रहा है…</string>
+    <string name="practice_reading_title">कपड़े की पढ़ाई</string>
+    <string name="practice_reading_body">ऐप के साथ आई फ़ोटो से पढ़ा: %1$d बॉर्डर पट्टी, %2$d दोष, %3$d छेद।</string>
+    <string name="practice_reading_ok">पढ़ाई सही लगती है</string>
+    <string name="practice_pieces_title">पीस</string>
+    <string name="practice_pieces_body">सैंपल ऑर्डर: %1$d पीस बने।</string>
+    <string name="practice_check">यह कपड़ा जाँचिए</string>
+    <string name="practice_board_title">विकल्प बोर्ड</string>
+    <string name="practice_variant">%1$s: %2$s</string>
+    <string name="practice_show_customer">ग्राहक को दिखाइए: %1$s</string>
+    <string name="practice_approval_title">ग्राहक की मंज़ूरी</string>
+    <string name="practice_approval_body">कुछ भी काटने से पहले ग्राहक चुना हुआ विकल्प देखता है।</string>
+    <string name="practice_approve">ग्राहक ने मंज़ूर किया</string>
+    <string name="practice_refuse">ग्राहक ने मना किया</string>
+    <string name="practice_marking_title">निशान</string>
+    <string name="practice_marking_body">मंज़ूर। पहले पीस पर निशान लगाकर काटिए, फिर कटिंग के बाद फ़ोटो लीजिए।</string>
+    <string name="practice_photo_after_cut">कटिंग के बाद फ़ोटो</string>
+    <string name="practice_recheck_title">दोबारा जाँच का नतीजा</string>
+    <string name="practice_still_fits">अब भी आ रहा है। अगला: %1$s</string>
+    <string name="practice_pieces_moved">अब भी आ रहा है, पीस की जगह बदली</string>
+    <string name="practice_plan_change">प्लान बदलना होगा। ग्राहक से फिर हाँ लेनी होगी।</string>
+    <string name="practice_nothing_fits">बाकी पीस अब नहीं आते</string>
+    <string name="practice_not_decided">तय नहीं हुआ। इस खोज में कुछ नहीं आया, पर यह साबित नहीं हुआ।</string>
+    <string name="practice_all_cut">सभी पीस कट गए</string>
+    <string name="practice_cut_not_found">कटिंग नहीं दिख रही। फ़ोटो फिर लीजिए।</string>
+    <string name="practice_reran">नई फ़ोटो से बोर्ड फिर चलाया गया।</string>
+    <string name="practice_kept">कपड़ा नहीं बदला। प्लान वही रहा।</string>
+    <string name="practice_see_options">विकल्प देखिए</string>
+    <string name="practice_failed">अभ्यास पूरा नहीं हो सका। कुछ भी सहेजा नहीं गया।</string>
+    <string name="practice_retry">फिर कोशिश कीजिए</string>
+    <string name="practice_restart">अभ्यास फिर से शुरू कीजिए</string>
+    <string name="practice_back">वापस</string>
+    <string name="practice_verdict_fits">FIT</string>
+    <string name="practice_verdict_join">जोड़ के साथ FIT</string>
+    <string name="practice_verdict_tight">TOO TIGHT</string>
+    <string name="practice_verdict_no_fit">NO FIT</string>
+    <string name="practice_verdict_unresolved">NOT DECIDED</string>
+</resources>

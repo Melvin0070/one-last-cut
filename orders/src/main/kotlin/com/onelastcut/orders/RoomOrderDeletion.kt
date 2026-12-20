@@ -84,23 +84,26 @@ internal class RoomOrderDeletion(
 
     private fun removeTree(path: Path) {
         // The default walker unlinks a symlink rather than traversing its target.
-        Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                unlink(file)
-                return FileVisitResult.CONTINUE
-            }
+        Files.walkFileTree(
+            path,
+            object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    unlink(file)
+                    return FileVisitResult.CONTINUE
+                }
 
-            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-                if (exc != null) throw exc
-                unlink(dir)
-                return FileVisitResult.CONTINUE
-            }
+                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                    if (exc != null) throw exc
+                    unlink(dir)
+                    return FileVisitResult.CONTINUE
+                }
 
-            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
-                if (file == path && exc is NoSuchFileException) return FileVisitResult.CONTINUE
-                throw exc
-            }
-        })
+                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                    if (file == path && exc is NoSuchFileException) return FileVisitResult.CONTINUE
+                    throw exc
+                }
+            },
+        )
     }
 
     private companion object {

@@ -10,4 +10,7 @@
     <string name="setup_finish_practice">अभ्यास पूरा · होम पर जाइए</string>
     <string name="setup_log_scope">सेटअप रन लॉग · केवल आख़िरी सर्वे मना। अभ्यास से आपकी टेबल पक्की नहीं होती।</string>
     <string name="setup_log_empty">सेटअप में कोई मना दर्ज नहीं।</string>
+    <string name="setup_rehearse_all_screens">सभी स्क्रीन देखिए · कैमरा नहीं</string>
+    <string name="setup_exit_rehearsal">अभ्यास से बाहर निकलिए</string>
+    <string name="setup_sample_options">सैंपल विकल्प देखिए</string>
 </resources>

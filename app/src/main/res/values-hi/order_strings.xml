@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Draft Hindi wording (decision 0016, proposed until interviews). -->
+<resources>
+    <string name="order_style">स्टाइल</string>
+    <string name="order_plain_blouse">सादा ब्लाउज़ (डार्ट वाला)</string>
+    <string name="order_measurements">नाप</string>
+    <string name="order_quarters">इंच · सबसे पास के ¼ इंच पर (ठीक बीच का नाप ऊपर जाता है)। हर खाने के नीचे यही नाप दिखता है।</string>
+    <string name="order_bust">छाती</string>
+    <string name="order_waist">कमर</string>
+    <string name="order_shoulder">कंधा</string>
+    <string name="order_blouse_length">ब्लाउज़ की लंबाई</string>
+    <string name="order_sleeve_length">आस्तीन की लंबाई</string>
+    <string name="order_sleeve_round">आस्तीन की गोलाई</string>
+    <string name="order_armhole">मुड्ढा</string>
+    <string name="order_front_neck">आगे का गला</string>
+    <string name="order_back_neck">पीछे का गला</string>
+    <string name="order_field_inches">%1$s (इंच)</string>
+    <string name="order_required">%1$s भरिए</string>
+    <string name="order_invalid">शून्य या उससे बड़ा इंच का नाप भरिए, जैसे 14¼ या 14.25।</string>
+    <string name="order_range">यह नाप तय सीमा से बाहर है। अपना टेप जाँचिए।</string>
+    <string name="order_waist_bust">कमर, छाती से 6 इंच से ज़्यादा बड़ी नहीं हो सकती।</string>
+    <string name="order_shoulder_bust">कंधा, छाती के आधे से कम होना चाहिए।</string>
+    <string name="order_neck_width">इस गले के लिए कंधा बहुत छोटा है। कंधा जाँचिए।</string>
+    <string name="order_neck_depth">गले की गहराई ब्लाउज़ की लंबाई से कम होनी चाहिए।</string>
+    <string name="order_sleeve_cap">आस्तीन की लंबाई कम से कम छाती ÷ 8 और ½ इंच होनी चाहिए।</string>
+    <string name="order_sleeve_flare">आस्तीन की मोहरी उसके ऊपरी हिस्से से चौड़ी है। आस्तीन की गोलाई जाँचिए।</string>
+    <string name="order_no_apex">इस छाती के नाप के लिए डार्ट की नोक जाँची हुई नहीं है। उपयोग से पहले बने हुए पीस जाँचिए।</string>
+    <string name="order_rounded">%1$s इंच लिया जाएगा</string>
+    <string name="order_quarter">¼</string>
+    <string name="order_half">½</string>
+    <string name="order_three_quarters">¾</string>
+    <string name="order_choices">पसंद</string>
+    <string name="order_measured_sleeve">आस्तीन: ऊपर भरी लंबाई ली जाएगी</string>
+    <string name="order_borders">बॉर्डर कहाँ लगेगा</string>
+    <string name="order_sleeve_hem">आस्तीन की मोहरी</string>
+    <string name="order_back_hem">पीछे का घेर</string>
+    <string name="order_none">कहीं नहीं</string>
+    <string name="order_folds">कपड़ा मोड़ने के तरीके · कम से कम एक चालू रहेगा</string>
+    <string name="order_one_fold">एक मोड़</string>
+    <string name="order_gate">दोनों किनारे बीच में</string>
+    <string name="order_strip">आस्तीन के लिए पट्टी</string>
+    <string name="order_flat">बिना मोड़</string>
+    <string name="order_box">केवल चौखटा (गोलाई मैं खुद बनाता/बनाती हूँ)</string>
+    <string name="order_unsupported">डेमो की सीमाएँ: जोड़, गले की पाइपिंग, दूसरे स्टाइल या तय आस्तीन नहीं। सामान्य दबाव; गोलाई के लिए थोड़ी ज़्यादा जगह रखी गई है। कपड़े पर फ़िटिंग नहीं जाँची गई।</string>
+    <string name="order_draw_pieces">पीस बनाइए · डेमो</string>
+</resources>
