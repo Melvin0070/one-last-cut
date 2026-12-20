@@ -79,6 +79,9 @@ internal data class LiveTicket(
 
 // A manual tape order has no calibrated survey or homography. Never forge an INTAKE_CAPTURED event.
 internal class TicketFiles(private val root: File) {
+    // Dynamic defaults (especially the creation clock) must survive a same-millisecond first save.
+    private val json = Json { encodeDefaults = true }
+
     private fun folder(id: String): File {
         require(UUID.fromString(id).toString() == id)
         return File(root, id)
@@ -88,7 +91,7 @@ internal class TicketFiles(private val root: File) {
     fun list(onUnreadable: () -> Unit): List<LiveTicket> = root.listFiles().orEmpty()
         .filter { it.isDirectory }.mapNotNull { dir ->
             runCatching {
-                val item = Json.decodeFromString<LiveTicket>(file(dir.name).readFully().decodeToString())
+                val item = json.decodeFromString<LiveTicket>(file(dir.name).readFully().decodeToString())
                 check(item.id == dir.name && !item.practice)
                 item
             }.getOrElse {
@@ -100,7 +103,7 @@ internal class TicketFiles(private val root: File) {
     fun save(ticket: LiveTicket) {
         check(!ticket.practice)
         val out = file(ticket.id)
-        val data = Json.encodeToString(ticket).encodeToByteArray()
+        val data = json.encodeToString(ticket).encodeToByteArray()
         write(out, data)
         check(out.readFully().contentEquals(data))
     }
