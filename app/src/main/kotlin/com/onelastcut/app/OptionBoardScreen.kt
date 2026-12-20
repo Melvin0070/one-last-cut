@@ -178,10 +178,10 @@ internal fun OptionBoardScreen(
     view: BoardView?,
     onOpen: (VariantId) -> Unit,
     onRetry: () -> Unit,
-    onChangeOrder: () -> Unit,
+    onChangeOrder: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    DarkPage("Fake planner and canned cloth · Do not cut from this board", "Options for this cloth") {
+    DarkPage("SAMPLE cloth · Do not cut from this board", "Options for this cloth") {
         if (view == null) {
             Text("Checking…", color = Paper, fontSize = 18.sp)
             return@DarkPage
@@ -218,7 +218,7 @@ internal fun OptionBoardScreen(
             DarkButton("Check undecided options again", primary = false, onClick = onRetry)
         }
         if (!view.nothingFits) Relaxations(view)
-        DarkButton("Change order", primary = false, onClick = onChangeOrder)
+        if (onChangeOrder != null) DarkButton("Change order", primary = false, onClick = onChangeOrder)
         DarkButton("Back", primary = false, onClick = onBack)
     }
 }
@@ -283,11 +283,11 @@ internal fun OptionDetailScreen(
     second: DetailView?,
     candidates: List<OptionRow>,
     onCompare: (VariantId?) -> Unit,
-    onShowCustomer: () -> Unit,
+    onShowCustomer: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     var asGarment by remember { mutableStateOf(false) }
-    DarkPage("Drawing from the canned layout · Photo fill needs the preview renderer", "Option detail") {
+    DarkPage("SAMPLE layout · Do not cut from this preview", "Option detail") {
         Row(
             Modifier.fillMaxWidth().background(Card, RoundedCornerShape(50)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -315,7 +315,7 @@ internal fun OptionDetailScreen(
                 }
             }
         }
-        DarkButton("Show customer", primary = true, onClick = onShowCustomer)
+        if (onShowCustomer != null) DarkButton("Show customer", primary = true, onClick = onShowCustomer)
         DarkButton("Back to options", primary = false, onClick = onBack)
     }
 }

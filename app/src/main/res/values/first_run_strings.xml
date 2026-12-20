@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_language">English preview only. Hindi wording and recorded samples are not available yet.</string>
+    <string name="setup_table_not_surveyed">Table not surveyed</string>
+    <string name="setup_orders_blocked">Real orders are blocked. Open the table survey; use practice cloth until a verified anchor photo can be saved.</string>
+    <string name="setup_new_order">New order · Table survey required</string>
+    <string name="setup_anchor_unavailable">Anchor photo not available yet. Use practice cloth for now.</string>
+    <string name="setup_save_failed">Could not save setup progress or diagnostics. Keep this screen open and try again.</string>
+    <string name="setup_finish_practice">Finish practice · Go home</string>
+    <string name="setup_log_scope">Setup run log · Latest survey refusal only. Practice does not certify your table.</string>
+    <string name="setup_log_empty">No setup refusal recorded.</string>
+    <string name="setup_sample_options">Preview sample options</string>
+</resources>

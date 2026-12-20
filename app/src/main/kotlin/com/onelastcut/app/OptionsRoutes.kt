@@ -7,7 +7,7 @@ import androidx.compose.runtime.getValue
 import com.onelastcut.core.model.VariantId
 
 @Composable
-internal fun OptionsRoute(options: OptionsViewModel, navigation: StoryNavigationViewModel) {
+internal fun OptionsRoute(options: OptionsViewModel, navigation: FirstRunViewModel) {
     LaunchedEffect(Unit) { options.start() }
     val state by options.state.collectAsState()
     val view = state.board?.let {
@@ -17,16 +17,16 @@ internal fun OptionsRoute(options: OptionsViewModel, navigation: StoryNavigation
         view = view,
         onOpen = {
             options.select(it)
-            navigation.act(StoryAction.OPEN_OPTION)
+            navigation.openSampleDetail()
         },
         onRetry = options::retry,
-        onChangeOrder = { navigation.act(StoryAction.CHANGE_ORDER) },
+        onChangeOrder = null,
         onBack = navigation::back,
     )
 }
 
 @Composable
-internal fun DetailRoute(options: OptionsViewModel, navigation: StoryNavigationViewModel) {
+internal fun DetailRoute(options: OptionsViewModel, navigation: FirstRunViewModel) {
     val state by options.state.collectAsState()
     val board = state.board
     val view = board?.let { OptionBoardPresenter.present(it, options.cloth, options.orderedSleeve, state.computing) }
@@ -47,7 +47,7 @@ internal fun DetailRoute(options: OptionsViewModel, navigation: StoryNavigationV
         second = detail(state.compareWith),
         candidates = view.rows,
         onCompare = options::compare,
-        onShowCustomer = { navigation.act(StoryAction.SHOW_CUSTOMER) },
+        onShowCustomer = null,
         onBack = navigation::back,
     )
 }
