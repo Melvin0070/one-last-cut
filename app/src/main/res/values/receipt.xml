@@ -1,0 +1,23 @@
+<resources>
+    <string name="receipt_save">Save approval PDF</string>
+    <string name="receipt_notice">The PDF includes the layout, cloth size and sleeve length. It leaves out the order name, photo and other measurements. Saved copies remain after you delete this order.</string>
+    <string name="receipt_saving">Saving approval…</string>
+    <string name="receipt_saved">Approval PDF saved</string>
+    <string name="receipt_failed">Could not save the PDF. Check storage and try again.</string>
+    <string name="receipt_unavailable">Could not confirm this approval. Reopen the order and check the layout.</string>
+    <string name="receipt_code">Plan code · %1$s</string>
+    <string name="receipt_title">Layout approval</string>
+    <string name="receipt_time">Approved on this phone · %1$s</string>
+    <string name="receipt_garment">Darted blouse · %1$s in sleeves</string>
+    <string name="receipt_change">Sleeves shortened from %1$s in to %2$s in</string>
+    <string name="receipt_original">Original sleeve length retained</string>
+    <string name="receipt_cloth">Grain %1$s mm × width %2$s mm · Single layer</string>
+    <string name="receipt_orientation">Grain runs to the right · Diagram only</string>
+    <string name="receipt_manual">Manual dimensions confirmed by the tailor</string>
+    <string name="receipt_scan">Camera estimate confirmed by the tailor</string>
+    <string name="receipt_corrected">Camera estimate corrected by the tailor</string>
+    <string name="receipt_basis">Checked on entered sizes · %1$s mm edge margin · %2$s mm gap</string>
+    <string name="receipt_check">Check the cloth and pattern before cutting.</string>
+    <string name="receipt_limit">This records a tap and the phone clock. Identity is unverified.</string>
+    <string name="receipt_compare">Compare the plan and code with the order in One Last Cut.</string>
+</resources>
