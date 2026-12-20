@@ -28,6 +28,8 @@ So the plan starts the physical work first and lets the software converge on it.
 
 One agent session and one branch per workstream. Two sessions never write the same module.
 
+Owners: A is Abraham (Android and camera), V is Sriman (vision and layout), P is Melvin (product, field, pitch).
+
 | WS | Scope | Modules | Human owner | Depends on |
 |---|---|---|---|---|
 | WS0 | Repository, Gradle, CI, shared types, a fake for every interface | all, `core:model` | A | — |

@@ -68,9 +68,9 @@ The research files are the evidence as it was gathered and are not kept in step.
 
 | Role | Order |
 |---|---|
-| **P** product, field, pitch | Concept → Users and use cases → PRD → Business → Field kit → Demo and deck → Risk register |
-| **A** Android and camera | System architecture → Decision log → Capture and measurement → Performance and compatibility → Data model → UX spec → Work breakdown WS0, 4, 6, 7 |
-| **V** vision and layout | System architecture → Decision log → Solver → Cloth reading → Pattern drafting → Test plan → Work breakdown WS1, 2, 3, 5, 8 |
+| **P** (Melvin) product, field, pitch | Concept → Users and use cases → PRD → Business → Field kit → Demo and deck → Risk register |
+| **A** (Abraham) Android and camera | System architecture → Decision log → Capture and measurement → Performance and compatibility → Data model → UX spec → Work breakdown WS0, 4, 6, 7 |
+| **V** (Sriman) vision and layout | System architecture → Decision log → Solver → Cloth reading → Pattern drafting → Test plan → Work breakdown WS1, 2, 3, 5, 8 |
 
 ## What is decided
 
