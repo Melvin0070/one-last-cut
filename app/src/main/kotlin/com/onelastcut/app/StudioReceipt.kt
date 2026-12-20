@@ -17,6 +17,7 @@ import java.util.Locale
 
 // A comparison code for a manual order. It must never be presented as a signed OrderStore event.
 internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioReceipt? {
+    if (ticket.practice || !ticket.hasSource) return null
     if (ticket.step != LiveStep.CHECK && ticket.step != LiveStep.DONE) return null
     val approved = ticket.approved ?: return null
     val option = ticket.chosen ?: return null
@@ -33,6 +34,7 @@ internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioRec
         appendLine("studio-v1|${ticket.id}|$approved|${ticket.photo?.hash}")
         appendLine("${input.length}|${input.width}|$original|${option.sleeve}")
         appendLine("${basis.guard.value}|${basis.pieceGap.value}")
+        input.flaw?.let { appendLine("exclude|${it.left}|${it.right}|${it.top}|${it.bottom}|10") }
         for (piece in shapes) {
             append(piece.id)
             for (point in piece.outline.vertices) append("|${point.x.value},${point.y.value}")
@@ -43,7 +45,7 @@ internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioRec
         .toHexString().take(12).uppercase().chunked(4).joinToString("-")
     return StudioReceipt(
         code, approved, option.sleeve, original, input.length, input.width,
-        source, basis.guard, basis.pieceGap, shapes,
+        source, basis.guard, basis.pieceGap, shapes, input.flaw,
     )
 }
 
@@ -58,6 +60,7 @@ internal class StudioReceipt(
     private val guard: Um,
     private val gap: Um,
     private val shapes: List<Outline>,
+    private val flaw: FlawBox?,
 ) {
     internal data class Line(val text: String, val y: Float, val size: Float = 11f, val bold: Boolean = false)
 
@@ -110,6 +113,21 @@ internal class StudioReceipt(
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 0.8f
         canvas.drawRect(left, top, 420f - left, 584f - top, paint)
+        flaw?.let { box ->
+            val points = checkNotNull(box.buffered(length, width)).vertices
+            val x0 = left + points[0].x.value * scale
+            val y0 = top + points[0].y.value * scale
+            val x1 = left + points[2].x.value * scale
+            val y1 = top + points[2].y.value * scale
+            paint.color = 0xff9c3220.toInt()
+            canvas.drawRect(x0, y0, x1, y1, paint)
+            canvas.drawLine(x0, y0, x1, y1, paint)
+            canvas.drawLine(x1, y0, x0, y1, paint)
+            paint.style = Paint.Style.FILL
+            paint.textSize = 9f
+            val label = context.getString(R.string.live_excluded, box.left, box.right, box.top, box.bottom)
+            canvas.drawText(label, 28f, 459f, paint)
+        }
         for ((i, shape) in shapes.withIndex()) {
             val path = Path()
             shape.outline.vertices.forEachIndexed { j, point ->

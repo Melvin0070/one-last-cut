@@ -36,13 +36,39 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
+internal data class FlawBox(
+    val left: String = "",
+    val right: String = "",
+    val top: String = "",
+    val bottom: String = "",
+) {
+    fun buffered(length: String, width: String): PolygonUm? {
+        val coordinates = listOf(left, right, top, bottom, length, width)
+            .map { it.toIntOrNull()?.takeIf { n -> n in 0..5000 } ?: return null }
+        val (x0, x1, y0, y1) = coordinates
+        val along = coordinates[4]
+        val across = coordinates[5]
+        if (x0 >= x1 || y0 >= y1 || x1 > along || y1 > across) return null
+        fun point(x: Int, y: Int) = PointUm(Um(x.coerceIn(0, along) * 1000L), Um(y.coerceIn(0, across) * 1000L))
+        return PolygonUm(
+            listOf(
+                point(x0 - 10, y0 - 10), point(x1 + 10, y0 - 10),
+                point(x1 + 10, y1 + 10), point(x0 - 10, y1 + 10),
+            ),
+        )
+    }
+}
+
+@Serializable
 internal data class TapeInput(
     val length: String = "",
     val width: String = "",
     val values: Map<OrderField, String> = emptyMap(),
     val alternate: String = "",
+    val flaw: FlawBox? = null,
 ) {
-    val measured get() = listOf(length, width).all { (it.toIntOrNull() ?: 0) in 1..5000 }
+    val measured get() = listOf(length, width).all { (it.toIntOrNull() ?: 0) in 1..5000 } &&
+        (flaw == null || flaw.buffered(length, width) != null)
     val validSleeves get() = alternate.isBlank() || (
         quarterInput(alternate)?.um?.value ?: Long.MAX_VALUE
         ) in 1L until (quarterInput(values[OrderField.SLEEVE_LENGTH].orEmpty())?.um?.value ?: 0L)
@@ -156,7 +182,11 @@ internal object LivePlanning {
         val zero = Um(0)
         val cloth = PolygonUm(listOf(PointUm(zero, zero), PointUm(x, zero), PointUm(x, y), PointUm(zero, y)))
         val stock = Problem(
-            cloth, emptyList(), List(4) { guard }, emptyList(), emptyList(), PrintRepeat.None,
+            cloth, emptyList(),
+            List(4) {
+                guard
+            },
+            listOfNotNull(input.flaw?.buffered(input.length, input.width)), emptyList(), PrintRepeat.None,
             halves + pair.value.map { it.copy(pairOf = null) }, gap, grid, emptyList(),
         )
         return (unfoldFlatFoldPieces(stock) as? FoldInput.Ready)?.value

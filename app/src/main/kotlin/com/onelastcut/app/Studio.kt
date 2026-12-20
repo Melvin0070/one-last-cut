@@ -107,9 +107,9 @@ private fun TapeEdge() {
 private fun SceneAction(text: String, onClick: () -> Unit, primary: Boolean) {
     Button(
         onClick,
-        modifier = Modifier.heightIn(min = 52.dp),
+        modifier = Modifier.heightIn(min = 56.dp),
         shape = OlcShapes.button,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) Color.White else Color(0xAA103664),
@@ -122,6 +122,7 @@ private fun SceneAction(text: String, onClick: () -> Unit, primary: Boolean) {
 internal fun StudioLanding(
     onCreate: () -> Unit,
     onDemo: () -> Unit,
+    onLanguage: () -> Unit,
     tools: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(OlcColors.Paper).verticalScroll(rememberScrollState())) {
@@ -142,14 +143,14 @@ internal fun StudioLanding(
                 Box(Modifier.padding(14.dp)) { PaperPanel { StudioBrand() } }
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Text(
-                        "Your orders",
+                        stringResource(R.string.live_orders),
                         style = MaterialTheme.typography.displaySmall,
                         color = Color.White,
                         letterSpacing = (-1.4).sp,
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Plain blouse · Single-layer layout",
+                        stringResource(R.string.live_flat),
                         color = Color.White, style = MaterialTheme.typography.bodyLarge,
                     )
                     Spacer(Modifier.height(20.dp))
@@ -157,8 +158,9 @@ internal fun StudioLanding(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        SceneAction("New order", onCreate, true)
-                        SceneAction("Video demo", onDemo, false)
+                        SceneAction(stringResource(R.string.live_new), onCreate, true)
+                        SceneAction(stringResource(R.string.live_try), onDemo, false)
+                        SceneAction(stringResource(R.string.live_language), onLanguage, false)
                     }
                 }
                 Spacer(Modifier.weight(1f).heightIn(min = 72.dp))

@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -75,19 +76,49 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { SyntheticSampleViewModel() } }
     }
     private val orders: LiveOrders by viewModels()
+    private val probe: ProbeViewModel by viewModels()
+
+    override fun attachBaseContext(base: Context) {
+        val language = base.getSharedPreferences("studio", Context.MODE_PRIVATE).getString("language", null)
+        val localized = if (language == null) {
+            base
+        } else {
+            val config = android.content.res.Configuration(base.resources.configuration)
+            config.setLocale(Locale.forLanguageTag(language))
+            base.createConfigurationContext(config)
+        }
+        super.attachBaseContext(localized)
+    }
+
+    private fun switchLanguage() {
+        val next = if (resources.configuration.locales[0].language == "hi") "en" else "hi"
+        getSharedPreferences("studio", Context.MODE_PRIVATE).edit().putString("language", next).apply()
+        recreate()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             WorkwearTheme {
+                var checking by rememberSaveable { mutableStateOf(false) }
                 var demo by rememberSaveable { mutableStateOf(false) }
                 val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                 androidx.compose.runtime.SideEffect {
-                    if (demo) bars.isAppearanceLightStatusBars = true
+                    if (demo || checking) bars.isAppearanceLightStatusBars = true
                     bars.isAppearanceLightNavigationBars = true
                 }
-                if (demo) {
+                if (checking) {
+                    val status by probe.state.collectAsState()
+                    BackHandler { checking = false }
+                    ProbeScreen(status, probe::run, { text ->
+                        try {
+                            startActivity(probeShareIntent(text))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(this, R.string.live_share_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }) { checking = false }
+                } else if (demo) {
                     val state by viewModel.state.collectAsState()
                     LaunchedEffect(Unit) { viewModel.openSample() }
                     val back = {
@@ -105,7 +136,7 @@ class MainActivity : ComponentActivity() {
                         say = { step, locale -> (application as OneLastCutApp).graph.speaker.say(step, locale) },
                     )
                 } else {
-                    LiveStudio(orders, onDemo = { demo = true })
+                    LiveStudio(orders, { demo = true }, { checking = true }, ::switchLanguage)
                 }
             }
         }
