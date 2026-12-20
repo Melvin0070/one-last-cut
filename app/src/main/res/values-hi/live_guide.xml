@@ -1,0 +1,20 @@
+<resources>
+    <string name="guide_front">आगे का हिस्सा</string>
+    <string name="guide_back">पीछे का हिस्सा</string>
+    <string name="guide_left_sleeve">बाईं बाँह</string>
+    <string name="guide_right_sleeve">दाईं बाँह</string>
+    <string name="guide_heading">%1$s · कुल %3$d में से निशान %2$d</string>
+    <string name="guide_from_left">बाएँ से</string>
+    <string name="guide_from_top">ऊपर से</string>
+    <string name="guide_measure">%1$s मिमी</string>
+    <string name="guide_decimal">%1$s दशमलव %2$s</string>
+    <string name="guide_reading">%1$s। बाएँ से %2$s मिलीमीटर। ऊपर से %3$s मिलीमीटर।</string>
+    <string name="guide_direction">हर बार ऊपर बाएँ कोने से मापें। कपड़े का ताना दाईं ओर रहे।</string>
+    <string name="guide_close">इस निशान को इस हिस्से के पहले निशान से मिलाएँ।</string>
+    <string name="guide_warning">सिर्फ़ बाहरी रेखा। काटने से पहले पैटर्न से घुमाव, डार्ट और सिलाई की जाँच करें।</string>
+    <string name="guide_automatic">हर निशान बोलकर बताएँ</string>
+    <string name="guide_listen">सुनें</string>
+    <string name="guide_loading">ऑफ़लाइन आवाज़ शुरू हो रही है…</string>
+    <string name="guide_unavailable">आवाज़ उपलब्ध नहीं है। स्क्रीन पर माप पढ़ें या फिर कोशिश करें।</string>
+    <string name="guide_no_voice">इस भाषा की ऑफ़लाइन आवाज़ उपलब्ध नहीं है। स्क्रीन पर माप पढ़ें या भाषा बदलें।</string>
+</resources>
