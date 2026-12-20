@@ -107,6 +107,7 @@ internal data class OrderProjection(
     val approvalSeq: Int?,
     val approvalProvenance: ApprovalProvenance?,
     val piecesDone: Set<PieceId>,
+    val markingSelection: ReplayMarkingSelection?,
 )
 
 /**
@@ -193,8 +194,9 @@ private class OrderReplay {
     private var chosen: Payload.OptionChosen? = null
     private var layout: Sha256? = null
     private var shown: Presentation? = null
-    private var approval: Int? = null
+    private var approval: JournalHead? = null
     private var approvalProvenance: ApprovalProvenance? = null
+    private var approvedLayout: Sha256? = null
     private var hold: PhotoHold? = null
     private var flawPending = false
     private var retakeRaster: Sha256? = null
@@ -297,7 +299,7 @@ private class OrderReplay {
                 ) {
                     return false
                 }
-                approve(seq, ApprovalProvenance.Local)
+                approve(event, payload.chosenLayoutHash, ApprovalProvenance.Local)
             }
             is Payload.RefusedByCustomer -> {
                 if (state != DECIDED || shown?.seq != payload.shownSeq) return false
@@ -310,7 +312,7 @@ private class OrderReplay {
                 ) {
                     return false
                 }
-                approve(seq, ApprovalProvenance.Remote(payload.channel, payload.note))
+                approve(event, payload.chosenLayoutHash, ApprovalProvenance.Remote(payload.channel, payload.note))
             }
             is Payload.CardIssued -> error("Handled before state transitions")
             is Payload.CutRecorded -> {
@@ -331,11 +333,13 @@ private class OrderReplay {
                 done.addAll(payload.pieceIds)
                 cloth = payload.refs.getValue(CLOTH)
                 layout = payload.refs.getValue(LAYOUT)
+                // Remainder geometry is not covered by the earlier approval, even if a later cut points back to it.
+                if (layout != approvedLayout) approvedLayout = null
                 hold = null
                 retakeRaster = null
             }
             is Payload.Replanned -> {
-                if (state != CUTTING || approval != payload.previousApprovalSeq ||
+                if (state != CUTTING || approval?.seq != payload.previousApprovalSeq ||
                     layout != payload.previousLayoutHash
                 ) {
                     return false
@@ -353,6 +357,7 @@ private class OrderReplay {
                 clearChoice()
                 approval = null
                 approvalProvenance = null
+                approvedLayout = null
                 flawPending = false
                 hold = null
                 retakeRaster = null
@@ -407,19 +412,33 @@ private class OrderReplay {
         layout = null
     }
 
-    private fun approve(seq: Int, provenance: ApprovalProvenance) {
-        approval = seq
+    private fun approve(event: OrderEvent, layoutHash: Sha256, provenance: ApprovalProvenance) {
+        approval = JournalHead(event.seq, event.eventHash)
         approvalProvenance = provenance
-        cardTargets.add(seq)
+        approvedLayout = layoutHash
+        cardTargets.add(event.seq)
         clearPresentation()
         state = CUTTING
     }
 
-    fun project(first: OrderEvent, last: OrderEvent) = OrderProjection(
-        last.orderId, state, resume(), last.seq, last.eventHash, first.time, last.time, closed,
-        entry?.templateId, entry?.revision, orderPayloadHash, cloth, board, layout, approval, approvalProvenance,
-        Collections.unmodifiableSet(LinkedHashSet(done)),
-    )
+    fun project(first: OrderEvent, last: OrderEvent): OrderProjection {
+        val step = resume()
+        return OrderProjection(
+            last.orderId, state, step, last.seq, last.eventHash, first.time, last.time, closed,
+            entry?.templateId, entry?.revision, orderPayloadHash, cloth, board, layout, approval?.seq, approvalProvenance,
+            Collections.unmodifiableSet(LinkedHashSet(done)), markingSelection(last, step),
+        )
+    }
+
+    private fun markingSelection(last: OrderEvent, step: ResumeStep): ReplayMarkingSelection? {
+        if (step != ResumeStep.APPROVED && step != ResumeStep.CUTTING) return null
+        val selected = approvedLayout ?: return null
+        if (selected != layout) return null
+        return ReplayMarkingSelection(
+            last.orderId, JournalHead(last.seq, last.eventHash), approval ?: return null,
+            approvalProvenance ?: return null, selected, cloth ?: return null,
+        )
+    }
 
     private fun resume(): ResumeStep = when (state) {
         INTAKE -> ResumeStep.CAPTURE_INTAKE
