@@ -41,7 +41,6 @@ import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.model.VerdictKind
-import com.onelastcut.core.model.fakes.Canned
 import com.onelastcut.core.model.fakes.FAKE_SHOP
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -104,7 +103,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         )
 
         awaitGo(WalkStep.ENTER_ORDER)
-        val order = Canned.order
+        val order = graph.order
         val pieces = (graph.drafter.draft(order) as DraftResult.Drafted).pieces
         append(EventType.ORDER_ENTERED, entered(order))
 
@@ -113,7 +112,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         append(
             EventType.BOARD_COMPUTED,
             Payload.BoardComputed(
-                board.asOrdered.kind(), board.asOrdered.basis.proof, board.variants.size, "fake",
+                board.asOrdered.kind(), board.asOrdered.basis.proof, board.variants.size, graph.plannerVersion,
             ),
         )
 
@@ -247,7 +246,9 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         val hints = ReadHints(CaptureMode.AI, previous, matPresent = true, plannedLayout = null)
         val session = graph.readers.getValue(CaptureMode.AI).open(plan, hints)
         return try {
-            val border = (session.result.value as ClothRecord).borders.first()
+            val read = session.result.value as ClothRecord
+            // A plain cloth has no border band to confirm.
+            val border = read.borders.firstOrNull() ?: return read
             session.apply(ReadEdit.ConfirmBorder(border.edge, border.width)) as ClothRecord
         } finally {
             session.close()
