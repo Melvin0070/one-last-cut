@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -63,7 +62,7 @@ internal fun ProbeScreen(state: ProbeState, onRun: () -> Unit, onExport: (String
 }
 
 @Composable
-private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit) {
+private fun ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit) {
     if (probe.internetPermission) {
         StatusLabel(stringResource(R.string.probe_internet_requested), isError = true)
     } else {
@@ -86,7 +85,7 @@ private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit)
             Text(
                 stringResource(
                     R.string.probe_camera_row, it.id, it.facing, it.largestStill ?: PhoneProbeText.UNKNOWN,
-                    it.hardwareLevel, it.focusModes.joinToString(", ").ifEmpty { "none" },
+                    it.hardwareLevel, it.focusModes.joinToString(", ").ifEmpty { PhoneProbeText.UNKNOWN },
                 ),
             )
         }
@@ -107,6 +106,7 @@ private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit)
             }
         }
         VoiceProbe.EngineUnavailable -> Text(stringResource(R.string.probe_voices_no_engine))
+        VoiceProbe.VoiceListUnavailable -> Text(stringResource(R.string.probe_voice_list_unavailable))
         VoiceProbe.TimedOut -> Text(stringResource(R.string.probe_voices_timeout))
     }
     PrimaryAction({ onExport(PhoneProbeText.export(probe)) }) { Text(stringResource(R.string.probe_export)) }

@@ -11,6 +11,7 @@ import android.speech.tts.TextToSpeech
 import android.system.Os
 import android.system.OsConstants
 import com.onelastcut.core.model.Backend
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -25,6 +26,7 @@ internal data class CameraRow(
 internal sealed interface VoiceProbe {
     data class Listed(val engine: String?, val voices: List<String>) : VoiceProbe
     data object EngineUnavailable : VoiceProbe
+    data object VoiceListUnavailable : VoiceProbe
     data object TimedOut : VoiceProbe
 }
 
@@ -42,7 +44,7 @@ internal data class PhoneProbe(
 )
 
 internal object PhoneProbeText {
-    fun ram(bytes: Long?): String = bytes?.let { "%.1f GiB".format(it / GIB) } ?: UNKNOWN
+    fun ram(bytes: Long?): String = bytes?.let { "%.1f GiB".format(Locale.ROOT, it / GIB) } ?: UNKNOWN
     fun pageSize(bytes: Long?): String = bytes?.let { if (it % 1024 == 0L) "${it / 1024} KiB" else "$it B" } ?: UNKNOWN
     fun soc(manufacturer: String, model: String): String =
         listOf(manufacturer, model).filter { it.isNotBlank() && it != Build.UNKNOWN }.joinToString(" ")
@@ -56,12 +58,16 @@ internal object PhoneProbeText {
         appendLine("Page size: ${pageSize(probe.pageSizeBytes)}")
         appendLine("Internet permission: ${if (probe.internetPermission) "REQUESTED" else "none"}")
         appendLine("Cameras:")
-        probe.cameras?.forEach {
+        when {
+            probe.cameras == null -> appendLine("  unavailable")
+            probe.cameras.isEmpty() -> appendLine("  none reported")
+        }
+        probe.cameras.orEmpty().forEach {
             val still = it.largestStill ?: UNKNOWN
-            val focus = it.focusModes.joinToString(",")
+            val focus = it.focusModes.joinToString(",").ifEmpty { UNKNOWN }
             appendLine("  ${it.id} ${it.facing} still=$still level=${it.hardwareLevel} focus=$focus")
-        } ?: appendLine("  unavailable")
-        appendLine("ML backends: ${probe.backends.joinToString(", ")} (self-test not run)")
+        }
+        appendLine("ML backend candidates: ${probe.backends.joinToString(", ")} (self-test not run)")
         when (val v = probe.voices) {
             is VoiceProbe.Listed -> appendLine(
                 "Voices (${v.engine ?: UNKNOWN}): ${v.voices.joinToString(", ").ifEmpty {
@@ -69,6 +75,7 @@ internal object PhoneProbeText {
                 }}",
             )
             VoiceProbe.EngineUnavailable -> appendLine("Voices: no speech engine")
+            VoiceProbe.VoiceListUnavailable -> appendLine("Voices: voice list unavailable")
             VoiceProbe.TimedOut -> appendLine("Voices: engine did not answer")
         }
     }
@@ -107,6 +114,8 @@ internal class PhoneProber(private val context: Context) {
         } catch (_: CameraAccessException) {
             null
         } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: SecurityException) {
             null
         }
     }
@@ -155,7 +164,12 @@ internal class PhoneProber(private val context: Context) {
         return try {
             val status = withTimeoutOrNull(VOICE_TIMEOUT_MS) { ready.await() } ?: return VoiceProbe.TimedOut
             if (status != TextToSpeech.SUCCESS) return VoiceProbe.EngineUnavailable
-            val names = runCatching { tts.voices.orEmpty() }.getOrDefault(emptySet())
+            val available = try {
+                tts.voices
+            } catch (_: RuntimeException) {
+                null
+            } ?: return VoiceProbe.VoiceListUnavailable
+            val names = available
                 .filter { !it.isNetworkConnectionRequired }
                 .map { it.name }
                 .sorted()

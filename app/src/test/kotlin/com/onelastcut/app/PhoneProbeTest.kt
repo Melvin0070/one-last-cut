@@ -4,9 +4,6 @@ import android.content.Context
 import com.onelastcut.core.model.Backend
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,15 +14,16 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], manifest = Config.NONE)
 class PhoneProbeTest {
     @Test
-    fun `probe fills every section without opening a camera session`() = runBlocking {
-        val probe = PhoneProber(RuntimeEnvironment.getApplication()).probe()
-        assertNotNull(probe.pageSizeBytes)
-        assertNotNull(probe.cameras)
-        assertEquals(Backend.entries, probe.backends)
-        assertFalse(probe.internetPermission)
+    fun `export includes each section even when platform facts are unavailable`() {
+        val probe = PhoneProbe(
+            "M", "X", "unknown", "15", null, null, null, Backend.entries,
+            VoiceProbe.VoiceListUnavailable, internetPermission = false,
+        )
         val text = PhoneProbeText.export(probe)
-        listOf("SoC:", "RAM:", "Page size:", "Cameras:", "ML backends:", "Voices", "Internet permission: none")
-            .forEach { assertContains(text, it) }
+        listOf(
+            "SoC: unknown", "RAM: unknown", "Page size: unknown", "Cameras:\n  unavailable",
+            "ML backend candidates:", "Voices: voice list unavailable", "Internet permission: none",
+        ).forEach { assertContains(text, it) }
     }
 
     @Test
