@@ -158,7 +158,7 @@ private fun solveQr(rows: Array<DoubleArray>): DoubleArray? {
     return h.takeIf { it.all(Double::isFinite) }
 }
 
-internal enum class FitRefinement { CONVERGED, LINEAR_FALLBACK }
+enum class FitRefinement { CONVERGED, LINEAR_FALLBACK }
 
 internal data class RefinedProjective(val fit: Projective.ProjectivePair, val path: FitRefinement)
 
