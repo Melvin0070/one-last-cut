@@ -118,6 +118,13 @@ class PrintRepeatTest {
     }
 
     @Test
+    fun `skewed repeat finds the closest row even far from rounded basis coefficients`() {
+        val skewed = Lattice(regular(VecMm(Mm(10.0), Mm(0.0)), VecMm(Mm(100.0), Mm(1.0))))
+        assertEquals(490, skewed.residualUm(0, 490))
+        assertEquals(20, skewed.residualUm(20_000, -3_020))
+    }
+
+    @Test
     fun `lattice residual finds the nearest equivalent displacement`() {
         val square = Lattice(grid40)
         assertEquals(0, square.residualUm(400_000, -80_000))

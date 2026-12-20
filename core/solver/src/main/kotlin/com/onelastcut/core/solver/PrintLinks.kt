@@ -11,7 +11,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
-import kotlin.math.sqrt
 
 /**
  * Same-turn and print-phase rules between pieces (solver spec, section 6; R3 5.3).
@@ -62,8 +61,8 @@ internal class PrintLinks(problem: Problem) {
                     joinTurn(a, b)
                     requireSolver(
                         link.tolerance.value in 0..COORDINATE_CAP &&
-                            abs(link.draftedOffset.dx.value) <= COORDINATE_CAP &&
-                            abs(link.draftedOffset.dy.value) <= COORDINATE_CAP,
+                            link.draftedOffset.dx.value in -COORDINATE_CAP..COORDINATE_CAP &&
+                            link.draftedOffset.dy.value in -COORDINATE_CAP..COORDINATE_CAP,
                         "Invalid print-phase link",
                     )
                     // Never tighter than half a cell, as the spec states for tau.
@@ -125,17 +124,65 @@ internal class Lattice(repeat: PrintRepeat.Regular) {
     private val by = repeat.v2?.dy?.value
     private val stripe = repeat.v2 == null
 
+    private val basis: Basis?
+
+    private data class Vector(val x: Double, val y: Double) {
+        fun dot(other: Vector) = x * other.x + y * other.y
+        fun cross(other: Vector) = x * other.y - y * other.x
+        operator fun times(k: Double) = Vector(x * k, y * k)
+        operator fun minus(other: Vector) = Vector(x - other.x, y - other.y)
+    }
+
+    private data class Basis(val u: Vector, val v: Vector) {
+        private val uSquared = u.dot(u)
+        private val area = u.cross(v)
+
+        fun residual(point: Vector): Double {
+            val row = floor(u.cross(point) / area + 0.5)
+            var best = Double.POSITIVE_INFINITY
+            // On the nearest row the along-row error is at most |u|/2. Reduction gives row spacing
+            // at least sqrt(3)*|u|/2, so rows beyond the nearest row's neighbors cannot improve it.
+            for (delta in -1..1) {
+                val relative = point - v * (row + delta)
+                val col = floor(u.dot(relative) / uSquared + 0.5)
+                val error = relative - u * col
+                best = minOf(best, hypot(error.x, error.y))
+            }
+            return best
+        }
+    }
+
     init {
         val values = listOfNotNull(ax, ay, bx, by)
         requireSolver(values.all { it.isFinite() && abs(it) <= 10_000.0 }, "Invalid print repeat")
         requireSolver(hypot(ax, ay) >= 0.001, "Print repeat below 1 um")
-        if (!stripe) {
-            requireSolver(hypot(checkNotNull(bx), checkNotNull(by)) >= 0.001, "Print repeat below 1 um")
-            requireSolver(abs(cross()) >= 1e-6, "Degenerate print lattice")
+        basis = if (stripe) {
+            null
+        } else {
+            val a = Vector(ax, ay)
+            val b = Vector(checkNotNull(bx), checkNotNull(by))
+            requireSolver(hypot(b.x, b.y) >= 0.001, "Print repeat below 1 um")
+            requireSolver(abs(a.cross(b)) >= 1e-6, "Degenerate print lattice")
+            reduce(a, b)
         }
     }
 
-    private fun cross() = ax * checkNotNull(by) - ay * checkNotNull(bx)
+    private fun reduce(a: Vector, b: Vector): Basis {
+        var u = a
+        var v = b
+        // Integer row operations preserve the repeat lattice while removing arbitrary basis skew.
+        repeat(128) {
+            if (u.dot(u) > v.dot(v)) {
+                val previous = u
+                u = v
+                v = previous
+            }
+            val projection = u.dot(v) / u.dot(u)
+            if (abs(projection) <= 0.5) return Basis(u, v)
+            v -= u * floor(projection + 0.5)
+        }
+        throw Refusal("Could not reduce print lattice")
+    }
 
     /** Distance in micrometres, rounded up, from the displacement to the nearest print-equivalent displacement. */
     fun residualUm(dxUm: Long, dyUm: Long): Long {
@@ -148,19 +195,7 @@ internal class Lattice(repeat: PrintRepeat.Regular) {
             val k = floor(along / length + 0.5)
             abs(along - k * length)
         } else {
-            val det = cross()
-            val s = (x * checkNotNull(by) - y * checkNotNull(bx)) / det
-            val t = (ax * y - ay * x) / det
-            var best = Double.MAX_VALUE
-            // A skewed basis can put the nearest point a few steps from the rounded coefficients.
-            for (p in floor(s).toLong() - 2..floor(s).toLong() + 3) {
-                for (q in floor(t).toLong() - 2..floor(t).toLong() + 3) {
-                    val rx = x - p * ax - q * bx!!
-                    val ry = y - p * ay - q * by!!
-                    best = minOf(best, sqrt(rx * rx + ry * ry))
-                }
-            }
-            best
+            checkNotNull(basis).residual(Vector(x, y))
         }
         return ceil(mm * 1000.0 - 1e-6).toLong().coerceAtLeast(0)
     }
