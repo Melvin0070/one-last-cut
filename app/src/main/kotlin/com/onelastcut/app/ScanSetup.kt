@@ -1,0 +1,130 @@
+package com.onelastcut.app
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.onelastcut.app.design.OlcColors
+import com.onelastcut.app.design.OlcPage
+import com.onelastcut.core.model.Mm
+import com.onelastcut.vision.capture.SurveyAction
+import com.onelastcut.vision.capture.SurveyResult
+import com.onelastcut.vision.capture.TagPair
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun ScanImage(photo: Bitmap?, corners: List<ImageFraction>) {
+    if (photo == null) return
+    Image(
+        photo.asImageBitmap(), "Cloth outline",
+        Modifier.fillMaxWidth().height(195.dp).drawWithContent {
+            drawContent()
+            val scale = minOf(size.width / photo.width, size.height / photo.height)
+            val points = corners.map {
+                center + Offset((it.x - 0.5).toFloat() * photo.width, (it.y - 0.5).toFloat() * photo.height) * scale
+            }
+            if (points.size == 4) {
+                for ((i, point) in points.withIndex()) {
+                    val next = points[(i + 1) % 4]
+                    drawLine(Color.Black, point, next, 4.dp.toPx())
+                    drawLine(OlcColors.Marigold, point, next, 2.dp.toPx())
+                    drawCircle(Color.White, 4.dp.toPx(), point)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+internal fun ScanSetup(model: LiveOrders, close: () -> Unit) {
+    BackHandler { if (!model.busy) close() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var export by rememberSaveable { mutableStateOf<MarkerKitSave?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        scope.launch {
+            export = withContext(Dispatchers.IO) {
+                saveMarkerKit(
+                    { context.assets.open(MARKER_KIT_FILENAME) },
+                    uri?.let { { context.contentResolver.openOutputStream(it) } },
+                )
+            }
+        }
+    }
+    val table = model.table
+    val pairs = TagPair.entries.filterNot { it.optional }
+    var fields by rememberSaveable {
+        mutableStateOf(
+            ArrayList(
+                List(6) { table?.bars?.get(it)?.value?.toString().orEmpty() } +
+                    pairs.map { table?.distances?.get(it)?.value?.toString().orEmpty() },
+            ),
+        )
+    }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    OlcPage(bottomBar = {
+        (error ?: model.error)?.let { Text(it, color = OlcColors.Negative) }
+        PrimaryAction({
+            val values = fields.map { Mm(it.toDoubleOrNull() ?: Double.NaN) }
+            val setup = ScanTable(values.take(6), pairs.associateWith { values[6 + it.ordinal] })
+            when (val result = setup.solve()) {
+                is SurveyResult.Solved -> model.configure(setup, close)
+                is SurveyResult.Refused -> error = when (val reason = result.action) {
+                    is SurveyAction.Reprint -> "Reprint T${reason.tag.value} at 100%."
+                    is SurveyAction.EnterCheckBar -> "Check T${reason.tag.value}."
+                    is SurveyAction.EnterDistance -> "Check ${reason.pair.name.replace('_', '–')}."
+                    else -> "Distances disagree. Check the marker centres and diagonals."
+                }
+            }
+        }, !model.busy) { Text("Save marker table") }
+        SecondaryAction(close, !model.busy) { Text("Cancel") }
+    }) {
+        Text("Marker table", style = MaterialTheme.typography.headlineLarge)
+        Text("Print at 100%. Tape T0–T2 near you and T3–T5 opposite on a plain contrasting mat.")
+        TextButton({ launcher.launch(MARKER_KIT_FILENAME) }) { Text("Save printable kit") }
+        if (export == MarkerKitSave.Failed) Text("Could not save PDF.", color = OlcColors.Negative)
+        if (export == MarkerKitSave.Saved) Text("PDF saved")
+        Text("Use a steel tape. Leave 7 cm between cloth and sheets. Measure again if markers move.")
+        if (table != null) {
+            TextButton({ model.configure(null, close) }, enabled = !model.busy) { Text("Forget table") }
+        }
+        fields.forEachIndexed { i, text ->
+            if (i == 0) Text("Check bars · mm", style = MaterialTheme.typography.titleMedium)
+            if (i == 6) Text("Centre to centre · mm", style = MaterialTheme.typography.titleMedium)
+            val label = if (i < 6) "T$i · 100 mm bar" else pairs[i - 6].name.replace('_', '–')
+            OutlinedTextField(
+                text, { value ->
+                    if (value.length <= 9) {
+                        fields = ArrayList(fields).apply { set(i, value) }
+                        error = null
+                    }
+                }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+        }
+    }
+}

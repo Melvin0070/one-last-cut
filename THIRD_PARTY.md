@@ -20,9 +20,9 @@ Every library, build plugin and model this repository uses. Add the row in the c
 | CameraX Core | `androidx.camera:camera-core` | 1.7.0 | Apache-2.0 and bundled BSD-3-Clause | https://developer.android.com/jetpack/androidx/releases/camera | Preview, analysis and still use cases |
 | CameraX Camera2 | `androidx.camera:camera-camera2` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | Platform camera backend |
 | CameraX Lifecycle | `androidx.camera:camera-lifecycle` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | Lifecycle-scoped use case binding |
-| CameraX Compose | `androidx.camera:camera-compose` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | CameraX viewfinder for the debug camera diagnostic only |
-| Camera Viewfinder Compose | `androidx.camera.viewfinder:viewfinder-compose` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera-viewfinder | Debug-only transitive CameraX viewfinder UI |
-| Camera Viewfinder Core | `androidx.camera.viewfinder:viewfinder-core` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera-viewfinder | Debug-only transitive CameraX viewfinder surface support |
+| CameraX Compose | `androidx.camera:camera-compose` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera | Live order camera and debug diagnostic |
+| Camera Viewfinder Compose | `androidx.camera.viewfinder:viewfinder-compose` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera-viewfinder | Live and diagnostic CameraX viewfinder UI |
+| Camera Viewfinder Core | `androidx.camera.viewfinder:viewfinder-core` | 1.7.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/camera-viewfinder | Live and diagnostic CameraX viewfinder surface support |
 
 | OpenCV (Android AAR) | `org.opencv:opencv` | 4.14.0 | Apache-2.0 and bundled third-party notices | https://github.com/opencv/opencv/tree/4.14.0 | Full sensor-grid AprilTag 36h11 detection in `vision:rectify`. [Packaged notices](vision/rectify/src/main/assets/licenses/opencv-android-4.14.0.txt). |
 | Clipper2-java | `com.github.micycle:clipper2` | 2.0.1b | BSL-1.0 | https://github.com/micycle1/Clipper2-java | Vendored Java sources for polygon offsets and booleans, with a local patch exposing the offset cleanup status |
@@ -76,3 +76,10 @@ The OpenCV 4.14.0.94 wheel bundles third-party components that vary by platform,
 including FFmpeg (LGPL-2.1 per wheel notice), libavif, WebP, and OpenSSL. This
 list is not exhaustive. See the complete `cv2/LICENSE-3RD-PARTY.txt` in the
 installed wheel or its [release-pinned copy](https://github.com/opencv/opencv-python/blob/2ba8bf62f2f1215ab620416b041c9659005fa25c/LICENSE-3RD-PARTY.txt).
+
+## Bundled typefaces
+
+Onest and Anek Devanagari variable fonts from Google Fonts, SIL Open Font License 1.1. Copyright notices and full licences ship in `app/src/main/assets/licenses/`.
+
+- https://github.com/google/fonts/tree/main/ofl/onest
+- https://github.com/google/fonts/tree/main/ofl/anekdevanagari

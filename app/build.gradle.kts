@@ -4,10 +4,12 @@ import java.util.zip.ZipFile
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "com.onelastcut.app"
+    sourceSets.named("test") { resources.srcDir(rootProject.file("testdata/scenes")) }
     if (providers.gradleProperty("olc.enableLiteRtCpu").map { it.toBooleanStrict() }.getOrElse(false)) {
         sourceSets.named("debug") { manifest.srcFile("src/litertCpu/AndroidManifest.xml") }
     }
@@ -47,7 +49,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
 
-    debugImplementation(libs.androidx.camera.compose)
+    implementation(libs.androidx.camera.compose)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)

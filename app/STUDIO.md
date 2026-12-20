@@ -1,0 +1,25 @@
+# One Last Cut studio
+
+The visual reference is [Samjha’s main homepage](https://github.com/Melvin0070/samjha/tree/87f68e5/src/components/landing). Onest and Anek sit on paper surfaces. Marigold marks progress, graphite marks actions and text carries every verdict. Workshop and fabric paintings were generated for this app. The tape edge is decorative.
+
+| User | Goal | Acceptance check |
+| --- | --- | --- |
+| Tailor | Start a private order | Enter a reference, get consent and capture the cloth with CameraX. Return from Orders or delete the record and photo together. |
+| Tailor | Compare sleeve lengths | Confirm or correct the scanned dimensions in mm. Enter blouse sizes in inches and optionally a shorter sleeve. Each choice needs its own checked layout. |
+| Customer | Review the proposed change | See the photo, sleeve length and exact layout. Approve on this device or choose again. |
+| Tailor | Transfer the approved outline | Confirm the same uncut cloth, measure from the top left and mark each highlighted point. After interruption, reconfirm the cloth and resume at the saved point. |
+| Presenter | Record a walkthrough | Video demo uses synthetic measurements and an isolated in-memory run. It cannot create or approve a customer order. |
+
+## Ownership
+
+LiveStudio renders the current LiveTicket. LiveOrders serializes transitions and TicketFiles writes a private JPEG and atomic JSON record under noBackupFilesDir. Orders stay on the device until deleted. Advancing or returning to Orders saves measurements. Each mark saves progress. Editing the cloth or sizes clears the selection, approval and progress.
+
+LivePlanning drafts the bundled plain darted blouse and unfolds four single-layer pieces. Each candidate must pass a placement check with a 10 mm edge guard and 3 mm gap. Reopening checks the photo digest and replays the geometry. A timeout gives no approval action.
+
+## Camera measurement
+
+From the order camera, choose **Set up automatic measurement**. Save the marker PDF, print at 100%, tape down all six sheets and enter the six check bars and eleven centre distances. Repeat setup if the markers move. Use a flat contrasting mat. Keep the grain parallel to the marker rows, at least 70 mm between the cloth and each sheet and 30 mm inside the left and right marker centres. Photograph all six tags from overhead.
+
+KitCorners reads the six printed bit patterns in Kotlin. The ARM emulator crashed loading native OpenCV, so this estimate path uses Android Matrix for perspective correction. Four tag centres define the mapping. Two centres and all 24 side lengths check it against solveSurvey. ClassicMatSegmenter traces the 0.5 mm raster. The crop must fit 4096 pixels per side and 8.1 million pixels overall. Only plain rectangular outlines without detected holes get a size proposal. Without table scale only an approximate outline is possible. Check the highlighted edges, correct either measurement and confirm. The original estimate stays with the photo.
+
+This is an editable estimate for a manual order. It does not establish a verified survey anchor or a calibrated device profile. The layout checks geometric clearance on those inputs. Marking covers the cut outlines only. Check physical dimensions, curves, darts and seams against the pattern before cutting. Device accuracy has not been measured.

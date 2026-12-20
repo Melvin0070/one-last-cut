@@ -3,7 +3,7 @@
 <resources>
     <string name="approval_band">ग्राहक के लिए · केवल अभ्यास</string>
     <string name="approval_title">ग्राहक के जवाब का अभ्यास कीजिए</string>
-    <string name="approval_demo_notice">यह बनावटी सैंपल है। ग्राहक को कोई झलक नहीं दिखाई जाती और किसी भी जवाब से कटिंग की अनुमति नहीं मिलती।</string>
+    <string name="approval_demo_notice">केवल अभ्यास। मंज़ूरी मिलने पर भी कपड़ा न काटें।</string>
     <string name="approval_refuse">डेमो से मना कीजिए</string>
     <string name="approval_approve">डेमो मंज़ूर कीजिए</string>
     <string name="marking_band">निशान का अभ्यास · कटिंग मत कीजिए</string>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="offline">Offline</string>
+    <string name="try_sample">New sample →</string>
+    <string name="prepare_table">Table setup</string>
+    <string name="pitch">Will it fit on\nthis cloth?</string>
+    <string name="welcome_body">Check a blouse layout before the first cut. No camera or printer needed.</string>
+    <string name="check_layout">Check a sample layout</string>
+    <string name="sample_hint">Enter your own practice measurements.</string>
+    <string name="table_setup">Table setup</string>
+    <string name="locked">Real orders are locked until a verified table photo can be saved.</string>
+    <string name="placement_details">Check details</string>
+    <string name="hide_details">Hide details</string>
+    <string name="review_option">Review %1$d in sleeves →</string>
+    <string name="practice_tools">Practice studio</string>
+    <string name="blouse">Plain darted blouse · M</string>
+    <string name="cloth_size">%1$d × %2$d mm</string>
+    <string name="sample_home">Compare three sleeve lengths.</string>
+    <string name="resume">Resume demo</string>
+    <string name="illustration">Illustration · Camera off</string>
+</resources>

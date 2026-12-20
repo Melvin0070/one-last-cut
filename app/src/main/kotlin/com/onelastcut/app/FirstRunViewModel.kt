@@ -49,7 +49,12 @@ internal class FirstRunViewModel(private val preferences: SharedPreferences) : V
     }
 
     fun openPractice() = show(StoryRoute.PRACTICE)
-    fun openSolver() = show(StoryRoute.SOLVER)
+    private var solverReturn = StoryRoute.PRACTICE
+
+    fun openSolver() {
+        solverReturn = current.value.route
+        show(StoryRoute.SOLVER)
+    }
     fun openSampleOptions() {
         if (current.value.route == StoryRoute.PRACTICE) show(StoryRoute.OPTIONS)
     }
@@ -90,7 +95,8 @@ internal class FirstRunViewModel(private val preferences: SharedPreferences) : V
             StoryRoute.KIT -> if (current.value.completed) StoryRoute.SETTINGS else StoryRoute.LANGUAGE
             StoryRoute.KIT_EXPORT -> kitReturn
             StoryRoute.SURVEY -> surveyReturn
-            StoryRoute.SOLVER, StoryRoute.OPTIONS -> StoryRoute.PRACTICE
+            StoryRoute.SOLVER -> solverReturn
+            StoryRoute.OPTIONS -> StoryRoute.PRACTICE
             StoryRoute.DETAIL -> StoryRoute.OPTIONS
             StoryRoute.LOG -> logReturn
             StoryRoute.ORDERS -> StoryRoute.SETTINGS

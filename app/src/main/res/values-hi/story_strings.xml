@@ -9,8 +9,8 @@
     <string name="story_views">आगे का हिस्सा देखा: %1$s · पीछे का हिस्सा देखा: %2$s</string>
     <string name="story_yes">हाँ</string>
     <string name="story_no">नहीं</string>
-    <string name="story_view_front">डेमो आगे का खाका · कपड़े की कोई फ़ोटो नहीं</string>
-    <string name="story_view_back">डेमो पीछे का खाका · कपड़े की कोई फ़ोटो नहीं</string>
+    <string name="story_view_front">आगे का चित्र</string>
+    <string name="story_view_back">पीछे का चित्र</string>
     <string name="story_language_title">Language / भाषा</string>
     <string name="story_language_body">खाका: ऐप और ग्राहक की भाषा। हिंदी शब्द ड्राफ़्ट हैं; रिकॉर्ड की गई आवाज़ें अभी जुड़ी नहीं हैं। भाषा फ़ोन की सेटिंग से बदलिए।</string>
     <string name="story_kit_title">किट: छापिए और जाँचिए</string>
@@ -36,7 +36,7 @@
     <string name="story_detail_title">विकल्प का विवरण और तुलना</string>
     <string name="story_detail_body">खाका: कपड़े पर, ब्लाउज़ के रूप में, आगे / पीछे, तुलना और जोड़ की जगह। कपड़े का कोई जाँचा हुआ पूर्वावलोकन नहीं है। नीचे ग्राहक का जवाब केवल नेविगेशन का अभ्यास है।</string>
     <string name="story_customer_title">ग्राहक के लिए</string>
-    <string name="story_customer_body">केवल डेमो। कपड़े का कोई असली पूर्वावलोकन नहीं। जवाब देने से पहले आगे और पीछे दोनों देखने का अभ्यास कीजिए। कोई भी जवाब कटिंग की अनुमति नहीं देता।</string>
+    <string name="story_customer_body">केवल डिज़ाइन का चित्र। फ़िट की जाँच या काटने की मंज़ूरी नहीं।</string>
     <string name="story_card_title">मंज़ूरी कार्ड</string>
     <string name="story_card_body">खाका: दुकान, विकल्प, निशान, फ़ैसले का आधार, जवाब, QR, रिकॉर्ड स्थिति और दूर से जवाब। कोई कार्ड, PDF, शेयर या कानूनी प्रमाण नहीं बनता।</string>
     <string name="story_marking_title">निशान लगाने का मार्गदर्शन</string>

@@ -4,6 +4,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -36,18 +37,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 /** Tone for pills and cards. Each tone pairs with words; never rely on colour alone. */
-enum class OlcTone { Neutral, Inverse, Positive, Warning, Negative }
+enum class OlcTone { Neutral, Info, Inverse, Positive, Warning, Negative }
 
 private data class ToneColors(val container: Color, val content: Color)
 
 @Composable
 private fun OlcTone.colors(): ToneColors = when (this) {
+    OlcTone.Info -> ToneColors(OlcColors.SkyWash, OlcColors.Sky)
     OlcTone.Neutral -> ToneColors(OlcColors.Wash, OlcColors.Ink)
     OlcTone.Inverse -> ToneColors(OlcColors.Ink, OlcColors.Paper)
     OlcTone.Positive -> ToneColors(OlcColors.PositiveWash, OlcColors.Positive)
@@ -68,23 +71,34 @@ private fun pressScale(source: MutableInteractionSource): Modifier {
 
 private val ButtonPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
 
-/** Full-width black 56dp button. One per screen: the thing the tailor should do next. */
 @Composable
 fun OlcPrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+) = GraphiteButton(onClick, enabled, modifier) { Text(text, style = MaterialTheme.typography.labelLarge) }
+
+@Composable
+internal fun GraphiteButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
+    val face = Brush.verticalGradient(listOf(Color(0xFF4C4C4A), Color(0xFF2E2E2C)))
     Button(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight).then(pressScale(source)),
+        modifier = modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight).then(pressScale(source))
+            .then(if (enabled) Modifier.background(face, OlcShapes.button) else Modifier),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
         enabled = enabled,
         shape = OlcShapes.button,
         contentPadding = ButtonPadding,
         interactionSource = source,
-    ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+        content = content,
+    )
 }
 
 /** Full-width grey 56dp button for the alternative path. */
@@ -115,7 +129,8 @@ fun OlcOutlineButton(text: String, onClick: () -> Unit, modifier: Modifier = Mod
         modifier = modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight),
         enabled = enabled,
         shape = OlcShapes.button,
-        border = BorderStroke(1.5.dp, OlcColors.Ink),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, OlcColors.Line),
         contentPadding = ButtonPadding,
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
@@ -158,7 +173,10 @@ fun OlcCard(
         )
     }
     if (onClick == null) {
-        Surface(modifier.fillMaxWidth(), shape = OlcShapes.card, color = c.container, contentColor = c.content) {
+        Surface(
+            modifier.fillMaxWidth(), border = BorderStroke(1.dp, OlcColors.Line), shape = OlcShapes.card,
+            color = c.container, contentColor = c.content,
+        ) {
             body()
         }
     } else {
@@ -167,6 +185,7 @@ fun OlcCard(
             onClick = onClick,
             modifier = modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight).then(pressScale(source)),
             shape = OlcShapes.card,
+            border = BorderStroke(1.dp, OlcColors.Line),
             color = c.container,
             contentColor = c.content,
             interactionSource = source,
@@ -191,7 +210,10 @@ fun OlcActionCard(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 if (subtitle != null) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = OlcColors.MutedInk)
+                    Text(
+                        subtitle, style = MaterialTheme.typography.bodySmall,
+                        color = if (tone == OlcTone.Inverse) OlcColors.Paper else OlcColors.MutedInk,
+                    )
                 }
             }
             Text("→", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = OlcSpace.md))
@@ -209,11 +231,11 @@ fun OlcHeader(title: String, modifier: Modifier = Modifier, eyebrow: String? = n
     }
 }
 
-/** Uppercase section label above a group of cards. */
+/** Section label above a group of cards. */
 @Composable
 fun OlcSectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text.uppercase(),
+        text,
         modifier.padding(top = OlcSpace.sm),
         style = MaterialTheme.typography.labelSmall,
         color = OlcColors.MutedInk,
@@ -231,13 +253,16 @@ fun OlcPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // At large font scales, pinned actions can consume the viewport (especially in landscape).
-    val pinActions = LocalDensity.current.fontScale < 2f
+    val pinActions = LocalDensity.current.fontScale < 1.6f &&
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height >= with(LocalDensity.current) {
+            520.dp.roundToPx()
+        }
     Scaffold(
         modifier,
         containerColor = OlcColors.Paper,
         bottomBar = {
             if (pinActions && bottomBar != null) {
-                Surface(color = OlcColors.Paper, shadowElevation = 8.dp) {
+                Surface(color = OlcColors.Paper, shadowElevation = 2.dp) {
                     Column(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(OlcSpace.md),
                         verticalArrangement = Arrangement.spacedBy(OlcSpace.sm),

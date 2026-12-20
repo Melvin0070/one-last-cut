@@ -3,7 +3,7 @@
     <string name="order_style">Style</string>
     <string name="order_plain_blouse">Plain blouse (darts)</string>
     <string name="order_measurements">Measurements</string>
-    <string name="order_quarters">Inches · rounded to nearest ¼ in (halfway rounds up). Rounded value shown below each field.</string>
+    <string name="order_quarters">Inches · Rounds to nearest ¼, ties up</string>
     <string name="order_bust">Bust</string>
     <string name="order_waist">Waist</string>
     <string name="order_shoulder">Shoulder</string>
@@ -41,6 +41,6 @@
     <string name="order_flat">No fold</string>
     <string name="order_box">Box only (I draft my own curves)</string>
     <string name="order_unsupported">Demo limits: no joins, neck piping, other styles or sleeve presets. Standard inlay; cautious curve envelopes. No cloth fit has been checked.</string>
-    <string name="order_draw_pieces">Draw pieces · demo</string>
-    <string name="order_fill_sample">Fill sample size M · Invented numbers</string>
+    <string name="order_draw_pieces">Review measurements</string>
+    <string name="order_fill_sample">Use sample size M</string>
 </resources>
