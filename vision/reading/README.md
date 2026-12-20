@@ -1,3 +1,11 @@
+# Manual cloth reading (#43)
+
+Call `ManualClothReader.open` with the capture and rectification outcomes and the trusted producer's `AcceptedManualRaster` registration. The reader checks that the source still, capture ID, survey ID and metric image match, and that the admitted table coverage fits the 0.5 mm/px raster. It does not load pixels or perform the measurement audit. For partial capture, the producer must supply the audited inset coverage; border confirmation is unavailable because the editor cannot classify clipped edges.
+
+Display the registered metric raster. Convert from its upper-left pixel edge to table mm using `x = left + u * 0.5` and `y = top - v * 0.5`. Submit each edit with the currently active frame ID, the stamp from the snapshot the tailor edited, and the table-mm-per-screen-pixel scale at each outline or hole vertex's last placement. The producer must use a new capture identity if the accepted image or mapping changes, even when the survey stays the same. Surface returned refusals; a rejected edit does not replace the last accepted snapshot.
+
+On explicit confirmation, `session.confirm` rechecks the active frame and snapshot stamp. Only `Confirmed` is a handoff: it pairs the exact manual `ClothRecord` with capture/survey identity and raster reference, keeping the plan's base guard separate from placement uncertainty. Close the session when leaving the frame. This path has no inference or mode fallback. App wiring, gesture UI and the under-60-second field check remain outstanding.
+
 # Metric print repeat (#50)
 
 `RepeatEstimator` consumes the in-memory table-aligned 0.5 mm/px Lab lightness raster and a conservative usable-cell mask via `MetricRepeatRaster`. The eventual reading adapter must supply the rectification's actual raster origin and mark only cells fully inside the usable outline minus holes, flaws and confirmed borders. This stage neither rectifies a photo nor confirms a shape. No `RectifiedPlan`, capture metadata, or measurement audit is synthesized.
