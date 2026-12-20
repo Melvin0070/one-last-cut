@@ -34,9 +34,11 @@ internal class LiveRectangle(private val problem: Problem) {
     private val step = problem.grid.value
 
     init {
-        require(boxes.size == 4 && problem.pieces.all { piece ->
-            piece.turns.isNotEmpty() && piece.turns.all { it == Turn.DEG_0 || it == Turn.DEG_180 }
-        })
+        require(
+            boxes.size == 4 && problem.pieces.all { piece ->
+                piece.turns.isNotEmpty() && piece.turns.all { it == Turn.DEG_0 || it == Turn.DEG_180 }
+            },
+        )
     }
 
     fun shortfall(): Pair<LiveDecision, Long>? {
