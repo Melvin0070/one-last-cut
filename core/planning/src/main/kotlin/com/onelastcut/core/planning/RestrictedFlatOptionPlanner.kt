@@ -183,7 +183,8 @@ class RestrictedFlatOptionPlanner private constructor(
             options.boxMode -> "Box cut geometry is outside flat board scope"
             template == null && options.curveMode != CurveMode.DRAWN -> "Flat blouse planning requires DRAWN curves"
             template == null && options.optionalPieces.isNotEmpty() -> "Optional blouse pieces are outside flat board scope"
-            template == null && options.nudges.isNotEmpty() -> "Nudged blouse pieces are outside flat board scope"
+            template == null && options.nudges.isNotEmpty() ->
+                "Nudged blouse pieces are outside flat board scope"
             else -> null
         }
     }
