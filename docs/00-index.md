@@ -47,6 +47,7 @@ A tailor photographs the customer's cloth once. The phone measures it, reads its
 | [07 Engineering handbook](plans/07-engineering-handbook.md) | Repository layout, conventions, definition of done, working with agents |
 | [08 Final 30-hour runbook](plans/08-final-30h-runbook.md) | Organiser questions, pre-travel list, hour plan, fallbacks |
 | [10 Round 2 handoff](plans/10-round2-handoff.md) | Current recording scripts, evidence, five links and 16:00 ownership |
+| [13 Evidence index](plans/13-evidence-index.md) | Generated test counts per module and the release APK check; rerun, do not hand-edit |
 
 ### Research
 | Doc | Main finding |
