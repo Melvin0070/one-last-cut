@@ -1,0 +1,35 @@
+<resources>
+    <string name="rectify_busy">Another photo is still being measured</string>
+    <string name="rectify_retry">Wait a moment and try again</string>
+    <string name="rectify_optics_unverified">This camera\'s lens has not been checked for measuring</string>
+    <string name="rectify_check_lens">Run the lens check for this camera</string>
+    <string name="rectify_partial_unsupported">A partial photo cannot be measured yet</string>
+    <string name="rectify_capture_full">Keep the cloth inside all six markers and retake</string>
+    <string name="rectify_survey_unusable">The table survey cannot be used for measuring</string>
+    <string name="rectify_resurvey">Survey the table again</string>
+    <string name="rectify_photo_unreadable">The photo could not be read</string>
+    <string name="rectify_photo_changed">The photo is not the one the camera saved</string>
+    <string name="rectify_retake">Take the photo again</string>
+    <string name="rectify_markers_missing">Not all six markers were found</string>
+    <string name="rectify_show_six_markers">Keep all six markers in view and retake</string>
+    <string name="rectify_marker_unreadable">Marker T%1$d could not be read clearly</string>
+    <string name="rectify_detector_unavailable">Marker detection is not working on this phone</string>
+    <string name="rectify_photo_inconsistent">The markers in the photo do not agree</string>
+    <string name="rectify_print_scale">Markers are printed at %1$.1f%%</string>
+    <string name="rectify_reprint">Reprint the markers at 100%%</string>
+    <string name="rectify_tag_inconsistent">Marker T%1$d does not agree with the other markers</string>
+    <string name="rectify_check_tag">Check that marker T%1$d is flat and in its surveyed place</string>
+    <string name="rectify_tag_not_flat">Marker T%1$d is not flat</string>
+    <string name="rectify_tape_tag_down">Tape the edges of marker T%1$d down</string>
+    <string name="rectify_tag_moved">Marker T%1$d has moved</string>
+    <string name="rectify_replace_or_resurvey">Put marker T%1$d back or survey the table again</string>
+    <string name="rectify_angle_too_steep">The angle is too steep (%1$.0f°)</string>
+    <string name="rectify_retake_closer">Retake from closer, above the cloth</string>
+    <string name="rectify_pose_unreliable">The phone\'s position could not be worked out from the photo</string>
+    <string name="rectify_raster_failed">The photo could not be turned into a measured image</string>
+    <string name="rectify_raster_not_saved">The measured image could not be saved</string>
+    <string name="rectify_profile_invalid">The accuracy record for this phone is damaged</string>
+    <string name="rectify_rerun_accuracy_test">Run the accuracy test again</string>
+    <string name="rectify_not_offered">This phone and table are not accurate enough for measuring</string>
+    <string name="rectify_tighten_posture">Hold the phone more directly above the table and run the accuracy test again</string>
+</resources>

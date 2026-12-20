@@ -1,0 +1,35 @@
+<resources>
+    <string name="rectify_busy">एक और फ़ोटो अभी नापी जा रही है</string>
+    <string name="rectify_retry">थोड़ा रुककर फिर से कोशिश करें</string>
+    <string name="rectify_optics_unverified">इस कैमरे के लेंस की नापने के लिए जाँच नहीं हुई है</string>
+    <string name="rectify_check_lens">इस कैमरे की लेंस जाँच चलाएँ</string>
+    <string name="rectify_partial_unsupported">अधूरी फ़ोटो अभी नापी नहीं जा सकती</string>
+    <string name="rectify_capture_full">कपड़ा छहों मार्कर के अंदर रखें और फिर से फ़ोटो लें</string>
+    <string name="rectify_survey_unusable">टेबल का सर्वे नापने के काम नहीं आ सकता</string>
+    <string name="rectify_resurvey">टेबल का सर्वे फिर से करें</string>
+    <string name="rectify_photo_unreadable">फ़ोटो पढ़ी नहीं जा सकी</string>
+    <string name="rectify_photo_changed">यह वह फ़ोटो नहीं है जो कैमरे ने सहेजी थी</string>
+    <string name="rectify_retake">फ़ोटो फिर से लें</string>
+    <string name="rectify_markers_missing">छहों मार्कर नहीं मिले</string>
+    <string name="rectify_show_six_markers">छहों मार्कर दिखते रहें, फिर से फ़ोटो लें</string>
+    <string name="rectify_marker_unreadable">मार्कर T%1$d साफ़ नहीं पढ़ा गया</string>
+    <string name="rectify_detector_unavailable">इस फ़ोन पर मार्कर पहचान काम नहीं कर रही</string>
+    <string name="rectify_photo_inconsistent">फ़ोटो में मार्कर आपस में मेल नहीं खाते</string>
+    <string name="rectify_print_scale">मार्कर %1$.1f%% पर छपे हैं</string>
+    <string name="rectify_reprint">मार्कर 100%% पर फिर से छापें</string>
+    <string name="rectify_tag_inconsistent">मार्कर T%1$d बाकी मार्करों से मेल नहीं खाता</string>
+    <string name="rectify_check_tag">देखें कि मार्कर T%1$d समतल है और अपनी सर्वे की जगह पर है</string>
+    <string name="rectify_tag_not_flat">मार्कर T%1$d समतल नहीं है</string>
+    <string name="rectify_tape_tag_down">मार्कर T%1$d के किनारे टेप से चिपकाएँ</string>
+    <string name="rectify_tag_moved">मार्कर T%1$d खिसक गया है</string>
+    <string name="rectify_replace_or_resurvey">मार्कर T%1$d वापस रखें या टेबल का सर्वे फिर से करें</string>
+    <string name="rectify_angle_too_steep">कोण बहुत तिरछा है (%1$.0f°)</string>
+    <string name="rectify_retake_closer">कपड़े के ऊपर से, पास से फिर से फ़ोटो लें</string>
+    <string name="rectify_pose_unreliable">फ़ोटो से फ़ोन की स्थिति पता नहीं चल सकी</string>
+    <string name="rectify_raster_failed">फ़ोटो को नापी गई तस्वीर में नहीं बदला जा सका</string>
+    <string name="rectify_raster_not_saved">नापी गई तस्वीर सहेजी नहीं जा सकी</string>
+    <string name="rectify_profile_invalid">इस फ़ोन का सटीकता रिकॉर्ड खराब है</string>
+    <string name="rectify_rerun_accuracy_test">सटीकता जाँच फिर से चलाएँ</string>
+    <string name="rectify_not_offered">यह फ़ोन और टेबल नापने के लिए काफ़ी सटीक नहीं हैं</string>
+    <string name="rectify_tighten_posture">फ़ोन को टेबल के ठीक ऊपर रखें और सटीकता जाँच फिर से चलाएँ</string>
+</resources>

@@ -94,6 +94,19 @@ suspend fun rectifyOriginalStill(
     sensor: SensorStillEvidence,
     survey: TableSurvey,
     rotationsRad: Map<TagId, Double>,
+): StillRectification = rectifyOriginalStill(
+    still, originalJpeg, sensor, survey, rotationsRad, ::decodeSensorJpeg, ::detectStillTags,
+)
+
+/** The decoder and detector are parameters only so JVM tests can stand in for BitmapFactory and native OpenCV. */
+internal suspend fun rectifyOriginalStill(
+    still: Still,
+    originalJpeg: ByteArray,
+    sensor: SensorStillEvidence,
+    survey: TableSurvey,
+    rotationsRad: Map<TagId, Double>,
+    decode: (AdmittedOriginalJpeg, isCancelled: () -> Boolean) -> SensorPixels?,
+    detect: suspend (widthPx: Int, heightPx: Int, luma: ByteArray) -> StillTagDetection,
 ): StillRectification = withContext(Dispatchers.Default) {
     ensureActive()
     if (!rectificationInProgress.compareAndSet(false, true)) return@withContext StillRectification.Busy
@@ -120,11 +133,11 @@ suspend fun rectifyOriginalStill(
             is AdmittedOriginalJpeg -> admission
         }
         ensureActive()
-        val pixels = decodeSensorJpeg(admitted) { !isActive } ?: run {
+        val pixels = decode(admitted) { !isActive } ?: run {
             ensureActive()
             return@withContext StillRectification.DecodeFailed
         }
-        val tags = when (val detection = detectStillTags(meta.widthPx, meta.heightPx, pixels.luma)) {
+        val tags = when (val detection = detect(meta.widthPx, meta.heightPx, pixels.luma)) {
             is StillTagDetection.Refused -> return@withContext StillRectification.DetectionRefused(detection.reason)
             is StillTagDetection.Detected -> detection.tags
         }
