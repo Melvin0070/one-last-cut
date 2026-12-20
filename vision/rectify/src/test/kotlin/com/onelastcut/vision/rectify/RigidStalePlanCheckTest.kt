@@ -1,4 +1,4 @@
-package com.onelastcut.vision.reading
+package com.onelastcut.vision.rectify
 
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.CaptureMode

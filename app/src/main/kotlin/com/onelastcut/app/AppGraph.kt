@@ -8,6 +8,7 @@ import com.onelastcut.core.model.CutVerifier
 import com.onelastcut.core.model.Drafter
 import com.onelastcut.core.model.GuidanceBuilder
 import com.onelastcut.core.model.LayoutSolver
+import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.ModelRuntime
 import com.onelastcut.core.model.OptionPlanner
 import com.onelastcut.core.model.Order
@@ -18,7 +19,6 @@ import com.onelastcut.core.model.RunLog
 import com.onelastcut.core.model.Speaker
 import com.onelastcut.core.model.StalePlanCheck
 import com.onelastcut.core.model.TableSurvey
-import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.fakes.Canned
 import com.onelastcut.core.model.fakes.FakeCaptureController
@@ -30,7 +30,7 @@ import com.onelastcut.core.model.fakes.FakeRunLog
 import com.onelastcut.core.model.fakes.FakeSpeaker
 import com.onelastcut.core.solver.BitLayoutSolver
 import com.onelastcut.vision.reading.LayoutCutVerifier
-import com.onelastcut.vision.reading.RigidStalePlanCheck
+import com.onelastcut.vision.rectify.RigidStalePlanCheck
 import java.io.File
 
 /**
