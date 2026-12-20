@@ -61,7 +61,13 @@ class RestrictedFlatOptionPlanner private constructor(
         grid, pieceGap, budget,
     )
 
-    private val drafter = if (template == null) TemplateDrafter.bundledPlainDartedBlouse() else TemplateDrafter(template)
+    private val drafter = if (template ==
+        null
+    ) {
+        TemplateDrafter.bundledPlainDartedBlouse()
+    } else {
+        TemplateDrafter(template)
+    }
 
     companion object {
         private val DEFAULT_BUDGET = PreparedFlatBoardBudget(8_000, Budget(3_000, 200_000), 4)
@@ -182,7 +188,8 @@ class RestrictedFlatOptionPlanner private constructor(
             options.borderEdges.any { it.value != "none" } -> "Selected border placement is outside flat board scope"
             options.boxMode -> "Box cut geometry is outside flat board scope"
             template == null && options.curveMode != CurveMode.DRAWN -> "Flat blouse planning requires DRAWN curves"
-            template == null && options.optionalPieces.isNotEmpty() -> "Optional blouse pieces are outside flat board scope"
+            template == null && options.optionalPieces.isNotEmpty() ->
+                "Optional blouse pieces are outside flat board scope"
             template == null && options.nudges.isNotEmpty() ->
                 "Nudged blouse pieces are outside flat board scope"
             else -> null
