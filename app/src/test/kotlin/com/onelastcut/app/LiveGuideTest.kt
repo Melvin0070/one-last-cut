@@ -46,6 +46,14 @@ class LiveGuideTest {
     }
 
     @Test
+    fun `upcoming points stay in sequence and stop at the piece boundary`() {
+        assertEquals(listOf(2, 3), upcomingPoints(outlines, 3).map { it.position })
+        assertEquals("back", upcomingPoints(outlines, 4).single().piece)
+        assertTrue(upcomingPoints(outlines, 5).isEmpty())
+        assertTrue(upcomingPoints(outlines, 12).isEmpty())
+    }
+
+    @Test
     fun `spoken instructions preserve both coordinates including leading fractional zeroes`() {
         val first = assertNotNull(guidePoint(outlines, 0))
         assertEquals("100.003", first.left)

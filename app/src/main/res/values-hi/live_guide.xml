@@ -17,4 +17,7 @@
     <string name="guide_loading">ऑफ़लाइन आवाज़ शुरू हो रही है…</string>
     <string name="guide_unavailable">आवाज़ उपलब्ध नहीं है। स्क्रीन पर माप पढ़ें या फिर कोशिश करें।</string>
     <string name="guide_no_voice">इस भाषा की ऑफ़लाइन आवाज़ उपलब्ध नहीं है। स्क्रीन पर माप पढ़ें या भाषा बदलें।</string>
+    <string name="guide_upcoming">अगले निशान · %1$s</string>
+    <string name="guide_collapse">अगले निशान छिपाएँ · %1$s</string>
+    <string name="guide_preview">%1$d. बाएँ से %2$s मिमी · ऊपर से %3$s मिमी</string>
 </resources>

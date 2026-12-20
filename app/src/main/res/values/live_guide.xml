@@ -17,4 +17,7 @@
     <string name="guide_loading">Starting offline speech…</string>
     <string name="guide_unavailable">Speech unavailable. Read the measurements on screen or try again.</string>
     <string name="guide_no_voice">No offline voice for this language. Read the measurements on screen or switch language.</string>
+    <string name="guide_upcoming">Upcoming points · %1$s</string>
+    <string name="guide_collapse">Hide upcoming points · %1$s</string>
+    <string name="guide_preview">%1$d. From left %2$s mm · From top %3$s mm</string>
 </resources>

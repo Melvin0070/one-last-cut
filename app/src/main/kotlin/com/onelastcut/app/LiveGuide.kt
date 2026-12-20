@@ -100,6 +100,13 @@ internal fun guidePoint(shapes: List<Outline>, index: Int): GuidePoint? {
     return null
 }
 
+internal fun upcomingPoints(shapes: List<Outline>, index: Int): List<GuidePoint> {
+    val current = guidePoint(shapes, index) ?: return emptyList()
+    return (1..minOf(4, current.count - current.position)).mapNotNull { offset ->
+        guidePoint(shapes, index + offset)
+    }
+}
+
 internal fun guideResources(context: Context, language: MarkingLanguage): Resources {
     val config = Configuration(context.resources.configuration).apply { setLocale(language.locale) }
     return context.createConfigurationContext(config).resources
@@ -194,8 +201,6 @@ internal fun LiveGuide(
             EdgeReading(res.getString(R.string.guide_from_top), res.getString(R.string.guide_measure, mark.top))
             if (mark.closes) Text(res.getString(R.string.guide_close))
         }
-        drawing(mark.point, mark.piece)
-        Text(res.getString(R.string.guide_direction), style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val label = if (auto || repeats > 0) R.string.marking_repeat else R.string.guide_listen
             OlcSecondaryButton(res.getString(label), { repeats++ }, Modifier.weight(1f))
@@ -223,10 +228,31 @@ internal fun LiveGuide(
             Text(res.getString(R.string.guide_automatic), Modifier.weight(1f))
             Switch(auto, null)
         }
+        drawing(mark.point, mark.piece)
+        Text(res.getString(R.string.guide_direction), style = MaterialTheme.typography.bodyMedium)
+        if (!mark.closes) UpcomingPoints(res, mark, shapes, ticket.point)
         Text(
             res.getString(R.string.guide_warning), style = MaterialTheme.typography.bodySmall,
             color = OlcColors.MutedInk,
         )
+    }
+}
+
+@Composable
+private fun UpcomingPoints(res: Resources, mark: GuidePoint, shapes: List<Outline>, index: Int) {
+    var expanded by remember(mark.piece) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val label = if (expanded) R.string.guide_collapse else R.string.guide_upcoming
+        OlcOutlineButton(res.getString(label, res.getString(mark.name)), { expanded = !expanded })
+        if (expanded) {
+            upcomingPoints(shapes, index).forEach { next ->
+                Text(
+                    res.getString(R.string.guide_preview, next.position, next.left, next.top),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OlcColors.MutedInk,
+                )
+            }
+        }
     }
 }
 
