@@ -157,7 +157,6 @@ class RestrictedFlatOptionPlanner(
             options.allowedJoins.isNotEmpty() -> "Joined orders are outside flat board scope"
             options.borderEdges.any { it.value != "none" } -> "Selected border placement is outside flat board scope"
             options.boxMode -> "Box cut geometry is outside flat board scope"
-            options.nudges.isNotEmpty() -> "Draft edits are outside flat board scope"
             else -> null
         }
     }

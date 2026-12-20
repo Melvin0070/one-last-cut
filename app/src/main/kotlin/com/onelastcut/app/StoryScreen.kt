@@ -1,18 +1,13 @@
 package com.onelastcut.app
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,6 +15,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.onelastcut.app.design.OlcActionCard
+import com.onelastcut.app.design.OlcCard
+import com.onelastcut.app.design.OlcHeader
+import com.onelastcut.app.design.OlcOutlineButton
+import com.onelastcut.app.design.OlcPage
+import com.onelastcut.app.design.OlcPill
+import com.onelastcut.app.design.OlcPrimaryButton
+import com.onelastcut.app.design.OlcSecondaryButton
+import com.onelastcut.app.design.OlcSpace
+import com.onelastcut.app.design.OlcTone
 
 @Composable
 internal fun StoryScreen(
@@ -29,28 +34,41 @@ internal fun StoryScreen(
     onConsent: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    Scaffold { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            StatusLabel(stringResource(R.string.story_banner))
-            Text(stringResource(state.route.title), style = MaterialTheme.typography.headlineMedium)
-            Text(stringResource(state.route.description))
-            if (state.route == StoryRoute.NOTICE) {
+    if (state.route == StoryRoute.HOME) {
+        HomeScreen(state, actions, onAction)
+        return
+    }
+    OlcPage(
+        bottomBar = {
+            OlcOutlineButton(stringResource(R.string.story_back), onBack)
+        },
+    ) {
+        OlcHeader(
+            stringResource(state.route.title),
+            eyebrow = stringResource(R.string.story_banner),
+            body = stringResource(state.route.description),
+        )
+        if (state.route == StoryRoute.NOTICE) {
+            OlcCard {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
+                    Modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight)
                         .toggleable(state.consent, role = Role.Checkbox, onValueChange = onConsent),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Checkbox(state.consent, onCheckedChange = null)
-                    Text(stringResource(R.string.story_acknowledge))
+                    Text(stringResource(R.string.story_acknowledge), style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            if (state.route == StoryRoute.CARD) {
-                StatusLabel(stringResource(if (state.approved) R.string.story_approved else R.string.story_proposal))
-            }
-            if (state.route == StoryRoute.CUSTOMER) {
+        }
+        if (state.route == StoryRoute.CARD) {
+            OlcPill(
+                stringResource(if (state.approved) R.string.story_approved else R.string.story_proposal),
+                tone = if (state.approved) OlcTone.Positive else OlcTone.Neutral,
+            )
+        }
+        if (state.route == StoryRoute.CUSTOMER) {
+            OlcCard {
                 if (state.frontSeen) Text(stringResource(R.string.story_view_front))
                 if (state.backSeen) Text(stringResource(R.string.story_view_back))
                 Text(
@@ -61,12 +79,39 @@ internal fun StoryScreen(
                     ),
                 )
             }
-            actions.forEach { action ->
-                SecondaryAction({ onAction(action) }) { Text(stringResource(action.label)) }
+        }
+        actions.forEachIndexed { index, action ->
+            val label = stringResource(action.label)
+            if (index == 0 && action != StoryAction.HOME) {
+                OlcPrimaryButton(label, { onAction(action) })
+            } else {
+                OlcSecondaryButton(label, { onAction(action) })
             }
-            if (state.route != StoryRoute.HOME) {
-                SecondaryAction(onBack) { Text(stringResource(R.string.story_back)) }
-            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(state: StoryState, actions: List<StoryAction>, onAction: (StoryAction) -> Unit) {
+    val primary = actions.firstOrNull { it == StoryAction.NEW_ORDER }
+    OlcPage(
+        bottomBar = primary?.let { action ->
+            { OlcPrimaryButton(stringResource(action.label), { onAction(action) }) }
+        },
+    ) {
+        OlcPill(stringResource(R.string.story_banner))
+        Text(
+            stringResource(R.string.app_name),
+            style = MaterialTheme.typography.displaySmall,
+            modifier = Modifier.padding(top = OlcSpace.sm),
+        )
+        Text(
+            stringResource(state.route.description),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        actions.filter { it != primary }.forEach { action ->
+            OlcActionCard(stringResource(action.label), { onAction(action) })
         }
     }
 }
