@@ -541,6 +541,34 @@
         "hem"
       ]
     },
+    "placket_hook": {
+      "name": "placket_hook",
+      "optional": true,
+      "rect": {
+        "w": "3/2",
+        "h": "frontL+1",
+        "class": "NONE"
+      },
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ]
+    },
+    "placket_bar": {
+      "name": "placket_bar",
+      "optional": true,
+      "rect": {
+        "w": "5/2",
+        "h": "frontL+1",
+        "class": "NONE"
+      },
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ]
+    },
     "patti": {
       "name": "patti",
       "optional": true,

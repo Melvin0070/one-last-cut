@@ -180,5 +180,10 @@ architecture 05 §3.2), and princess seams in the `JOIN` allowance class, which 
 Conventions (ours, not sourced): L sits on the straight armhole chord halfway between SP and CP, and the princess seam
 is two straight lines L-A and A-M. Straight chords hold any scooped seam the tailor chalks inside them on the centre
 panel but not on the side panel, so treat the side-panel princess edge as an open item alongside V1 to V5. The
-`N-A-O` second split, yoke, plackets and lining from S4 are not drafted. `SA` (shoulder to apex) and `AD` (apex
-distance) are required inputs with no defaults; their ranges are placeholders like O1.
+`N-A-O` second split, yoke and lining from S4 are not drafted. `SA` (shoulder to apex) and `AD` (apex distance) are
+required inputs with no defaults; their ranges are placeholders like O1.
+
+S4 Method 2 specifies two placket blanks: `placket_hook` at 1 1/2 inches and `placket_bar` at 2 1/2 inches, both
+one inch longer than the drafted front bodice. These are cut dimensions, so no additional edge allowance is added.
+They are optional per architecture 05 V11. Selecting them adds only the blanks and does not change the centre-front
+fold or prescribe how to open it.

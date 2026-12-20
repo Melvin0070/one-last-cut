@@ -113,6 +113,22 @@ class PrincessDraftTest {
     }
 
     @Test
+    fun optionalPlacketsUseS4CutDimensions() {
+        for (row in REFERENCE) {
+            val order = row.order()
+            val selected = mapOf("placket_hook" to 1.5, "placket_bar" to 2.5)
+            val pieces = draft(order.copy(options = order.options.copy(optionalPieces = selected.keys)))
+            for ((id, width) in selected) {
+                val placket = pieces.single { it.id.value == id }
+                assertEquals(inch(width).value, placket.cutLine.vertices.width(), 0.001, id)
+                assertEquals(inch(row.length + 2.5).value, placket.cutLine.vertices.height(), 0.001, id)
+                assertEquals(placket.seamLine, placket.cutLine)
+                assertEquals(Axis.Y, placket.grain)
+            }
+        }
+    }
+
+    @Test
     fun missingApexMeasurementsAreFieldErrors() {
         val order = REFERENCE[1].order()
         val result = drafter().draft(order.copy(measurements = order.measurements - "SA" - "AD"))
