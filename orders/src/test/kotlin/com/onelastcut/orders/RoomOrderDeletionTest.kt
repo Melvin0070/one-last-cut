@@ -42,7 +42,11 @@ class RoomOrderDeletionTest {
             fixture.seed(other)
             fixture.logs.log().insert(RunLogRow(orderId = null, timestampMs = 1, payload = "session"))
             val otherFile = fixture.blob(other)
-            fixture.remove(first)
+            val export = fixture.export(1)
+            val otherExport = fixture.export(2)
+            fixture.remove(first, orderNo = 1)
+            assertFalse(export.exists())
+            assertTrue(otherExport.isFile)
             fixture.assertRows(first, 0)
             fixture.assertRows(other, 1)
             assertEquals(2, fixture.count(fixture.logFile, "run_log_entry"))
@@ -72,7 +76,9 @@ class RoomOrderDeletionTest {
                 parentFile!!.mkdirs()
                 writeText("survey")
             }
+            val export = fixture.export(99)
             fixture.remove(null)
+            assertFalse(export.exists())
             for (table in listOf("journal_head", "journal_event")) {
                 assertEquals(0, fixture.count(fixture.journalFile, table))
             }
@@ -174,6 +180,11 @@ class RoomOrderDeletionTest {
             }
         }
 
+        fun export(orderNo: Int) = File(cache, "exports/$orderNo/card.pdf").apply {
+            parentFile!!.mkdirs()
+            writeText("private")
+        }
+
         fun blob(id: OrderId) = File(files, "orders/${encoded(id)}/blobs/hash.json")
 
         fun assertFilesGone(id: OrderId) {
@@ -198,9 +209,13 @@ class RoomOrderDeletionTest {
                 }
             }
 
-        suspend fun remove(id: OrderId?, delete: (Path) -> Unit = { Files.delete(it) }): OrderDeletion {
+        suspend fun remove(
+            id: OrderId?,
+            orderNo: Int? = null,
+            delete: (Path) -> Unit = { Files.delete(it) },
+        ): OrderDeletion {
             val deletion = RoomOrderDeletion(journal, logs, files, cache, delete)
-            return if (id == null) deletion.deleteAll() else deletion.deleteOrder(id)
+            return if (id == null) deletion.deleteAll() else deletion.deleteOrder(id, orderNo)
         }
 
         override fun close() {
