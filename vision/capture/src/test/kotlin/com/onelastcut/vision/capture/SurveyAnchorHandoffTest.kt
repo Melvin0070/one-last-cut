@@ -22,6 +22,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 class SurveyAnchorHandoffTest {
     private val tags = (0..5).map(::TagId)
@@ -54,9 +59,9 @@ class SurveyAnchorHandoffTest {
         draft, "exposure-$n", still(n).imageRef, hash(n), tags.map { TagRotation(it, n * 0.1) },
     )
 
-    private fun acquire(
-        capture: (Int) -> Pair<CaptureResult, Sha256?> = { still(it) to hash(it) },
-        audit: (SurveyResult.Solved, Still, Sha256) -> AnchorAuditOutcome = { layout, original, digest ->
+    private suspend fun acquire(
+        capture: suspend (Int) -> Pair<CaptureResult, Sha256?> = { still(it) to hash(it) },
+        audit: suspend (SurveyResult.Solved, Still, Sha256) -> AnchorAuditOutcome = { layout, original, digest ->
             assertSame(draft, layout)
             val n = original.meta.captureId.value.removePrefix("exposure-").toInt()
             assertEquals(hash(n), digest)
@@ -65,9 +70,10 @@ class SurveyAnchorHandoffTest {
     ) = acquireSurveyAnchor(draft, capture, audit)
 
     @Test
-    fun `public handoff validates three originals and preserves draft identity for storage`() {
+    fun `public handoff validates three originals and preserves draft identity for storage`() = runBlocking<Unit> {
         val slots = mutableListOf<Int>()
         val result = acquire(capture = {
+            yield()
             slots += it
             still(it) to hash(it)
         })
@@ -87,7 +93,7 @@ class SurveyAnchorHandoffTest {
     }
 
     @Test
-    fun `capture and audit refusals keep their cause and action and stop immediately`() {
+    fun `capture and audit refusals keep their cause and action and stop immediately`() = runBlocking<Unit> {
         var captures = 0
         val capture = acquire(capture = {
             captures++
@@ -107,7 +113,39 @@ class SurveyAnchorHandoffTest {
     }
 
     @Test
-    fun `each capture validation failure returns actionable refusal before audit`() {
+    fun `cancellation during capture prevents audit`() = runBlocking<Unit> {
+        val job = launch {
+            acquire(capture = {
+                currentCoroutineContext().cancel()
+                still(it) to hash(it)
+            }, audit = { _, _, _ -> error("Cancelled capture reached audit") })
+            error("Cancelled acquisition returned a result")
+        }
+        job.join()
+    }
+
+    @Test
+    fun `cancellation during audit prevents another slot or a verified result`() = runBlocking<Unit> {
+        for (cancelAt in listOf(1, 3)) {
+            val slots = mutableListOf<Int>()
+            val job = launch {
+                acquire(capture = {
+                    slots += it
+                    still(it) to hash(it)
+                }, audit = { _, _, _ ->
+                    val slot = slots.last()
+                    if (slot == cancelAt) currentCoroutineContext().cancel()
+                    AnchorAuditOutcome.Passed(report(slot))
+                })
+                error("Cancelled acquisition returned a result")
+            }
+            job.join()
+            assertEquals((1..cancelAt).toList(), slots)
+        }
+    }
+
+    @Test
+    fun `each capture validation failure returns actionable refusal before audit`() = runBlocking<Unit> {
         val invalid = listOf(
             (still(1) to null) to "invalid_still_identity",
             (still(1).copy(meta = still(1).meta.copy(widthPx = 0)) to hash(1)) to "invalid_still_raster",
@@ -130,7 +168,7 @@ class SurveyAnchorHandoffTest {
     }
 
     @Test
-    fun `repeated exposure digest and reference each refuse instead of counting another slot`() {
+    fun `repeated exposure digest and reference each refuse instead of counting another slot`() = runBlocking<Unit> {
         val repeats = listOf(
             still(2).copy(meta = still(2).meta.copy(captureId = still(1).meta.captureId)) to hash(2),
             still(2) to hash(1),
@@ -153,7 +191,7 @@ class SurveyAnchorHandoffTest {
     }
 
     @Test
-    fun `audit draft exposure reference and digest mismatches each refuse`() {
+    fun `audit draft exposure reference and digest mismatches each refuse`() = runBlocking<Unit> {
         val other = assertIs<SurveyResult.Solved>(solveSurvey(input))
         val rotations = report(1).rotations
         val reports = listOf(
@@ -173,7 +211,7 @@ class SurveyAnchorHandoffTest {
     }
 
     @Test
-    fun `invalid nonfinite and ambiguous rotations each refuse`() {
+    fun `invalid nonfinite and ambiguous rotations each refuse`() = runBlocking<Unit> {
         val rotations = report(1).rotations
         val invalid = listOf(
             rotations.dropLast(1),

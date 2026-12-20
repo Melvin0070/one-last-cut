@@ -13,6 +13,7 @@ dependencies {
     api(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     api(libs.androidx.camera.lifecycle)
+    implementation(libs.kotlinx.coroutines.core)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
