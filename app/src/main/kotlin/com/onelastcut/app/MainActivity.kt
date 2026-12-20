@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val kitViewModel: MarkerKitViewModel by viewModels()
+    private val probeViewModel: ProbeViewModel by viewModels()
     private val createMarkerKit = registerForActivityResult(LocalPdfDocument()) { kitViewModel.export(it) }
 
     private fun chooseMarkerKitDestination() {
@@ -92,6 +93,20 @@ class MainActivity : ComponentActivity() {
                     StoryRoute.KIT_EXPORT -> {
                         val save by kitViewModel.save.collectAsState()
                         MarkerKitScreen(save, ::chooseMarkerKitDestination, firstRun::back)
+                    }
+                    StoryRoute.PROBE -> {
+                        val probe by probeViewModel.state.collectAsState()
+                        ProbeScreen(
+                            probe, probeViewModel::run,
+                            onExport = { text ->
+                                try {
+                                    startActivity(probeShareIntent(text))
+                                } catch (_: ActivityNotFoundException) {
+                                    // No share target: the values stay on screen.
+                                }
+                            },
+                            onBack = firstRun::back,
+                        )
                     }
                     else -> FirstRunScreen(setup, firstRun)
                 }

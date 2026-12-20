@@ -64,6 +64,7 @@ internal fun FirstRunScreen(state: FirstRunState, model: FirstRunViewModel) {
                 SecondaryAction(model::openKit) { Text(stringResource(R.string.story_action_save_kit)) }
                 SecondaryAction(model::openSurvey) { Text(stringResource(R.string.story_action_survey)) }
                 SecondaryAction(model::openLog) { Text(stringResource(R.string.story_action_log)) }
+                SecondaryAction(model::openProbe) { Text(stringResource(R.string.story_action_probe)) }
             }
             StoryRoute.LOG -> {
                 Text(stringResource(R.string.setup_log_scope))

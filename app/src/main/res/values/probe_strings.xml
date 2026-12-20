@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="probe_running">Reading this phone…</string>
+    <string name="probe_again">Check again</string>
+    <string name="probe_export">Export</string>
+    <string name="probe_no_internet">No internet permission</string>
+    <string name="probe_internet_requested">Internet permission is requested</string>
+    <string name="probe_fact">%1$s: %2$s</string>
+    <string name="probe_device">Device</string>
+    <string name="probe_soc">SoC</string>
+    <string name="probe_android">Android</string>
+    <string name="probe_ram">RAM</string>
+    <string name="probe_page_size">Page size</string>
+    <string name="probe_cameras">Cameras</string>
+    <string name="probe_cameras_unavailable">Camera list unavailable.</string>
+    <string name="probe_cameras_none">No cameras reported.</string>
+    <string name="probe_camera_row">Camera %1$s, %2$s: largest still %3$s, hardware %4$s, focus %5$s</string>
+    <string name="probe_backends">ML backends</string>
+    <string name="probe_selftest_not_run">Self-test not run on this screen yet. No backend is marked as passing.</string>
+    <string name="probe_voices">Offline speech voices</string>
+    <string name="probe_voice_engine">Engine: %1$s</string>
+    <string name="probe_voices_none">No offline voices installed.</string>
+    <string name="probe_voices_no_engine">No speech engine available.</string>
+    <string name="probe_voices_timeout">Speech engine did not answer in 3 seconds.</string>
+</resources>
