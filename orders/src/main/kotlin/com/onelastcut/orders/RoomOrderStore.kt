@@ -1,0 +1,554 @@
+package com.onelastcut.orders
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.room3.Room
+import androidx.room3.useWriterConnection
+import com.onelastcut.core.model.Appended
+import com.onelastcut.core.model.BlobRole
+import com.onelastcut.core.model.BlobSource
+import com.onelastcut.core.model.Bytes
+import com.onelastcut.core.model.CardDoc
+import com.onelastcut.core.model.ChainFault
+import com.onelastcut.core.model.ChainStatus
+import com.onelastcut.core.model.ChainWarning
+import com.onelastcut.core.model.EventDraft
+import com.onelastcut.core.model.EventType
+import com.onelastcut.core.model.FileRef
+import com.onelastcut.core.model.FlawPhase
+import com.onelastcut.core.model.KeyLevel
+import com.onelastcut.core.model.OrderEvent
+import com.onelastcut.core.model.OrderId
+import com.onelastcut.core.model.OrderState
+import com.onelastcut.core.model.OrderStore
+import com.onelastcut.core.model.OrderSummary
+import com.onelastcut.core.model.Payload
+import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.StoredDoc
+import com.onelastcut.core.model.SurveyId
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.TimeZone
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+internal const val ORDER_STORE_DATABASE_FILE = "olc-orders.db"
+
+/**
+ * The order store for the app. Call once and keep the instance for the process; close it only when nothing else will
+ * call it. `surveyHash` gives the stored hash of a table survey (06 §2.3), which the store copies into each intake
+ * event; an unknown survey makes that append throw. `shopName` is the name printed on cards built by [OrderStore.cardDoc].
+ */
+fun openOrderStore(
+    context: Context,
+    surveyHash: suspend (SurveyId) -> Sha256?,
+    shopName: suspend () -> String,
+): RoomOrderStore {
+    val app = context.applicationContext
+    val version = app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode
+    return openOrderStore(
+        app.getDatabasePath(ORDER_STORE_DATABASE_FILE), app.filesDir, app.cacheDir, surveyHash, shopName, version,
+    ) { at ->
+        ClockStamp(
+            Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0),
+            SystemClock.elapsedRealtime(),
+            TimeZone.getDefault().getOffset(at.toEpochMilliseconds()) / 60_000,
+        )
+    }
+}
+
+internal fun openOrderStore(
+    database: File,
+    filesDir: File,
+    cacheDir: File,
+    surveyHash: suspend (SurveyId) -> Sha256?,
+    shopName: suspend () -> String,
+    appVersion: Long,
+    stamp: (Instant) -> ClockStamp,
+): RoomOrderStore = RoomOrderStore(
+    Room.databaseBuilder<OrderStoreDatabase>(database.absolutePath).addCallback(OrderStoreSchema).build(),
+    filesDir, cacheDir, surveyHash, shopName, appVersion, stamp,
+)
+
+/**
+ * [OrderStore] on Room and content-addressed files (06 §2 to §9). Each event's payload and body are canonical JSON
+ * (06 §5); `payloadHash` and `eventHash` are SHA-256 of those exact bytes, and the body carries the previous
+ * `eventHash`, so `verify` detects any edited payload, body, link, missing step or (in deep mode) document.
+ *
+ * Not signed. There is no Keystore key yet (T-603): every signed type gets `keyLevel` [KeyLevel.NONE] with no `kid` or
+ * signature, the documented path for a phone whose key generation failed (06 §6), and `verify` warns
+ * [ChainWarning.UNSIGNED_APPROVAL]. A stored signature is reported as [ChainFault.KEY_UNKNOWN] because nothing here can
+ * check it. `inputsHash` covers the cloth and pieces refs and the latest order entry, not the guard, which no payload
+ * records. Order deletion does not reach the separate run-log database. The card document holds the record's fields;
+ * drawing it (T-606) is elsewhere.
+ */
+class RoomOrderStore internal constructor(
+    private val database: OrderStoreDatabase,
+    private val filesDir: File,
+    private val cacheDir: File,
+    private val surveyHash: suspend (SurveyId) -> Sha256?,
+    private val shopName: suspend () -> String,
+    private val appVersion: Long,
+    private val stamp: (Instant) -> ClockStamp,
+) : OrderStore, AutoCloseable {
+    private val dao = database.store()
+    private val lock = Mutex()
+    private val changes = MutableStateFlow(0L)
+
+    private class Stored(val row: StoreEventRow, val body: EventBody, val payload: Payload, val event: OrderEvent)
+
+    override suspend fun open(consent: EventDraft): OrderId = lock.withLock {
+        check(consent.type == EventType.CONSENT_TICKED) { "An order opens with consent, not ${consent.type}" }
+        val id = OrderId(UUID.randomUUID().toString())
+        add(id, null, emptyList(), consent)
+        id
+    }
+
+    override suspend fun append(orderId: OrderId, draft: EventDraft): Appended = lock.withLock {
+        val order = checkNotNull(dao.order(orderId.value)) { "No order $orderId" }
+        val history = history(orderId)
+        check(history.size == order.headSeq + 1) { "Order $orderId does not match its head; verify it" }
+        add(orderId, order, history, draft)
+    }
+
+    override suspend fun delete(orderId: OrderId) = lock.withLock {
+        val order = dao.order(orderId.value) ?: return@withLock
+        dao.deleteOrder(order.orderId)
+        database.useWriterConnection { it.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { query -> query.step() } }
+        withContext(Dispatchers.IO) {
+            removeTree(ordersDir().resolve(order.orderId))
+            removeTree(cacheDir.toPath().resolve("previews").resolve(order.orderId))
+            removeTree(cacheDir.toPath().resolve("exports").resolve(order.orderNo.toString()))
+        }
+        changes.update { it + 1 }
+    }
+
+    /** Compaction for one document (06 §9): the file goes, the row keeps its hash and reads back as pruned. */
+    suspend fun prune(orderId: OrderId, hash: Sha256, at: Instant) = lock.withLock {
+        val blob = checkNotNull(dao.blob(orderId.value, hash.hex)) { "No document $hash" }
+        dao.prune(orderId.value, hash.hex, at.toEpochMilliseconds())
+        withContext(Dispatchers.IO) { Files.deleteIfExists(filesDir.toPath().resolve(blob.path)) }
+        changes.update { it + 1 }
+    }
+
+    override suspend fun setLabel(orderId: OrderId, label: String?) = lock.withLock {
+        check(dao.setLabel(orderId.value, label) == 1) { "No order $orderId" }
+        changes.update { it + 1 }
+    }
+
+    override suspend fun cardDoc(orderId: OrderId, forSeq: Int): CardDoc {
+        val order = checkNotNull(dao.order(orderId.value)) { "No order $orderId" }
+        return card(order, history(orderId), forSeq, shopName(), printedLabel(order))
+    }
+
+    override fun orders(): Flow<List<OrderSummary>> = changes.map { dao.orders().map(::summary) }
+
+    override fun order(orderId: OrderId): Flow<OrderSummary> =
+        changes.mapNotNull { dao.order(orderId.value)?.let(::summary) }.distinctUntilChanged()
+
+    /** Stops before the first step that cannot be decoded; [verify] names it. */
+    override fun timeline(orderId: OrderId): Flow<List<OrderEvent>> =
+        changes.map { decoded(orderId).map(Stored::event) }.distinctUntilChanged()
+
+    override suspend fun payload(orderId: OrderId, seq: Int): Payload {
+        val row = checkNotNull(dao.events(orderId.value).getOrNull(seq)) { "No event $seq" }
+        val body = checkNotNull(EventCodec.decodeBody(row.body)) { "Event $seq is damaged" }
+        return checkNotNull(EventCodec.decodePayload(body.type, row.payload)) { "Event $seq is damaged" }
+    }
+
+    override suspend fun read(orderId: OrderId, hash: Sha256): StoredDoc {
+        val blob = checkNotNull(dao.blob(orderId.value, hash.hex)) { "No document $hash" }
+        return blob.prunedMs?.let { StoredDoc.Pruned(Instant.fromEpochMilliseconds(it)) }
+            ?: StoredDoc.Present(FileRef(blob.path))
+    }
+
+    override suspend fun verify(orderId: OrderId, deep: Boolean): ChainStatus {
+        val order = checkNotNull(dao.order(orderId.value)) { "No order $orderId" }
+        val rows = dao.events(orderId.value)
+        val blobs = dao.blobs(orderId.value).associateBy { it.hash }
+        val warnings = linkedSetOf<ChainWarning>()
+        val history = mutableListOf<ReplayInput>()
+        var prev = ZERO
+        var prevBody: EventBody? = null
+        var failure: ChainStatus.Broken? = null
+        for ((i, row) in rows.withIndex()) {
+            failure = inspect(i, row, orderId, prev, blobs, deep, warnings)
+            if (failure != null) break
+            val body = checkNotNull(EventCodec.decodeBody(row.body))
+            val payload = checkNotNull(EventCodec.decodePayload(body.type, row.payload))
+            prevBody?.let {
+                if (it.clock.boot == body.clock.boot &&
+                    jumped(it, body)
+                ) {
+                    warnings += ChainWarning.CLOCK_JUMP
+                }
+            }
+            history += ReplayInput(event(row, body, payload), payload)
+            prev = Sha256(row.eventHash)
+            prevBody = body
+        }
+        val replay = if (history.isEmpty()) null else replayOrder(orderId, history)
+        if (replay is ReplayResult.Rejected) {
+            return broken(replay.seq, ChainFault.BAD_ORDER, history[replay.seq].event.type)
+        }
+        if (failure != null) return failure
+        if (rows.isEmpty()) return broken(0, ChainFault.SEQ_GAP, null)
+        if (order.headSeq != rows.size - 1 || order.headHash != prev.hex) {
+            return broken(minOf(order.headSeq, rows.size), ChainFault.HEAD_MISMATCH, null)
+        }
+        return ChainStatus.Ok(prev, rows.count { it.signature != null }, warnings.toList())
+    }
+
+    override suspend fun recover() = lock.withLock {
+        val live = dao.orders().associateBy { it.orderId }
+        withContext(Dispatchers.IO) {
+            val folders = ordersDir().toFile().listFiles().orEmpty()
+            for (folder in folders) {
+                if (folder.name !in live) {
+                    removeTree(folder.toPath())
+                    continue
+                }
+                removeTree(folder.toPath().resolve("tmp"))
+                val owned = dao.blobs(folder.name).map { filesDir.toPath().resolve(it.path).normalize() }.toSet()
+                folder.resolve("blobs").listFiles().orEmpty()
+                    .filter { it.toPath().normalize() !in owned }
+                    .forEach { removeTree(it.toPath()) }
+            }
+            removeTree(cacheDir.toPath().resolve("exports"))
+        }
+    }
+
+    override fun close() = database.close()
+
+    /** The step an interrupted order resumes at, from its committed events alone. */
+    internal suspend fun resumeStep(orderId: OrderId): ResumeStep? {
+        val history = decoded(orderId).map { ReplayInput(it.event, it.payload) }
+        if (history.isEmpty()) return null
+        return (replayOrder(orderId, history) as? ReplayResult.Projected)?.order?.resume
+    }
+
+    private suspend fun add(id: OrderId, order: StoreOrderRow?, history: List<Stored>, draft: EventDraft): Appended {
+        val seq = history.size
+        val given = draft.payload.refs
+        check(draft.docs.keys.none { it in given }) { "A role is both given and supplied" }
+        if (given.isNotEmpty()) {
+            val held = dao.blobs(id.value).map { it.hash }.toSet()
+            given.forEach { (role, hash) -> check(hash.hex in held) { "No document $hash for $role in $id" } }
+        }
+        val contents = withContext(Dispatchers.IO) { draft.docs.mapValues { it.value.read() } }.toMutableMap()
+        val payload = draft.payload
+        if (payload is Payload.CardIssued) {
+            val owner = checkNotNull(order) { "A card needs an order" }
+            contents[BlobRole.CARD] = card(owner, history, payload.forSeq, payload.shopName, payload.orderLabel)
+                .canonical.value
+        }
+        val refs = given + contents.mapValues { sha256(it.value) }
+        val payloadBytes = EventCodec.encodePayload(fill(payload, refs, history))
+        val stored = checkNotNull(EventCodec.decodePayload(draft.type, payloadBytes)) {
+            "A ${payload::class.simpleName} payload cannot be a ${draft.type}"
+        }
+        val body = EventBody(
+            appVersion, stamp(draft.time), null, id, sha256(payloadBytes),
+            history.lastOrNull()?.event?.eventHash ?: ZERO, seq, draft.time.toEpochMilliseconds(), draft.type,
+        )
+        val bodyBytes = EventCodec.encodeBody(body)
+        val row = StoreEventRow(id.value, seq, sha256(bodyBytes).hex, bodyBytes, payloadBytes, null)
+        val event = event(row, body, stored).copy(refs = refs)
+        val replay = replayOrder(id, history.map { ReplayInput(it.event, it.payload) } + ReplayInput(event, stored))
+        if (replay is ReplayResult.Rejected) {
+            error("${draft.type} cannot follow ${history.map { it.event.type }} (${replay.fault})")
+        }
+        val state = (replay as ReplayResult.Projected).order.state
+
+        val blobs = withContext(Dispatchers.IO) { write(id, seq, contents.values) }
+        val at = body.timeMs
+        val projection = StoreOrderRow(id.value, 0, order?.label, state.name, seq, row.eventHash, at, at)
+        val expected = order?.let { it.headSeq to it.headHash }
+        check(dao.commit(projection, expected, row, blobs) is Commit.Stored) { "Order $id moved on while appending" }
+        changes.update { it + 1 }
+        return Appended(event, refs)
+    }
+
+    private suspend fun fill(payload: Payload, refs: Map<String, Sha256>, history: List<Stored>): Payload =
+        when (payload) {
+            is Payload.ConsentTicked -> payload.copy(refs = refs)
+            is Payload.IntakeCaptured -> payload.copy(
+                surveyHash = checkNotNull(surveyHash(payload.surveyId)) { "No survey ${payload.surveyId}" },
+                refs = refs,
+            )
+            is Payload.ClothConfirmed -> payload.copy(refs = refs)
+            is Payload.BoardComputed -> payload.copy(inputsHash = inputsHash(refs, history), refs = refs)
+            is Payload.OptionChosen -> payload.copy(refs = refs)
+            is Payload.ApprovalShown -> payload.copy(refs = refs)
+            is Payload.ApprovedRemotely -> payload.copy(keyLevel = KeyLevel.NONE, refs = refs)
+            is Payload.CardIssued -> payload.copy(refs = refs)
+            is Payload.CutRecorded -> payload.copy(refs = refs)
+            is Payload.Replanned -> payload.copy(refs = refs)
+            is Payload.StalePlanRefused -> payload.copy(refs = refs)
+            is Payload.Approved -> payload.copy(keyLevel = KeyLevel.NONE)
+            is Payload.RefusedByCustomer -> payload.copy(keyLevel = KeyLevel.NONE)
+            is Payload.OrderCompleted -> payload.copy(keyLevel = KeyLevel.NONE)
+            is Payload.OrderStopped -> payload.copy(keyLevel = KeyLevel.NONE)
+            is Payload.FlawAdded, is Payload.OrderEntered -> payload
+        }
+
+    /** Null leaves the board unacceptable to replay, which needs both refs and an order entry. */
+    private fun inputsHash(refs: Map<String, Sha256>, history: List<Stored>): Sha256? {
+        val cloth = refs[BlobRole.CLOTH] ?: return null
+        val pieces = refs[BlobRole.PIECES] ?: return null
+        val entry = history.lastOrNull { it.event.type == EventType.ORDER_ENTERED } ?: return null
+        return sha256(
+            Canon.write(
+                buildJsonObject {
+                    put("cloth", cloth.hex)
+                    put("order", entry.event.payloadHash.hex)
+                    put("pieces", pieces.hex)
+                    put("v", 1)
+                },
+            ),
+        )
+    }
+
+    /** Built from events up to `forSeq` only, so the same record, label and shop always give the same bytes. */
+    private fun card(order: StoreOrderRow, history: List<Stored>, forSeq: Int, shop: String, label: String): CardDoc {
+        val target = checkNotNull(history.getOrNull(forSeq)) { "No event $forSeq" }
+        val kind = when (target.event.type) {
+            EventType.APPROVED, EventType.APPROVED_REMOTELY -> "APPROVAL"
+            EventType.REFUSED -> "REFUSAL"
+            EventType.APPROVAL_SHOWN -> "PROPOSAL"
+            else -> error("${target.event.type} has no card")
+        }
+        val upTo = history.take(forSeq + 1)
+        val chosen = upTo.lastOrNull { it.payload is Payload.OptionChosen }?.payload as? Payload.OptionChosen
+        val flaws = upTo.mapNotNull { (it.payload as? Payload.FlawAdded)?.takeIf { f -> f.phase == FlawPhase.INTAKE } }
+        val p = target.payload
+        val image = when (p) {
+            is Payload.ApprovalShown -> p.refs[BlobRole.IMAGE]
+            is Payload.Approved -> p.shownImageHash
+            is Payload.RefusedByCustomer -> history.getOrNull(p.shownSeq)?.payload?.refs?.get(BlobRole.IMAGE)
+            else -> null
+        }
+        val layout = when (p) {
+            is Payload.ApprovalShown -> p.chosenLayoutHash
+            is Payload.Approved -> p.chosenLayoutHash
+            is Payload.ApprovedRemotely -> p.chosenLayoutHash
+            else -> null
+        }
+        val bytes = Canon.write(
+            buildJsonObject {
+                put("av", target.body.appVersion)
+                put("eventHash", target.event.eventHash.hex)
+                put("eventType", target.event.type.name)
+                image?.let { put("imageHash", it.hex) }
+                put("intakeFlawNotes", JsonArray(flaws.map { JsonPrimitive(it.note.orEmpty()) }))
+                if (kind != "PROPOSAL") p.keyLevel?.let { put("keyLevel", it.name) }
+                put("kind", kind)
+                layout?.let { put("layoutHash", it.hex) }
+                when (p) {
+                    is Payload.ApprovedRemotely -> {
+                        put("channel", p.channel.name)
+                        put("note", p.note)
+                    }
+                    is Payload.Approved -> p.note?.let { put("note", it) }
+                    is Payload.RefusedByCustomer -> {
+                        put("refusal", p.reason.name)
+                        p.note?.let { put("note", it) }
+                    }
+                    else -> Unit
+                }
+                put("orderLabel", label)
+                put("orderNo", order.orderNo)
+                put("shopName", shop)
+                put("t", target.body.timeMs)
+                put("tzMin", target.body.clock.tzMin)
+                put("v", 1)
+                chosen?.let { put("variantId", it.variantId.value) }
+            },
+        )
+        return CardDoc(Bytes(bytes), sha256(bytes))
+    }
+
+    private fun inspect(
+        seq: Int,
+        row: StoreEventRow,
+        orderId: OrderId,
+        prev: Sha256,
+        blobs: Map<String, StoreBlobRow>,
+        deep: Boolean,
+        warnings: MutableSet<ChainWarning>,
+    ): ChainStatus.Broken? {
+        if (row.seq != seq) return broken(seq, ChainFault.SEQ_GAP, null)
+        val body = EventCodec.decodeBody(row.body)
+        if (body == null || !Canon.isCanonical(row.body) || sha256(row.body).hex != row.eventHash) {
+            return broken(seq, ChainFault.EVENT_HASH, body?.type)
+        }
+        if (body.orderId != orderId || body.seq != seq) return broken(seq, ChainFault.BAD_ORDER, body.type)
+        val payload = EventCodec.decodePayload(body.type, row.payload)
+        if (payload == null || !Canon.isCanonical(row.payload) || sha256(row.payload) != body.payloadHash) {
+            return broken(seq, ChainFault.PAYLOAD_HASH, body.type)
+        }
+        if (body.prev != prev) return broken(seq, ChainFault.CHAIN_LINK, body.type)
+        if (body.type in signedTypes) {
+            if (row.signature != null || body.kid != null) return broken(seq, ChainFault.KEY_UNKNOWN, body.type)
+            warnings += ChainWarning.UNSIGNED_APPROVAL
+        }
+        for (hash in payload.refs.values) {
+            val blob = blobs[hash.hex] ?: return broken(seq, ChainFault.BLOB_MISSING, body.type)
+            if (blob.prunedMs != null) {
+                warnings += ChainWarning.PRUNED
+                continue
+            }
+            if (!deep) continue
+            val file = filesDir.resolve(blob.path)
+            if (!file.isFile) return broken(seq, ChainFault.BLOB_MISSING, body.type)
+            if (sha256(file.readBytes()) != hash) return broken(seq, ChainFault.BLOB_HASH, body.type)
+        }
+        return null
+    }
+
+    private fun broken(seq: Int, code: ChainFault, type: EventType?): ChainStatus.Broken {
+        val step = if (type == null) "Step $seq" else "Step $seq (${type.name})"
+        val message = when (code) {
+            ChainFault.SEQ_GAP -> "Step $seq is missing from the record. Something was removed."
+            ChainFault.PAYLOAD_HASH -> "$step no longer matches what was saved."
+            ChainFault.EVENT_HASH -> "Step $seq was changed after it was saved."
+            ChainFault.CHAIN_LINK -> "The record breaks at step $seq: it does not follow step ${seq - 1}."
+            ChainFault.BAD_ORDER -> "$step cannot follow step ${seq - 1}."
+            ChainFault.SIGNATURE -> "The signature on step $seq does not match this phone's key."
+            ChainFault.KEY_UNKNOWN -> "Step $seq was signed by a key this phone does not hold."
+            ChainFault.BLOB_MISSING -> "A file for step $seq is missing."
+            ChainFault.BLOB_HASH -> "A file for step $seq was changed."
+            ChainFault.HEAD_MISMATCH -> "Later steps are missing from this order."
+        }
+        return ChainStatus.Broken(seq, code, message)
+    }
+
+    private fun jumped(before: EventBody, after: EventBody): Boolean {
+        val wall = after.timeMs - before.timeMs
+        return wall < 0 || abs(wall - (after.clock.elapsedMs - before.clock.elapsedMs)) > CLOCK_JUMP_MS
+    }
+
+    /** Throws for an order whose committed rows no longer decode; appending to it would extend a broken chain. */
+    private suspend fun history(orderId: OrderId): List<Stored> {
+        val rows = dao.events(orderId.value)
+        val decoded = decoded(orderId, rows)
+        check(decoded.size == rows.size) { "Order $orderId is damaged at step ${decoded.size}; verify it" }
+        return decoded
+    }
+
+    private suspend fun decoded(orderId: OrderId, rows: List<StoreEventRow>? = null): List<Stored> {
+        val stored = mutableListOf<Stored>()
+        for (row in rows ?: dao.events(orderId.value)) {
+            val body = EventCodec.decodeBody(row.body) ?: break
+            val payload = EventCodec.decodePayload(body.type, row.payload) ?: break
+            stored += Stored(row, body, payload, event(row, body, payload))
+        }
+        return stored
+    }
+
+    private fun event(row: StoreEventRow, body: EventBody, payload: Payload) = OrderEvent(
+        orderId = body.orderId,
+        seq = body.seq,
+        type = body.type,
+        time = EventCodec.time(body),
+        payloadHash = body.payloadHash,
+        prevHash = body.prev,
+        eventHash = Sha256(row.eventHash),
+        kid = body.kid,
+        signature = row.signature?.let { Bytes(it.copyOf()) },
+        refs = payload.refs,
+    )
+
+    private fun summary(row: StoreOrderRow) = OrderSummary(
+        OrderId(row.orderId), row.orderNo, OrderState.valueOf(row.state), row.label, row.headSeq,
+        Instant.fromEpochMilliseconds(row.updatedMs),
+    )
+
+    private fun printedLabel(order: StoreOrderRow) = order.label ?: "Order ${order.orderNo}"
+
+    private fun BlobSource.read(): ByteArray = when (this) {
+        is BlobSource.InMemory -> bytes.value.copyOf()
+        is BlobSource.OnDisk -> filesDir.resolve(file.path).readBytes()
+    }
+
+    private fun ordersDir(): Path = filesDir.toPath().resolve("orders")
+
+    /** Step 2 of 06 §8: each document is written beside its final name, synced, then renamed into place. */
+    private suspend fun write(id: OrderId, seq: Int, contents: Collection<ByteArray>): List<StoreBlobRow> {
+        val held = dao.blobs(id.value).associateBy { it.hash }
+        val folder = ordersDir().resolve(id.value)
+        return contents.distinctBy { sha256(it) }.map { bytes ->
+            val hash = sha256(bytes)
+            held[hash.hex]?.let { return@map it }
+            val target = folder.resolve("blobs").resolve(hash.hex)
+            if (!Files.isRegularFile(target)) {
+                val part = folder.resolve("tmp").resolve("${hash.hex}.part")
+                Files.createDirectories(part.parent)
+                Files.createDirectories(target.parent)
+                FileOutputStream(part.toFile()).use { out ->
+                    out.write(bytes)
+                    out.fd.sync()
+                }
+                Files.move(part, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
+            StoreBlobRow(id.value, hash.hex, filesDir.toPath().relativize(target).toString(), seq, null)
+        }
+    }
+
+    private companion object {
+        val ZERO = Sha256("0".repeat(64))
+        const val CLOCK_JUMP_MS = 60_000L
+        val signedTypes = setOf(
+            EventType.APPROVED, EventType.APPROVED_REMOTELY, EventType.REFUSED, EventType.ORDER_COMPLETED,
+            EventType.ORDER_STOPPED,
+        )
+
+        // The default walker unlinks a symlink rather than following it out of the order's folder.
+        fun removeTree(path: Path) {
+            Files.walkFileTree(
+                path,
+                object : SimpleFileVisitor<Path>() {
+                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                        Files.delete(file)
+                        return FileVisitResult.CONTINUE
+                    }
+
+                    override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                        if (exc != null) throw exc
+                        Files.delete(dir)
+                        return FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                        if (file == path && exc is NoSuchFileException) return FileVisitResult.CONTINUE
+                        throw exc
+                    }
+                },
+            )
+        }
+    }
+}
