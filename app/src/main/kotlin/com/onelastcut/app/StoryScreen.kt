@@ -1,5 +1,6 @@
 package com.onelastcut.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,8 @@ import com.onelastcut.app.design.OlcPage
 import com.onelastcut.app.design.OlcPill
 import com.onelastcut.app.design.OlcPrimaryButton
 import com.onelastcut.app.design.OlcSecondaryButton
+import com.onelastcut.app.design.OlcSectionLabel
+import com.onelastcut.app.design.OlcShapes
 import com.onelastcut.app.design.OlcSpace
 import com.onelastcut.app.design.OlcTone
 
@@ -110,24 +113,50 @@ private fun HomeScreen(
     onBack: () -> Unit,
 ) {
     val primary = actions.firstOrNull { it == StoryAction.NEW_ORDER }
+    val hero = actions.firstOrNull { it == StoryAction.PRACTICE }
     OlcPage(
         bottomBar = primary?.let { action ->
             { OlcPrimaryButton(stringResource(action.label), { onAction(action) }) }
         },
     ) {
-        OlcPill(stringResource(R.string.story_banner))
+        // Fake-data notice stays visible but quiet so it does not compete with the title.
+        Text(
+            stringResource(R.string.story_banner),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, OlcShapes.chip)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        )
         OlcOutlineButton(stringResource(R.string.setup_exit_rehearsal), onBack)
         Text(
             stringResource(R.string.app_name),
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier.padding(top = OlcSpace.sm),
         )
+        Text(stringResource(R.string.home_value_line), style = MaterialTheme.typography.titleLarge)
         Text(
             stringResource(state.route.description),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        actions.filter { it != primary }.forEach { action ->
+        OlcSectionLabel(stringResource(R.string.home_how_it_works))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OlcSpace.sm)) {
+            listOf(R.string.home_step_photo, R.string.home_step_options, R.string.home_step_approve)
+                .forEachIndexed { index, step ->
+                    OlcCard(Modifier.weight(1f)) {
+                        Text("${index + 1}", style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(step), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+        }
+        if (hero != null) {
+            OlcCard(Modifier.padding(top = OlcSpace.sm), tone = OlcTone.Inverse, onClick = { onAction(hero) }) {
+                Text(stringResource(hero.label), style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.home_practice_subtitle), style = MaterialTheme.typography.bodyMedium)
+                Text("→", style = MaterialTheme.typography.headlineSmall)
+            }
+        }
+        actions.filter { it != primary && it != hero }.forEach { action ->
             OlcActionCard(stringResource(action.label), { onAction(action) })
         }
     }

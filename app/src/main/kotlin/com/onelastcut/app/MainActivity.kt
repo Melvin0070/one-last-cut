@@ -47,6 +47,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.onelastcut.app.design.OlcSpace
+import com.onelastcut.app.design.OlcCard
+import com.onelastcut.app.design.OlcOutlineButton
+import com.onelastcut.app.design.OlcPage
+import com.onelastcut.app.design.OlcPill
+import com.onelastcut.app.design.OlcTone
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.Verdict
@@ -180,16 +185,15 @@ private class LocalPdfDocument : ActivityResultContracts.CreateDocument("applica
 }
 
 @Composable
-private fun SamplePage(title: Int, content: @Composable ColumnScope.() -> Unit) {
-    Scaffold { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            StatusLabel(stringResource(R.string.sample_banner))
-            Text(stringResource(title), style = MaterialTheme.typography.headlineLarge)
-            content()
-        }
+private fun SamplePage(
+    title: Int,
+    bottomBar: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    OlcPage(bottomBar = bottomBar) {
+        OlcPill(stringResource(R.string.sample_banner), tone = OlcTone.Warning)
+        Text(stringResource(title), style = MaterialTheme.typography.headlineLarge)
+        content()
     }
 }
 
@@ -223,18 +227,24 @@ private fun SampleScreen(
         SampleStage.FAILED, SampleStage.RESULTS -> R.string.sample_results
         SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_review
     }
-    SamplePage(title) {
+    val backLabel = when (state.stage) {
+        SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_back_results
+        else -> R.string.kit_back
+    }
+    SamplePage(title, bottomBar = { OlcOutlineButton(stringResource(backLabel), onBack) }) {
         when (state.stage) {
             SampleStage.CONSENT -> {
                 Text(stringResource(R.string.sample_notice))
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight)
-                        .toggleable(state.consentChecked, role = Role.Checkbox, onValueChange = model::setConsent),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Checkbox(state.consentChecked, onCheckedChange = null)
-                    Text(stringResource(R.string.sample_consent_check))
+                OlcCard {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = OlcSpace.buttonHeight)
+                            .toggleable(state.consentChecked, role = Role.Checkbox, onValueChange = model::setConsent),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Checkbox(state.consentChecked, onCheckedChange = null)
+                        Text(stringResource(R.string.sample_consent_check))
+                    }
                 }
                 PrimaryAction(model::acceptConsent, enabled = state.consentChecked) {
                     Text(stringResource(R.string.sample_continue))
@@ -267,7 +277,7 @@ private fun SampleScreen(
                 SecondaryAction(model::restart) { Text(stringResource(R.string.sample_restart)) }
             }
             SampleStage.FAILED -> {
-                Text(stringResource(R.string.sample_unresolved), style = MaterialTheme.typography.titleMedium)
+                OlcPill(stringResource(R.string.sample_unresolved))
                 Text(stringResource(R.string.sample_failed))
                 PrimaryAction(model::runSolver) { Text(stringResource(R.string.sample_retry)) }
             }
@@ -288,18 +298,12 @@ private fun SampleScreen(
             }
             SampleStage.APPROVAL, SampleStage.MARKING_REHEARSAL -> Unit
         }
-        val backLabel = when (state.stage) {
-            SampleStage.APPROVED, SampleStage.REFUSED -> R.string.sample_back_results
-            else -> R.string.kit_back
-        }
-        SecondaryAction(onBack) { Text(stringResource(backLabel)) }
     }
 }
 
 @Composable
 private fun SampleResultRow(result: SyntheticResult) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider()
+    OlcCard {
         Text(
             stringResource(
                 R.string.sample_fixture,
@@ -322,7 +326,15 @@ private fun SampleResultRow(result: SyntheticResult) {
             is Verdict.Unresolved -> R.string.sample_unresolved to verdict.reason
             is Verdict.FitsWithJoin -> R.string.sample_unresolved to stringResource(R.string.sample_unverified_reason)
         }
-        StatusLabel(stringResource(label), isError = label == R.string.sample_no_fit)
+        OlcPill(
+            stringResource(label),
+            tone = when (label) {
+                R.string.sample_fit -> OlcTone.Positive
+                R.string.sample_no_fit -> OlcTone.Negative
+                R.string.sample_tight -> OlcTone.Warning
+                else -> OlcTone.Neutral
+            },
+        )
         Text(reason)
         if (result.canRehearseApproval) {
             val fit = result.verdict as Verdict.Fits
