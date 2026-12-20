@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import com.onelastcut.orders.openRunLog
+import com.onelastcut.speech.voice.AndroidTtsEngine
+import com.onelastcut.speech.voice.SystemSpeaker
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -21,11 +23,12 @@ class OneLastCutApp : Application() {
 
     // Debug persistence is only for this all-fixture graph. Real orders need deletion integration first.
     val graph by lazy {
+        val speaker = SystemSpeaker(AndroidTtsEngine(this))
         if (usesDiskForSkeletonLog) {
             val log = openRunLog(SkeletonLogContext(this), applicationScope) { writeFailed.value = true }
-            AppGraph(filesDir, runLog = log)
+            AppGraph(filesDir, speaker = speaker, runLog = log)
         } else {
-            AppGraph(filesDir)
+            AppGraph(filesDir, speaker = speaker)
         }
     }
 }
