@@ -9,4 +9,6 @@
     <string name="setup_finish_practice">Finish practice · Go home</string>
     <string name="setup_log_scope">Setup run log · Latest survey refusal only. Practice does not certify your table.</string>
     <string name="setup_log_empty">No setup refusal recorded.</string>
+    <string name="setup_rehearse_all_screens">Walk through all screens · No camera</string>
+    <string name="setup_exit_rehearsal">Exit rehearsal</string>
 </resources>

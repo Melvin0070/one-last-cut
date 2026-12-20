@@ -35,7 +35,7 @@ internal fun StoryScreen(
     onBack: () -> Unit,
 ) {
     if (state.route == StoryRoute.HOME) {
-        HomeScreen(state, actions, onAction)
+        HomeScreen(state, actions, onAction, onBack)
         return
     }
     OlcPage(
@@ -92,7 +92,12 @@ internal fun StoryScreen(
 }
 
 @Composable
-private fun HomeScreen(state: StoryState, actions: List<StoryAction>, onAction: (StoryAction) -> Unit) {
+private fun HomeScreen(
+    state: StoryState,
+    actions: List<StoryAction>,
+    onAction: (StoryAction) -> Unit,
+    onBack: () -> Unit,
+) {
     val primary = actions.firstOrNull { it == StoryAction.NEW_ORDER }
     OlcPage(
         bottomBar = primary?.let { action ->
@@ -100,6 +105,7 @@ private fun HomeScreen(state: StoryState, actions: List<StoryAction>, onAction: 
         },
     ) {
         OlcPill(stringResource(R.string.story_banner))
+        OlcOutlineButton(stringResource(R.string.setup_exit_rehearsal), onBack)
         Text(
             stringResource(R.string.app_name),
             style = MaterialTheme.typography.displaySmall,
