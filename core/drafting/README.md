@@ -5,8 +5,9 @@
 The drafting-only replay can mark a template's straight-edged flat pieces, including shaped seam and cut outlines.
 It re-drafts the order to establish straight-edge provenance, checks that the exact cut ring matches the solver input,
 and independently checks the placed cut against the guarded cloth, holes, flaws and the other pieces. A bare `Piece`
-cannot establish that its edges are straight rather than envelope chords, so the existing piece-only path still accepts
-only rectangles.
+cannot establish that its edges are straight rather than envelope chords, so the piece-only `FlatGuidanceBuilder`
+accepts only rectangular seam and cut rings with corner-only marks. Its caller must supply every piece in the intended
+layout. It does not derive an order or select a subset of pieces.
 
 For shaped pieces, use the approved square selvedge and cross border. Their extents must cover the work area, and cloth
 must cover the rectangle from the reference origin to the marking extent without holes. Flaws do not interrupt measuring
@@ -19,10 +20,15 @@ Only exact eighth-inch distances are emitted. For a trusted straight draft, the 
 1/8 inch on each axis (half-up, using 3175 µm per eighth). Every seam and cut offset from that corner must already be an
 exact eighth. The two outlines move together without changing allowances, dimensions or shape. Both the original and
 replayed layouts must independently pass the reference, work-area and geometry checks, including gaps between replayed
-pieces. The piece-only rectangle path still refuses off-tape placements. No post-snap solver proof or clearance is reported.
+pieces. For `FlatGuidanceBuilder`, the same rigid replay applies to rectangles with an additional 2 mm Euclidean
+limit on anchor movement; the original and replayed cuts must also retain the exact base guard from raw flaws.
+One-way cloth permits turn zero only. All marks are made before any cut. No post-snap solver proof is reported.
 
-Folds, curves, darts, pairs, joins, partially completed orders, and border or print matching are not supported. No app,
-localized prompts, or physical paper trial is included.
+This can mark a separately supplied flat layout for the optional bundled blouse waist patti strips when their dimensions
+are already on the tape. A full plain darted blouse is still refused: neither the envelope chords nor the padded DRAWN
+packing rings are true curve instructions, and the renderer must not omit the front/back darts. Folds, curves, darts,
+pairs, joins, and border or print matching are not supported. This does not add a blouse workflow or establish paper
+acceptance for #28.
 
 T-301 takes a JSON document as text using `TemplateLoader.load`. It returns a parsed
 `Template` or `Invalid(field, reason)`. Paths are relative to the document root

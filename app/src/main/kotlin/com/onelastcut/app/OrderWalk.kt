@@ -105,7 +105,10 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
 
         awaitGo(WalkStep.ENTER_ORDER)
         val order = graph.order
-        val pieces = (graph.drafter.draft(order) as DraftResult.Drafted).pieces
+        val pieces = when (val draft = graph.drafter.draft(order)) {
+            is DraftResult.Drafted -> draft.pieces
+            is DraftResult.Invalid -> error("The bundled order no longer drafts: ${draft.errors}")
+        }
         append(EventType.ORDER_ENTERED, entered(order))
 
         awaitGo(WalkStep.DECIDE)
