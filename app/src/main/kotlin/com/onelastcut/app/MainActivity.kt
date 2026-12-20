@@ -10,7 +10,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -35,6 +37,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -164,8 +170,10 @@ private fun SampleScreen(
                 }
             }
             SampleStage.READY, SampleStage.SOLVING -> {
-                Text(stringResource(R.string.sample_panels, SyntheticSample.PANEL_MM))
-                Text(stringResource(R.string.sample_assumptions))
+                Text(stringResource(R.string.sample_panels))
+                val cloth = SyntheticFixture.ORDERED
+                Text(stringResource(R.string.sample_cloth, cloth.widthMm, cloth.heightMm))
+                Text(stringResource(R.string.sample_assumptions, SyntheticSample.GUARD_MM, SyntheticSample.GAP_MM))
                 if (state.stage == SampleStage.READY) {
                     PrimaryAction(model::runSolver) { Text(stringResource(R.string.sample_run)) }
                 } else {
@@ -193,7 +201,10 @@ private fun SampleScreen(
                 PrimaryAction(model::runSolver) { Text(stringResource(R.string.sample_retry)) }
             }
             SampleStage.APPROVAL, SampleStage.APPROVED, SampleStage.REFUSED -> {
-                state.approvalResult?.let { SampleResultRow(it) }
+                state.approvalResult?.let {
+                    SampleResultRow(it)
+                    if (it.preview.isNotEmpty()) SampleLayoutPreview(it)
+                }
                 Text(stringResource(R.string.sample_review_notice))
                 when (state.stage) {
                     SampleStage.APPROVAL -> {
@@ -224,7 +235,7 @@ private fun SampleResultRow(result: SyntheticResult) {
         Text(
             stringResource(
                 R.string.sample_fixture,
-                stringResource(result.fixture.label()), result.fixture.widthMm, SyntheticSample.HEIGHT_MM,
+                stringResource(result.fixture.label()), result.fixture.widthMm, result.fixture.heightMm,
             ),
             style = MaterialTheme.typography.titleMedium,
         )
@@ -256,14 +267,41 @@ private fun SampleResultRow(result: SyntheticResult) {
                 )
             }
         }
-        if (label == R.string.sample_no_fit && SyntheticSample.panelAreaExceedsCloth(result.fixture)) {
-            Text(stringResource(R.string.sample_area_reason))
-        }
+        Text(stringResource(R.string.sample_time, result.millis), style = MaterialTheme.typography.bodySmall)
         if (!result.canRehearseApproval) Text(stringResource(R.string.sample_no_approval))
     }
 }
 
 private fun SyntheticFixture.label() = when (this) {
-    SyntheticFixture.WIDE -> R.string.sample_wide
-    SyntheticFixture.NARROW -> R.string.sample_narrow
+    SyntheticFixture.ORDERED -> R.string.sample_ordered
+    SyntheticFixture.SLEEVE_6 -> R.string.sample_sleeve_6
+    SyntheticFixture.SLEEVE_5 -> R.string.sample_sleeve_5
+    SyntheticFixture.REMNANT -> R.string.sample_remnant
+}
+
+@Composable
+private fun SampleLayoutPreview(result: SyntheticResult) {
+    val label = stringResource(R.string.sample_layout_preview)
+    val cloth = MaterialTheme.colorScheme.surfaceVariant
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(label, style = MaterialTheme.typography.titleMedium)
+    Canvas(
+        Modifier.fillMaxWidth()
+            .aspectRatio(result.fixture.widthMm.toFloat() / result.fixture.heightMm.toFloat())
+            .semantics { contentDescription = label },
+    ) {
+        drawRect(cloth)
+        val scale = size.width / (result.fixture.widthMm * 1_000f)
+        result.preview.forEach { polygon ->
+            val outline = Path()
+            polygon.vertices.forEachIndexed { index, point ->
+                val x = point.x.value.toFloat() * scale
+                val y = point.y.value.toFloat() * scale
+                if (index == 0) outline.moveTo(x, y) else outline.lineTo(x, y)
+            }
+            outline.close()
+            drawPath(outline, ink.copy(alpha = 0.2f))
+            drawPath(outline, ink, style = Stroke(width = 2.dp.toPx()))
+        }
+    }
 }
