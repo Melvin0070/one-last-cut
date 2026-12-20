@@ -1,6 +1,6 @@
 # Work breakdown
 
-Status: draft v1, 17 Dec 2026. Tickets grouped by the workstreams in [the build plan](01-roadmap-and-build-plan.md). Each ticket names the stories it delivers ([user stories](../product/03-user-stories.md)), what it depends on, and the check that closes it. Owners: A (Android and camera), V (vision and layout), P (product and field). Pri: M must, S should, F Final.
+Status: draft v1, 17 Dec 2026. Tickets grouped by the workstreams in [the build plan](01-roadmap-and-build-plan.md). Each ticket names the stories it delivers ([user stories](../product/03-user-stories.md)), what it depends on, and the check that closes it. Owners: A (Abraham, Android and camera), V (Sriman, vision and layout), P (Melvin, product and field). Pri: M must, S should, F Final.
 
 A ticket is done when its check passes and the definition of done in [the engineering handbook](07-engineering-handbook.md) holds.
 
