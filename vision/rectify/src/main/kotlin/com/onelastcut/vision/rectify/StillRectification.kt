@@ -1,0 +1,165 @@
+package com.onelastcut.vision.rectify
+
+import com.onelastcut.core.model.CaptureId
+import com.onelastcut.core.model.DistortionCorrection
+import com.onelastcut.core.model.FileRef
+import com.onelastcut.core.model.Homography
+import com.onelastcut.core.model.IntrinsicsSource
+import com.onelastcut.core.model.MeasurementAudit
+import com.onelastcut.core.model.Polygon
+import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.Still
+import com.onelastcut.core.model.SurveyId
+import com.onelastcut.core.model.TableSurvey
+import com.onelastcut.core.model.TagAudit
+import com.onelastcut.core.model.TagId
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+
+/** Zero-skew pinhole intrinsics in the encoded sensor frame, with the first pixel centre at (0,0). */
+data class SensorIntrinsics(
+    val fx: Double,
+    val fy: Double,
+    val cx: Double,
+    val cy: Double,
+    val source: IntrinsicsSource,
+)
+
+enum class StillLensPath { NO_CORRECTION_REQUIRED, REQUIRES_APP_UNDISTORTION, UNVERIFIED }
+
+/**
+ * Supplied only by a trusted capture adapter after establishing that the original encoded pixels are full-frame,
+ * unmirrored and in sensor axes. Neither EXIF nor a matching extent proves this. Digest must be recorded by the
+ * original saver. Lens clearance must apply to this camera, zoom, output extent and HAL distortion mode.
+ */
+data class SensorStillEvidence(
+    val captureId: CaptureId,
+    val originalRef: FileRef,
+    val originalSha256: Sha256,
+    val intrinsics: SensorIntrinsics,
+    val lensPath: StillLensPath,
+    val distortionCorrection: DistortionCorrection,
+)
+
+sealed interface StillRectification {
+    /** Owns the in-memory RGBA raster. Only [tagHull] is eligible for measurement, not the padded rectangle. */
+    class Audited internal constructor(
+        val captureId: CaptureId,
+        val originalSha256: Sha256,
+        val surveyId: SurveyId,
+        val imageToTable: Homography,
+        val tagHull: Polygon,
+        val frame: MetricRasterFrame,
+        val audit: MeasurementAudit,
+        val printScaleByTag: Map<TagId, Double>,
+        val refinement: FitRefinement,
+        val intrinsicsSource: IntrinsicsSource,
+        val distortionCorrection: DistortionCorrection,
+        private val rgba: ByteArray,
+    ) : StillRectification {
+        fun copyRgba(): ByteArray = rgba.copyOf()
+    }
+
+    sealed interface Refused : StillRectification
+    data object Busy : Refused
+    data object StillIdentityMismatch : Refused
+    data object PartialUnsupported : Refused
+    data object LensNotCleared : Refused
+    data object InvalidIntrinsics : Refused
+    data object InvalidSurvey : Refused
+    data object DecodeFailed : Refused
+    data object UnreliablePose : Refused
+    data class SteepIncidence(val maxDeg: Double) : Refused
+    data class AdmissionRefused(val reason: OriginalStillRefusal) : Refused
+    data class DetectionRefused(val reason: StillTagRefusal) : Refused
+    data class CornersRefused(val reason: CornerRefusal) : Refused
+    data class RasterRefused(val reason: MetricRasterRefusal) : Refused
+}
+
+private val rectificationInProgress = AtomicBoolean()
+
+/**
+ * Rectifies a saved full still without trusting preview detections or shutter incidence. Both detection and warp
+ * consume the same decoded sensor raster. Supply centres and [rotationsRad] from the same immutable, verified survey
+ * row, not an anchor draft. Inputs must not change until return. Log the refinement path even on linear fallback.
+ * Work runs off the UI thread; coroutine cancellation discards the result and never publishes a partial raster.
+ */
+suspend fun rectifyOriginalStill(
+    still: Still,
+    originalJpeg: ByteArray,
+    sensor: SensorStillEvidence,
+    survey: TableSurvey,
+    rotationsRad: Map<TagId, Double>,
+): StillRectification = withContext(Dispatchers.Default) {
+    ensureActive()
+    if (!rectificationInProgress.compareAndSet(false, true)) return@withContext StillRectification.Busy
+    try {
+        val meta = still.meta
+        if (still.imageRef != sensor.originalRef || meta.captureId != sensor.captureId ||
+            still.imageRef.path.isBlank() || meta.captureId.value.isBlank()
+        ) {
+            return@withContext StillRectification.StillIdentityMismatch
+        }
+        if (still.partial != null) return@withContext StillRectification.PartialUnsupported
+        if (sensor.lensPath != StillLensPath.NO_CORRECTION_REQUIRED ||
+            sensor.distortionCorrection != meta.distortionCorrection
+        ) {
+            return@withContext StillRectification.LensNotCleared
+        }
+        if (!sensor.intrinsics.matches(meta)) return@withContext StillRectification.InvalidIntrinsics
+        val table = surveyedCorners(survey, rotationsRad) ?: return@withContext StillRectification.InvalidSurvey
+        val hull = innerTagHull(table) ?: return@withContext StillRectification.InvalidSurvey
+        val admitted = when (val admission = AdmittedOriginalJpeg.admit(originalJpeg, sensor.originalSha256, meta)) {
+            is OriginalStillAdmission.Refused -> {
+                return@withContext StillRectification.AdmissionRefused(admission.reason)
+            }
+            is AdmittedOriginalJpeg -> admission
+        }
+        ensureActive()
+        val pixels = decodeSensorJpeg(admitted) { !isActive } ?: run {
+            ensureActive()
+            return@withContext StillRectification.DecodeFailed
+        }
+        val tags = when (val detection = detectStillTags(meta.widthPx, meta.heightPx, pixels.luma)) {
+            is StillTagDetection.Refused -> return@withContext StillRectification.DetectionRefused(detection.reason)
+            is StillTagDetection.Detected -> detection.tags
+        }
+        val corners = when (val audit = auditStillCorners(tags, table)) {
+            is StillCornerAudit.Refused -> return@withContext StillRectification.CornersRefused(audit.reason)
+            is StillCornerAudit.Consistent -> audit
+        }
+        val incidence = maxStillIncidence(corners.imageToTable, sensor.intrinsics, hull)
+            ?: return@withContext StillRectification.UnreliablePose
+        if (incidence > 40.0) return@withContext StillRectification.SteepIncidence(incidence)
+        ensureActive()
+        val raster = warpMetricRaster(
+            pixels.rgba, meta.widthPx, meta.heightPx, paddedBounds(hull), corners.imageToTable,
+        ) { !isActive }
+        ensureActive()
+        when (raster) {
+            is MetricRasterResult.Refused -> StillRectification.RasterRefused(raster.reason)
+            is MetricRasterResult.Success -> StillRectification.Audited(
+                meta.captureId, admitted.sha256, survey.id, corners.imageToTable, Polygon(hull), raster.frame,
+                measurementAudit(corners, incidence),
+                Collections.unmodifiableMap(corners.perTag.associate { it.id to it.printScale }),
+                corners.refinement, meta.intrinsicsSource, meta.distortionCorrection, raster.rgba,
+            )
+        }
+    } finally {
+        rectificationInProgress.set(false)
+    }
+}
+
+private fun measurementAudit(corners: StillCornerAudit.Consistent, incidence: Double): MeasurementAudit {
+    val perTag = corners.perTag.map { tag ->
+        TagAudit(
+            tag.id, true, Collections.unmodifiableList(tag.edgeErrors.map { it.value / TAG_SIDE_MM * 100 }),
+            tag.centreError.value,
+        )
+    }
+    return MeasurementAudit(corners.rmsPx, perTag.size, Collections.unmodifiableList(perTag), incidence)
+}

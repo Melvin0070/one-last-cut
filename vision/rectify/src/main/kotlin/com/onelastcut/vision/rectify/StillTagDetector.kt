@@ -21,7 +21,7 @@ internal sealed interface StillTagDetection {
     data class Refused(val reason: StillTagRefusal) : StillTagDetection
 }
 
-internal enum class StillTagRefusal {
+enum class StillTagRefusal {
     INPUT_EXTENT,
     BUSY,
     NATIVE_UNAVAILABLE,
