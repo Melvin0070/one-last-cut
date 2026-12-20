@@ -94,8 +94,16 @@ internal object BundledFlatSample {
     private fun inch(value: Double) = Mm(value * 25.4)
 }
 
-/** Stands in for the reader until capture lands: returns the bundled plain cloth, unchanged after a cut. */
-internal class BundledSampleClothReader(private val mode: CaptureMode) : ClothReader {
-    override suspend fun open(plan: RectifiedPlan, hints: ReadHints): ReadSession =
-        FakeReadSession(BundledFlatSample.cloth().copy(captureMode = mode))
+/**
+ * Stands in for the reader until capture lands. The first read is the bundled plain cloth. A read after a cut is a
+ * simulation, not a photo: it adds the hole the next planned piece leaves when cut exactly on its line, so the real
+ * cut verifier and stale-plan check have something true to their inputs to compare.
+ */
+internal class BundledSampleClothReader(private val mode: CaptureMode, private val cutLines: CutLines) : ClothReader {
+    override suspend fun open(plan: RectifiedPlan, hints: ReadHints): ReadSession {
+        val previous = hints.previous ?: return FakeReadSession(BundledFlatSample.cloth().copy(captureMode = mode))
+        val next = hints.plannedLayout?.placements?.getOrNull(previous.holes.size)
+        val hole = next?.let { cutLines.hole(it, previous, Mm(BundledFlatSample.EDGE_UNCERTAINTY_MM)) }
+        return FakeReadSession(previous.copy(holes = previous.holes + listOfNotNull(hole), captureMode = mode))
+    }
 }

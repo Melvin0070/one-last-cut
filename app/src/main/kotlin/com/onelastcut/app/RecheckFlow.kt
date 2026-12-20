@@ -77,7 +77,12 @@ internal class RecheckFlow(private val graph: AppGraph, private val time: TimeSo
         val remaining = plan.layout.placements.map { it.pieceId }.filterNot { it in done }
         if (remaining.isEmpty()) return RecheckOutcome.AllCut(done) to false
 
-        val stale = graph.staleCheck.compare(plan.before, after, rectified.baseGuard)
+        // The stale check wants the plan's outline minus the pieces cut (capture and measurement, section 9).
+        val fresh = plan.layout.placements.filter { it.pieceId in cut && it.pieceId !in plan.done }
+        val expected = plan.before.copy(
+            holes = plan.before.holes + fresh.mapNotNull { graph.cutLines.hole(it, plan.before) },
+        )
+        val stale = graph.staleCheck.compare(expected, after, rectified.baseGuard)
         val newFlaws = after.flaws.map { it.id } - plan.before.flaws.map { it.id }.toSet()
         if (stale !is StaleResult.Changed && newFlaws.isEmpty()) {
             return RecheckOutcome.StillFits(done, remaining.first()) to false

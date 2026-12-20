@@ -16,6 +16,7 @@ import com.onelastcut.core.model.EntryReason
 import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.GateState
+import com.onelastcut.core.model.Layout
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.Order
@@ -149,10 +150,17 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         val (_, recheck) = photograph(WalkStep.CUT, ::awaitGo)
         val marking = graph.guidance.marking(cloth, fit.layout, pieces)
         marking.steps.forEach { graph.speaker.say(it.text, Locale.ENGLISH) }
-        val after = read(recheck, previous = cloth)
-        val stale = graph.staleCheck.compare(cloth, after, plan.baseGuard)
-        check(stale is StaleResult.Same) { "The canned cloth does not move" }
+        graph.cutLines.use(graph.piecesFor(order, candidate.variant))
+        val after = read(recheck, previous = cloth, planned = fit.layout)
         val cuts = graph.cutVerifier.check(fit.layout, cloth, after)
+        val cutIds = cuts.map { it.pieceId }.toSet()
+        // The stale check wants the plan's outline minus the pieces cut (capture and measurement, section 9).
+        val expected = cloth.copy(
+            holes = cloth.holes +
+                fit.layout.placements.filter { it.pieceId in cutIds }.mapNotNull { graph.cutLines.hole(it, cloth) },
+        )
+        val stale = graph.staleCheck.compare(expected, after, plan.baseGuard)
+        check(stale is StaleResult.Same) { "The canned cloth does not move" }
         append(
             EventType.CUT_RECORDED,
             Payload.CutRecorded(
@@ -247,8 +255,8 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         return still
     }
 
-    private suspend fun read(plan: RectifiedPlan, previous: ClothRecord?): ClothRecord {
-        val hints = ReadHints(CaptureMode.AI, previous, matPresent = true, plannedLayout = null)
+    private suspend fun read(plan: RectifiedPlan, previous: ClothRecord?, planned: Layout? = null): ClothRecord {
+        val hints = ReadHints(CaptureMode.AI, previous, matPresent = true, plannedLayout = planned)
         val session = graph.readers.getValue(CaptureMode.AI).open(plan, hints)
         return try {
             val read = session.result.value as ClothRecord

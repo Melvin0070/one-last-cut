@@ -18,6 +18,7 @@ import com.onelastcut.core.model.StaleResult
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.model.fakes.Canned
 import com.onelastcut.core.model.fakes.FakeClothReader
+import com.onelastcut.core.model.fakes.FakeCutVerifier
 import com.onelastcut.core.model.fakes.FakeOptionPlanner
 import com.onelastcut.core.model.fakes.FakeReadSession
 import com.onelastcut.core.model.fakes.FakeRectifier
@@ -50,7 +51,8 @@ class RecheckFlowTest {
         readers: Map<CaptureMode, ClothReader> = CaptureMode.entries.associateWith(::FakeClothReader),
     ) = RecheckFlow(
         AppGraph(
-            filesDir, rectifier = rectifier, staleCheck = FakeStalePlanCheck(stale),
+            // The canned cloth and layout are fixtures with no cut lines, so the cut is canned too.
+            filesDir, rectifier = rectifier, staleCheck = FakeStalePlanCheck(stale), cutVerifier = FakeCutVerifier(),
             planner = FakeOptionPlanner(board), readers = readers,
         ),
     )
