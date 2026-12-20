@@ -1,0 +1,603 @@
+{
+  "template": "blouse.princess",
+  "version": 1,
+  "units": "inch",
+  "measurements": {
+    "B": {
+      "label": "bust",
+      "range": [
+        28,
+        48
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "W": {
+      "label": "waist",
+      "range": [
+        22,
+        46
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "SH": {
+      "label": "shoulder",
+      "range": [
+        11,
+        18
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "BL": {
+      "label": "blouse_length",
+      "range": [
+        11,
+        20
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "SL": {
+      "label": "sleeve_length",
+      "range": [
+        3,
+        24
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "SG": {
+      "label": "sleeve_round",
+      "range": [
+        8,
+        20
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "FND": {
+      "label": "front_neck_depth",
+      "range": [
+        3,
+        10
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "BND": {
+      "label": "back_neck_depth",
+      "range": [
+        2,
+        10
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "AH": {
+      "label": "armhole",
+      "range": [
+        12,
+        24
+      ],
+      "step": 0.25,
+      "required": false,
+      "use": "CHECK_ONLY"
+    },
+    "SA": {
+      "label": "shoulder_to_apex",
+      "range": [
+        6,
+        16
+      ],
+      "step": 0.25,
+      "required": true
+    },
+    "AD": {
+      "label": "apex_distance",
+      "range": [
+        5,
+        12
+      ],
+      "step": 0.25,
+      "required": true
+    }
+  },
+  "rules": [
+    {
+      "error": "W <= B+6",
+      "field": "W",
+      "message": "draft.waist_bust"
+    },
+    {
+      "error": "SH < B/2",
+      "field": "SH",
+      "message": "draft.shoulder_bust"
+    },
+    {
+      "error": "SH/2-2 >= 1/2",
+      "field": "SH",
+      "message": "draft.neck_width"
+    },
+    {
+      "error": "FND < BL",
+      "field": "FND",
+      "message": "draft.neck_depth"
+    },
+    {
+      "error": "BND < BL",
+      "field": "BND",
+      "message": "draft.neck_depth"
+    },
+    {
+      "error": "SL >= B/8+1/2",
+      "field": "SL",
+      "message": "draft.sleeve_cap"
+    },
+    {
+      "warn": "SG/2 <= B/6+1",
+      "field": "SG",
+      "message": "draft.sleeve_flare"
+    },
+    {
+      "error": "AD/2-1/2 > 0",
+      "field": "AD",
+      "message": "draft.apex_distance"
+    },
+    {
+      "error": "AD/2-1/2 < W/4+1",
+      "field": "AD",
+      "message": "draft.apex_distance"
+    },
+    {
+      "error": "AD/2-1/2 < (SH/2+1/2+B/4+1/2)/2",
+      "field": "AD",
+      "message": "draft.apex_distance"
+    },
+    {
+      "error": "SA+1/2 > (B/6+1/4)/2",
+      "field": "SA",
+      "message": "draft.apex_height"
+    },
+    {
+      "error": "SA+1/2 < BL+3/2",
+      "field": "SA",
+      "message": "draft.apex_height"
+    }
+  ],
+  "derived": {
+    "armB": "B/6+1/2",
+    "armF": "B/6+1/4",
+    "chestX": "B/4+1/2",
+    "waistX": "W/4+1",
+    "shX": "SH/2+1/2",
+    "neckX": "shX-5/2",
+    "frontL": "BL+3/2",
+    "capH": "B/8-1/2",
+    "slvHalf": "B/6+1",
+    "hemHalf": "SG/2",
+    "apexX": "AD/2-1/2",
+    "apexY": "SA+1/2",
+    "lX": "(shX+chestX)/2",
+    "lY": "armF/2",
+    "zDart": "band(B-W, [0:1, 4.01:2, 6.01:3])"
+  },
+  "pieces": {
+    "back": {
+      "name": "back",
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ],
+      "fold": "cb",
+      "points": {
+        "CBN": [
+          0,
+          "BND"
+        ],
+        "NP": [
+          "neckX",
+          0
+        ],
+        "SP": [
+          "shX",
+          0
+        ],
+        "CP": [
+          "chestX",
+          "armB"
+        ],
+        "WP": [
+          "waistX",
+          "BL"
+        ],
+        "CBW": [
+          0,
+          "BL"
+        ]
+      },
+      "edges": [
+        {
+          "id": "neck",
+          "from": "CBN",
+          "to": "NP",
+          "shape": {
+            "concave": [
+              "neckX",
+              "BND"
+            ]
+          },
+          "class": "NECK"
+        },
+        {
+          "id": "shoulder",
+          "from": "NP",
+          "to": "SP",
+          "shape": "line",
+          "class": "SHOULDER"
+        },
+        {
+          "id": "armhole",
+          "from": "SP",
+          "to": "CP",
+          "shape": {
+            "concave": [
+              "shX",
+              "armB"
+            ]
+          },
+          "class": "ARMHOLE"
+        },
+        {
+          "id": "side",
+          "from": "CP",
+          "to": "WP",
+          "shape": "line",
+          "class": "SIDE"
+        },
+        {
+          "id": "hem",
+          "from": "WP",
+          "to": "CBW",
+          "shape": "line",
+          "class": "HEM"
+        },
+        {
+          "id": "cb",
+          "from": "CBW",
+          "to": "CBN",
+          "shape": "line",
+          "class": "FOLD"
+        }
+      ],
+      "border_capable": [
+        "hem"
+      ],
+      "marks": [
+        {
+          "dart": {
+            "centre": [
+              "9/2",
+              "BL"
+            ],
+            "intake": "1",
+            "length": "4"
+          }
+        }
+      ]
+    },
+    "front_centre": {
+      "name": "front_centre",
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ],
+      "fold": "cf",
+      "points": {
+        "CFN": [
+          0,
+          "FND"
+        ],
+        "NP": [
+          "neckX",
+          0
+        ],
+        "SP": [
+          "shX",
+          0
+        ],
+        "L": [
+          "lX",
+          "lY"
+        ],
+        "A": [
+          "apexX",
+          "apexY"
+        ],
+        "M": [
+          "apexX",
+          "frontL"
+        ],
+        "CFW": [
+          0,
+          "frontL"
+        ]
+      },
+      "edges": [
+        {
+          "id": "neck",
+          "from": "CFN",
+          "to": "NP",
+          "shape": {
+            "concave": [
+              "neckX",
+              "FND"
+            ]
+          },
+          "class": "NECK"
+        },
+        {
+          "id": "shoulder",
+          "from": "NP",
+          "to": "SP",
+          "shape": "line",
+          "class": "SHOULDER"
+        },
+        {
+          "id": "armhole",
+          "from": "SP",
+          "to": "L",
+          "shape": "line",
+          "class": "ARMHOLE"
+        },
+        {
+          "id": "princess_upper",
+          "from": "L",
+          "to": "A",
+          "shape": "line",
+          "class": "JOIN"
+        },
+        {
+          "id": "princess_lower",
+          "from": "A",
+          "to": "M",
+          "shape": "line",
+          "class": "JOIN"
+        },
+        {
+          "id": "hem",
+          "from": "M",
+          "to": "CFW",
+          "shape": "line",
+          "class": "HEM"
+        },
+        {
+          "id": "cf",
+          "from": "CFW",
+          "to": "CFN",
+          "shape": "line",
+          "class": "FOLD"
+        }
+      ],
+      "border_capable": [
+        "hem"
+      ],
+      "marks": [
+        {
+          "dart": {
+            "centre": [
+              "apexX",
+              "frontL"
+            ],
+            "intake": "zDart"
+          }
+        }
+      ]
+    },
+    "front_side": {
+      "name": "front_side",
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ],
+      "pair_of": "front_side_r",
+      "match_group": "front_side",
+      "points": {
+        "L": [
+          "lX",
+          "lY"
+        ],
+        "CP": [
+          "chestX",
+          "armF"
+        ],
+        "WP": [
+          "waistX",
+          "frontL"
+        ],
+        "M": [
+          "apexX",
+          "frontL"
+        ],
+        "A": [
+          "apexX",
+          "apexY"
+        ]
+      },
+      "edges": [
+        {
+          "id": "armhole",
+          "from": "L",
+          "to": "CP",
+          "shape": "line",
+          "class": "ARMHOLE"
+        },
+        {
+          "id": "side",
+          "from": "CP",
+          "to": "WP",
+          "shape": "line",
+          "class": "SIDE"
+        },
+        {
+          "id": "hem",
+          "from": "WP",
+          "to": "M",
+          "shape": "line",
+          "class": "HEM"
+        },
+        {
+          "id": "princess_lower",
+          "from": "M",
+          "to": "A",
+          "shape": "line",
+          "class": "JOIN"
+        },
+        {
+          "id": "princess_upper",
+          "from": "A",
+          "to": "L",
+          "shape": "line",
+          "class": "JOIN"
+        }
+      ],
+      "border_capable": [
+        "hem"
+      ]
+    },
+    "sleeve": {
+      "name": "sleeve",
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ],
+      "pair_of": "sleeve_r",
+      "match_group": "sleeve",
+      "points": {
+        "UL": [
+          0,
+          "capH"
+        ],
+        "CT": [
+          "slvHalf",
+          0
+        ],
+        "UR": [
+          "2*slvHalf",
+          "capH"
+        ],
+        "HR": [
+          "slvHalf+hemHalf",
+          "SL"
+        ],
+        "HL": [
+          "slvHalf-hemHalf",
+          "SL"
+        ]
+      },
+      "edges": [
+        {
+          "id": "cap",
+          "from": "UL",
+          "to": "UR",
+          "shape": {
+            "convex": [
+              [
+                "slvHalf",
+                0
+              ]
+            ]
+          },
+          "class": "ARMHOLE"
+        },
+        {
+          "id": "under_r",
+          "from": "UR",
+          "to": "HR",
+          "shape": "line",
+          "class": "SIDE"
+        },
+        {
+          "id": "hem",
+          "from": "HR",
+          "to": "HL",
+          "shape": "line",
+          "class": "HEM"
+        },
+        {
+          "id": "under_l",
+          "from": "HL",
+          "to": "UL",
+          "shape": "line",
+          "class": "SIDE"
+        }
+      ],
+      "border_capable": [
+        "hem"
+      ]
+    },
+    "placket_hook": {
+      "name": "placket_hook",
+      "optional": true,
+      "rect": {
+        "w": "3/2",
+        "h": "frontL+1",
+        "class": "NONE"
+      },
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ]
+    },
+    "placket_bar": {
+      "name": "placket_bar",
+      "optional": true,
+      "rect": {
+        "w": "5/2",
+        "h": "frontL+1",
+        "class": "NONE"
+      },
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ]
+    },
+    "patti": {
+      "name": "patti",
+      "optional": true,
+      "copies": 4,
+      "rect": {
+        "w": "5/2",
+        "h": "waistX",
+        "class": "NONE"
+      },
+      "grain": "warp",
+      "turns": [
+        0,
+        180
+      ]
+    }
+  },
+  "variants": {
+    "sleeve_length": "from_order",
+    "border": [
+      "none",
+      "sleeve_hem",
+      "back_hem"
+    ],
+    "fold_schemes": [
+      "lengthwise",
+      "gate",
+      "strip_then_fold",
+      "flat"
+    ],
+    "curve_mode": "envelope"
+  }
+}
