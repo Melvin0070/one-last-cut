@@ -52,6 +52,7 @@ import com.onelastcut.app.design.OlcPage
 import com.onelastcut.app.design.OlcPill
 import com.onelastcut.app.design.OlcSpace
 import com.onelastcut.app.design.OlcTone
+import com.onelastcut.core.model.DraftResult
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.SpokenText
 import com.onelastcut.core.model.Verdict
@@ -72,7 +73,18 @@ class MainActivity : ComponentActivity() {
     }
     private val kitViewModel: MarkerKitViewModel by viewModels()
     private val options: OptionsViewModel by viewModels {
-        viewModelFactory { initializer { OptionsViewModel((application as OneLastCutApp).graph.planner) } }
+        viewModelFactory {
+            initializer {
+                val graph = (application as OneLastCutApp).graph
+                // The board must be asked about the cloth and order the wired planner was built for.
+                OptionsViewModel(
+                    graph.planner,
+                    cloth = BundledFlatSample.cloth(),
+                    order = graph.order,
+                    pieces = (graph.drafter.draft(graph.order) as? DraftResult.Drafted)?.pieces.orEmpty(),
+                )
+            }
+        }
     }
     private val ordersTimeline: OrdersTimelineViewModel by viewModels()
     private val probeViewModel: ProbeViewModel by viewModels()

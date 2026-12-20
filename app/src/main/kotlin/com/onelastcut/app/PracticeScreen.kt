@@ -1,5 +1,6 @@
 package com.onelastcut.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,11 +11,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.onelastcut.core.model.ClothRecord
+import com.onelastcut.core.model.OptionBoard
+import com.onelastcut.core.model.Piece
 import com.onelastcut.core.model.Proof
+import com.onelastcut.core.model.Um
+import com.onelastcut.core.model.Variant
+import com.onelastcut.core.model.VariantResult
 import com.onelastcut.core.model.Verdict
+import kotlin.math.roundToLong
 
 @Composable
 internal fun PracticeScreen(
@@ -23,6 +35,19 @@ internal fun PracticeScreen(
     onBack: () -> Unit,
     onSolver: (() -> Unit)? = null,
 ) {
+    val board = state.board
+    val cloth = state.cloth
+    if (state.step == PracticeStep.BOARD && board != null && cloth != null) {
+        PracticeBoard(
+            state, board, cloth,
+            orderedSleeve = Um((model.order.options.sleeveLength.value * UM_PER_MM).roundToLong()),
+            piecesFor = model::piecesFor,
+            onChoose = model::choose,
+            onRestart = model::restart,
+            onBack = onBack,
+        )
+        return
+    }
     Scaffold { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
@@ -66,7 +91,11 @@ internal fun PracticeScreen(
                 PracticeStep.APPROVAL -> {
                     Text(stringResource(R.string.practice_approval_body))
                     val fits = stringResource(R.string.practice_verdict_fits)
-                    state.chosen?.let { Text(stringResource(R.string.practice_variant, it.variant.id.value, fits)) }
+                    val ordered = Um((model.order.options.sleeveLength.value * UM_PER_MM).roundToLong())
+                    state.chosen?.let {
+                        val name = OptionBoardPresenter.variantName(it.variant, ordered)
+                        Text(stringResource(R.string.practice_variant, name, fits))
+                    }
                     PrimaryAction({ model.respond(approved = true) }) {
                         Text(stringResource(R.string.practice_approve))
                     }
@@ -132,3 +161,58 @@ internal fun Verdict.label() = when (this) {
     }
     is Verdict.Unresolved -> R.string.practice_verdict_unresolved
 }
+
+/** The practice board uses the same S11 and S12 screens as an order, fed by the planner's own result. */
+@Composable
+private fun PracticeBoard(
+    state: PracticeState,
+    board: OptionBoard,
+    cloth: ClothRecord,
+    orderedSleeve: Um,
+    piecesFor: (Variant) -> List<Piece>,
+    onChoose: (VariantResult) -> Unit,
+    onRestart: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var compare by rememberSaveable { mutableStateOf<String?>(null) }
+    val view = OptionBoardPresenter.present(board, cloth, orderedSleeve, computing = false, sample = true)
+
+    fun result(id: String?) = board.variants.singleOrNull { it.variant.id.value == id }
+    fun detail(id: String?): DetailView? {
+        val row = view.rows.singleOrNull { it.id.value == id && it.showsLayout } ?: return null
+        val found = result(id) ?: return null
+        val preview = ClothPreviewBuilder.build(found.verdict, found.variant, piecesFor(found.variant), cloth)
+        return DetailView(row, preview)
+    }
+    val primary = detail(open)
+    if (primary == null) {
+        OptionBoardScreen(
+            view = view,
+            failed = false,
+            onOpen = { open = it.value },
+            onRetry = onRestart,
+            onChangeOrder = null,
+            onBack = onBack,
+        )
+        return
+    }
+    val chosen = result(open)?.takeIf { it in state.approvable }
+    BackHandler {
+        open = null
+        compare = null
+    }
+    OptionDetailScreen(
+        primary = primary,
+        second = detail(compare),
+        candidates = view.rows,
+        onCompare = { compare = it?.value },
+        onShowCustomer = chosen?.let { { onChoose(it) } },
+        onBack = {
+            open = null
+            compare = null
+        },
+    )
+}
+
+private const val UM_PER_MM = 1000.0

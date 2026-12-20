@@ -182,7 +182,7 @@ internal fun OptionBoardScreen(
     onChangeOrder: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    DarkPage("CANNED SAMPLE · Not measured · Do not cut", "Options for sample cloth") {
+    DarkPage(SAMPLE_BANNER, "Options for sample cloth") {
         if (view == null) {
             val message = if (failed) "Not decided: sample check unavailable" else "Checking…"
             Text(message, color = Paper, fontSize = 18.sp)
@@ -292,7 +292,7 @@ internal fun OptionDetailScreen(
     onBack: () -> Unit,
 ) {
     var asGarment by remember { mutableStateOf(false) }
-    DarkPage("CANNED SAMPLE · Not measured · Do not cut", "Option detail") {
+    DarkPage(SAMPLE_BANNER, "Option detail") {
         Row(
             Modifier.fillMaxWidth().background(Card, RoundedCornerShape(50)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -464,3 +464,6 @@ private fun DrawScope.drawPiece(points: List<Offset>, hem: Pair<Offset, Offset>?
         drawCircle(Night, 10f, c)
     }
 }
+
+// The verdicts are computed on the phone, but the cloth is a bundled sample, so nothing here is a measurement.
+private const val SAMPLE_BANNER = "BUNDLED SAMPLE · Solved on this phone · Not measured · Do not cut"

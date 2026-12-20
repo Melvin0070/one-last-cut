@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.onelastcut.core.model.CaptureMode
 import com.onelastcut.core.model.ClothRecord
 import com.onelastcut.core.model.DraftResult
+import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.OptionBoard
 import com.onelastcut.core.model.Order
 import com.onelastcut.core.model.Piece
@@ -12,6 +13,7 @@ import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.ReadHints
 import com.onelastcut.core.model.RectifiedPlan
 import com.onelastcut.core.model.Still
+import com.onelastcut.core.model.Variant
 import com.onelastcut.core.model.VariantResult
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.model.fakes.Canned
@@ -87,6 +89,14 @@ internal class PracticeViewModel(
         it.copy(step = PracticeStep.BOARD, board = board)
     }
 
+    val order: Order get() = cloth.order
+
+    /** The pieces as this variant cuts them: a shorter sleeve is a different draft, not the ordered one redrawn. */
+    fun piecesFor(variant: Variant): List<Piece> {
+        val options = cloth.order.options.copy(sleeveLength = Mm(variant.sleeveLength.value / UM_PER_MM))
+        return (graph.drafter.draft(cloth.order.copy(options = options)) as? DraftResult.Drafted)?.pieces.orEmpty()
+    }
+
     fun choose(result: VariantResult) = at(PracticeStep.BOARD) {
         if (result in it.approvable) it.copy(step = PracticeStep.APPROVAL, chosen = result, approved = false) else it
     }
@@ -133,3 +143,5 @@ internal class PracticeViewModel(
         }
     }
 }
+
+private const val UM_PER_MM = 1000.0
