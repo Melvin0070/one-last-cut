@@ -91,7 +91,7 @@ internal class Projective private constructor(private val coefficients: DoubleAr
     }
 }
 
-private fun adjugate(h: DoubleArray): DoubleArray {
+internal fun adjugate(h: DoubleArray): DoubleArray {
     val (a, b, c, d, e) = h
     val f = h[5]
     val g = h[6]
