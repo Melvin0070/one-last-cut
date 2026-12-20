@@ -21,6 +21,25 @@ class FirstRunTest {
         .getSharedPreferences("first-run", Context.MODE_PRIVATE)
 
     @Test
+    fun `sample option preview is reachable only from practice`() {
+        val setup = FirstRunViewModel(preferences())
+        setup.openSampleOptions()
+        assertEquals(StoryRoute.LANGUAGE, setup.state.value.route)
+        setup.chooseEnglish()
+        setup.openPractice()
+        setup.openSampleOptions()
+        assertEquals(StoryRoute.OPTIONS, setup.state.value.route)
+        setup.openSampleDetail()
+        assertEquals(StoryRoute.DETAIL, setup.state.value.route)
+        setup.back()
+        assertEquals(StoryRoute.OPTIONS, setup.state.value.route)
+        setup.back()
+        assertEquals(StoryRoute.PRACTICE, setup.state.value.route)
+        assertFalse(setup.state.value.tableSurveySaved)
+        assertFalse(setup.state.value.completed)
+    }
+
+    @Test
     fun `first launch starts at language and back cannot skip setup`() {
         val setup = FirstRunViewModel(preferences())
         assertEquals(StoryRoute.LANGUAGE, setup.state.value.route)

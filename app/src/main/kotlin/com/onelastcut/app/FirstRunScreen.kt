@@ -61,6 +61,7 @@ internal fun FirstRunScreen(
                 Text(stringResource(R.string.story_practice_body))
                 PrimaryAction(model::openSolver) { Text(stringResource(R.string.story_action_solver)) }
                 SecondaryAction(onRehearse) { Text(stringResource(R.string.setup_rehearse_all_screens)) }
+                SecondaryAction(model::openSampleOptions) { Text(stringResource(R.string.setup_sample_options)) }
             }
             StoryRoute.HOME -> {
                 StatusLabel(stringResource(R.string.setup_table_not_surveyed), isError = true)
