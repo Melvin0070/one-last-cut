@@ -22,6 +22,19 @@ class LiveDecisionTest {
     private val roomy = TapeInput("1800", "1300", sampleSizeM, "6")
 
     @Test
+    fun `an order with too little area can still offer a separately verified short sleeve`() = runBlocking<Unit> {
+        val input = TapeInput("720", "1200", sampleSizeM + (OrderField.SLEEVE_LENGTH to "24"), "6")
+        val (long, short) = LivePlanning.solve(input)
+        assertEquals(LiveDecision.AREA, long.decision)
+        assertTrue(long.minimumMm > input.length.toLong())
+        assertNull(long.fit)
+        assertTrue(short.shorter)
+        assertEquals("6", short.sleeve)
+        assertNotNull(LivePlanning.replay(input, short))
+        assertNull(LivePlanning.replay(input, short.copy(shorter = false)))
+    }
+
+    @Test
     fun `a short or narrow rectangle gives a measured lower bound without approving anything`() = runBlocking {
         for ((input, reason) in listOf(
             roomy.copy(width = "100") to LiveDecision.NARROW,
