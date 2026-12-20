@@ -1,6 +1,7 @@
 package com.onelastcut.core.planning
 
 import com.onelastcut.core.drafting.EdgeShape
+import com.onelastcut.core.drafting.Template
 import com.onelastcut.core.drafting.TemplateDrafter
 import com.onelastcut.core.drafting.TemplateLoadResult
 import com.onelastcut.core.drafting.TemplateLoader
@@ -11,6 +12,7 @@ import com.onelastcut.core.geometry.isSeparatedFrom
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.Budget
 import com.onelastcut.core.model.ClothRecord
+import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.DraftResult
 import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.Mm
@@ -36,21 +38,41 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 
 /**
- * Flat positive witnesses only. The caller provides the order's v1 template source, confirmed cloth, and
- * actual shop grid, piece gap and base guard. The template is parsed here and every accepted row is freshly
- * drafted. Neither a supplied draft nor a supplied fit can establish provenance. Invalid template source is
- * a configuration error. Do not mutate inputs during collection. No approval or marking plan is issued.
+ * Flat positive witnesses only. The caller provides confirmed cloth and actual shop grid, piece gap and
+ * base guard. Every accepted row is freshly drafted. Neither a supplied draft nor a supplied fit can
+ * establish provenance. Do not mutate inputs during collection. No approval or marking plan is issued.
  * [OptionBoard] carries verdicts, not the exact draft, solve problem or physical references needed by guidance.
  */
-class RestrictedFlatOptionPlanner(
-    templateSource: String,
+class RestrictedFlatOptionPlanner private constructor(
+    private val template: Template?,
     private val grid: Um,
     private val pieceGap: Um,
-    private val budget: PreparedFlatBoardBudget = PreparedFlatBoardBudget(8_000, Budget(3_000, 200_000), 4),
+    private val budget: PreparedFlatBoardBudget,
 ) : OptionPlanner {
-    private val template = (TemplateLoader.load(templateSource) as? TemplateLoadResult.Loaded)?.template
-        ?: throw IllegalArgumentException("Expected a validated v1 drafting template")
-    private val drafter = TemplateDrafter(template)
+    /** Caller-selected v1 template, restricted to independent straight pieces. */
+    constructor(
+        templateSource: String,
+        grid: Um,
+        pieceGap: Um,
+        budget: PreparedFlatBoardBudget = DEFAULT_BUDGET,
+    ) : this(
+        (TemplateLoader.load(templateSource) as? TemplateLoadResult.Loaded)?.template
+            ?: throw IllegalArgumentException("Expected a validated v1 drafting template"),
+        grid, pieceGap, budget,
+    )
+
+    private val drafter = if (template == null) TemplateDrafter.bundledPlainDartedBlouse() else TemplateDrafter(template)
+
+    companion object {
+        private val DEFAULT_BUDGET = PreparedFlatBoardBudget(8_000, Budget(3_000, 200_000), 4)
+
+        /** Bundled DRAWN blouse only: whole front/back and matched sleeves on one layer. */
+        fun bundledPlainDartedBlouse(
+            grid: Um,
+            pieceGap: Um,
+            budget: PreparedFlatBoardBudget = DEFAULT_BUDGET,
+        ): RestrictedFlatOptionPlanner = RestrictedFlatOptionPlanner(null, grid, pieceGap, budget)
+    }
 
     override fun board(cloth: ClothRecord, order: Order, guard: Mm): Flow<OptionBoard> = flow {
         val started = TimeSource.Monotonic.markNow()
@@ -90,13 +112,14 @@ class RestrictedFlatOptionPlanner(
         }
         val baseline = withContext(Dispatchers.Default) { project(order, prepared) }
         if (baseline == null) {
-            emit(refused("Order does not produce supported independent straight cut pieces"))
+            emit(refused("Order does not produce supported flat cut pieces"))
             return@flow
         }
+        val drawsSleeveFromOrder = template?.variants?.sleeveLengthFromOrder ?: true
         val alternatives = withContext(Dispatchers.Default) {
             variants.map { (variant, length) ->
                 checkFlatCancellation()
-                val edited = if (remainingMillis() > 0 && template.variants.sleeveLengthFromOrder &&
+                val edited = if (remainingMillis() > 0 && drawsSleeveFromOrder &&
                     length.value < order.options.sleeveLength.value
                 ) {
                     project(order.copy(options = order.options.copy(sleeveLength = length)), prepared)
@@ -151,18 +174,22 @@ class RestrictedFlatOptionPlanner(
     private fun orderRefusal(order: Order): String? {
         val options = order.options
         return when {
-            order.templateId != template.id -> "Order does not match the configured template"
+            order.templateId != (template?.id ?: "blouse.plain_darted") -> "Order does not match the configured template"
             order.done.isNotEmpty() -> "Previously cut pieces are outside flat board scope"
             options.foldSchemes != setOf(FoldScheme.FLAT) -> "Only explicitly flat orders are supported"
             options.allowedJoins.isNotEmpty() -> "Joined orders are outside flat board scope"
             options.borderEdges.any { it.value != "none" } -> "Selected border placement is outside flat board scope"
             options.boxMode -> "Box cut geometry is outside flat board scope"
+            template == null && options.curveMode != CurveMode.DRAWN -> "Flat blouse planning requires DRAWN curves"
+            template == null && options.optionalPieces.isNotEmpty() -> "Optional blouse pieces are outside flat board scope"
+            template == null && options.nudges.isNotEmpty() -> "Nudged blouse pieces are outside flat board scope"
             else -> null
         }
     }
 
     private fun project(order: Order, stock: RestrictedFlatStock.Ready): Problem? {
-        val active = template.pieces.filter { (id, spec) -> !spec.optional || id in order.options.optionalPieces }
+        val source = template ?: return projectFlatBlouse(drafter, order, stock)
+        val active = source.pieces.filter { (id, spec) -> !spec.optional || id in order.options.optionalPieces }
         if (active.size !in 1..32 || active.values.sumOf { it.copies } !in 1..32 || active.values.any {
                 it.fold != null || it.pairOf != null || it.matchGroup != null || it.grain != Axis.Y ||
                     it.marks.isNotEmpty() || it.edges.any { edge -> edge.shape != EdgeShape.Line }
