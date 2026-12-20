@@ -68,7 +68,7 @@ sealed interface SurveySave {
     data object Unavailable : SurveySave
 }
 
-/** Legacy path pending migration of the app storage adapter. Prefer [saveVerifiedSurvey]. */
+/** Legacy path without exposure provenance. Use [saveVerifiedSurvey] for audited surveys. */
 fun saveSurvey(
     id: SurveyId,
     name: String,

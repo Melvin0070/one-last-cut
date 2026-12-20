@@ -7,12 +7,12 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-internal data class MetricRasterWorldPoint(val x: Mm, val y: Mm)
-internal data class MetricRasterPoint(val u: Double, val v: Double)
+data class MetricRasterWorldPoint(val x: Mm, val y: Mm)
+data class MetricRasterPoint(val u: Double, val v: Double)
 internal data class MetricRasterBounds(val xMin: Mm, val yMin: Mm, val xMax: Mm, val yMax: Mm)
 
 /** Table origin is the upper-left raster edge. Raster pixel centres are at half-integers. */
-internal class MetricRasterFrame(
+class MetricRasterFrame internal constructor(
     val origin: MetricRasterWorldPoint,
     val width: Int,
     val height: Int,
@@ -36,7 +36,7 @@ internal sealed interface MetricRasterResult {
     data class Refused(val reason: MetricRasterRefusal) : MetricRasterResult
 }
 
-internal enum class MetricRasterRefusal {
+enum class MetricRasterRefusal {
     INVALID_SOURCE,
     INVALID_BOUNDS,
     RASTER_LIMIT,

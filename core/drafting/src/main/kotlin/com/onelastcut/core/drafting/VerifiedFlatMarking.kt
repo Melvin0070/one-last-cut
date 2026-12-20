@@ -9,6 +9,7 @@ import com.onelastcut.core.geometry.isSeparatedFrom
 import com.onelastcut.core.geometry.offset
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.FoldScheme
+import com.onelastcut.core.model.Layout
 import com.onelastcut.core.model.LineUm
 import com.onelastcut.core.model.MarkingPlan
 import com.onelastcut.core.model.MarkingStep
@@ -45,6 +46,8 @@ internal sealed interface FlatMarkingResult {
     data class Refused(val reason: FlatMarkingRefusal) : FlatMarkingResult
 }
 
+private enum class FlatReplay { EXACT_RECTANGLE, SNAP_RECTANGLE, STRAIGHT_DRAFT }
+
 /**
  * Renders an unchanged rectangle witness, not a solver or a replacement for GuidanceBuilder.
  * The caller supplies the original problem, its exact verified verdict, the corresponding drafts and the
@@ -55,29 +58,67 @@ internal fun buildVerifiedFlatMarking(
     verdict: Verdict,
     pieces: List<Piece>,
     references: ApprovedFlatReferences?,
-): FlatMarkingResult = renderVerifiedFlatMarking(problem, verdict, pieces, references, straightDraft = false)
+): FlatMarkingResult = renderVerifiedFlatMarking(problem, verdict, pieces, references, FlatReplay.EXACT_RECTANGLE)
+
+/** Re-checks supplied flat rectangle placements, including the exact clearance from raw flaws. */
+internal fun replayFlatRectangles(
+    problem: Problem,
+    layout: Layout,
+    pieces: List<Piece>,
+    references: ApprovedFlatReferences,
+    rawFlaws: List<PolygonUm>,
+    flawClearance: Um,
+): FlatMarkingResult = replayFlatMarking(
+    problem, layout, pieces, references, FlatReplay.SNAP_RECTANGLE, pieces.flatMap { it.turns }.toSet(),
+    rawFlaws, flawClearance,
+)
 
 internal fun renderVerifiedStraightMarking(
     problem: Problem,
     verdict: Verdict,
     draft: TemplateDrafter.StraightMarkingDraft,
     references: ApprovedFlatReferences?,
-): FlatMarkingResult = renderVerifiedFlatMarking(problem, verdict, draft.pieces, references, straightDraft = true)
+): FlatMarkingResult =
+    renderVerifiedFlatMarking(problem, verdict, draft.pieces, references, FlatReplay.STRAIGHT_DRAFT)
 
 private fun renderVerifiedFlatMarking(
     problem: Problem,
     verdict: Verdict,
     pieces: List<Piece>,
     references: ApprovedFlatReferences?,
-    straightDraft: Boolean,
+    replay: FlatReplay,
 ): FlatMarkingResult {
     fun refuse(reason: FlatMarkingRefusal) = FlatMarkingResult.Refused(reason)
     if (verdict is Verdict.FitsWithJoin) return refuse(FlatMarkingRefusal.UNSUPPORTED)
     if (verdict !is Verdict.Fits || verdict.basis.proof != Proof.SAFE_LAYOUT || verdict.minClearance.value < 0) {
         return refuse(FlatMarkingRefusal.NOT_VERIFIED)
     }
-    val layout = verdict.layout
-    if (verdict.scheme != FoldScheme.FLAT || layout.foldLines.isNotEmpty() || layout.stripDepth != null ||
+    if (verdict.scheme != FoldScheme.FLAT) return refuse(FlatMarkingRefusal.UNSUPPORTED)
+    if (problem.edgeGuard.maxByOrNull { it.value } != verdict.basis.guard ||
+        problem.pieceGap != verdict.basis.pieceGap || problem.grid != verdict.basis.grid
+    ) {
+        return refuse(FlatMarkingRefusal.NOT_VERIFIED)
+    }
+    // Problem flaws have already been grown. A positive gap also forbids boundary-only contact.
+    val flawGap = Um(if (replay == FlatReplay.STRAIGHT_DRAFT) 1 else 0)
+    return replayFlatMarking(
+        problem, verdict.layout, pieces, references, replay, verdict.basis.turns, problem.flaws, flawGap,
+    )
+}
+
+private fun replayFlatMarking(
+    problem: Problem,
+    layout: Layout,
+    pieces: List<Piece>,
+    references: ApprovedFlatReferences?,
+    replay: FlatReplay,
+    allowedTurns: Set<Turn>,
+    flawRings: List<PolygonUm>,
+    flawGap: Um,
+): FlatMarkingResult {
+    fun refuse(reason: FlatMarkingRefusal) = FlatMarkingResult.Refused(reason)
+    val straightDraft = replay == FlatReplay.STRAIGHT_DRAFT
+    if (layout.foldLines.isNotEmpty() || layout.stripDepth != null ||
         layout.placements.any { it.layers != 1 || it.mirrored } ||
         pieces.any {
             it.foldEdge != null || it.mirrorOf != null || it.grain != Axis.Y || it.borderEdges.isNotEmpty() ||
@@ -99,7 +140,7 @@ private fun renderVerifiedFlatMarking(
         return refuse(FlatMarkingRefusal.GEOMETRY)
     }
     val cloth = PolygonRegionUm(problem.cloth, problem.holes)
-    val flaws = problem.flaws.map { PolygonRegionUm(it) }
+    val flaws = flawRings.map { PolygonRegionUm(it) }
     if (problem.holes.size + flaws.size > 64 || (listOf(cloth) + flaws).any { !it.validMarkingRegion() }) {
         return refuse(FlatMarkingRefusal.GEOMETRY)
     }
@@ -107,15 +148,16 @@ private fun renderVerifiedFlatMarking(
 
     // The maximum edge guard gives a conservative check even when the original guards vary by segment.
     val guard = problem.edgeGuard.maxByOrNull { it.value }
-    if (guard == null || guard.value != verdict.basis.guard.value ||
-        problem.edgeGuard.any { it.value !in 0..COORDINATE_LIMIT } ||
+    if (guard == null || problem.edgeGuard.any { it.value !in 0..COORDINATE_LIMIT } ||
         problem.edgeGuard.size != problem.cloth.vertices.size + problem.holes.sumOf { it.vertices.size } ||
-        problem.pieceGap != verdict.basis.pieceGap || problem.pieceGap.value !in 0..COORDINATE_LIMIT ||
-        problem.grid != verdict.basis.grid || problem.grid.value !in 1..COORDINATE_LIMIT
+        problem.pieceGap.value !in 0..COORDINATE_LIMIT || problem.grid.value !in 1..COORDINATE_LIMIT ||
+        flawGap.value !in 0..COORDINATE_LIMIT
     ) {
         return refuse(FlatMarkingRefusal.NOT_VERIFIED)
     }
-    if (straightDraft && (problem.pieceGap.value == 0L || problem.edgeGuard.any { it.value == 0L })) {
+    if (replay != FlatReplay.EXACT_RECTANGLE &&
+        (problem.pieceGap.value == 0L || problem.edgeGuard.any { it.value == 0L })
+    ) {
         return refuse(FlatMarkingRefusal.UNSUPPORTED)
     }
 
@@ -125,8 +167,6 @@ private fun renderVerifiedFlatMarking(
     steps.add(null, StepKind.REFERENCE, "mark.reference.flat_square", listOf(Reference.Border, Reference.Selvedge))
     val regions = mutableListOf<PolygonRegionUm>()
     val markedRegions = mutableListOf<PolygonRegionUm>()
-    // Problem flaws have already been grown. A positive gap also forbids boundary-only contact.
-    val flawGap = Um(if (straightDraft) 1 else 0)
     fun PolygonRegionUm.isSafeAgainst(others: List<PolygonRegionUm>): Boolean =
         cloth.coversWithClearance(this, guard) && flaws.all { it.isSeparatedFrom(this, flawGap) } &&
             others.all { it.isSeparatedFrom(this, problem.pieceGap) }
@@ -147,7 +187,7 @@ private fun renderVerifiedFlatMarking(
         ) {
             return refuse(FlatMarkingRefusal.GEOMETRY)
         }
-        if (pose.turn !in draft.turns || pose.turn !in packed.turns || pose.turn !in verdict.basis.turns ||
+        if (pose.turn !in draft.turns || pose.turn !in packed.turns || pose.turn !in allowedTurns ||
             !pose.at.inRange()
         ) {
             return refuse(FlatMarkingRefusal.NOT_VERIFIED)
@@ -167,35 +207,32 @@ private fun renderVerifiedFlatMarking(
 
         val args = mapOf("piece" to SpokenArg.Count(index + 1), "name" to SpokenArg.Term(draft.name))
         val placedCut = cutRing.bounds()
+        // Flaws block the cut but are not missing material along a tape path. Holes are.
+        if (!cloth.coversWorkArea(placedCut, referenceBounds)) return refuse(FlatMarkingRefusal.REFERENCES)
+        val anchor = placedCut.corners.first()
+        val tapeReplay = FlatTape.from(anchor, seamRing, cutRing, replay) ?: return refuse(FlatMarkingRefusal.OFF_TAPE)
+        val markedCut = tapeReplay.replay(tapeReplay.cut) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+        val markedSeam = tapeReplay.replay(tapeReplay.seam) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
+        if (!cloth.coversWorkArea(markedCut.bounds(), referenceBounds)) return refuse(FlatMarkingRefusal.REFERENCES)
+        val markedRegion = PolygonRegionUm(PolygonUm(markedCut))
+        if (!markedRegion.coversWithClearance(PolygonRegionUm(PolygonUm(markedSeam)))) {
+            return refuse(FlatMarkingRefusal.GEOMETRY)
+        }
+        if (!markedRegion.isSafeAgainst(markedRegions)) return refuse(FlatMarkingRefusal.NOT_VERIFIED)
+        markedRegions += markedRegion
         if (straightDraft) {
-            // Flaws block the cut but are not missing material along a tape path. Holes are.
-            if (!cloth.coversWorkArea(placedCut, referenceBounds)) return refuse(FlatMarkingRefusal.REFERENCES)
-            val tape = PolygonTape.from(placedCut.corners.first(), seamRing, cutRing)
-                ?: return refuse(FlatMarkingRefusal.OFF_TAPE)
-            val markedCut = tape.replay(tape.cut) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
-            val markedSeam = tape.replay(tape.seam) ?: return refuse(FlatMarkingRefusal.GEOMETRY)
-            if (!cloth.coversWorkArea(markedCut.bounds(), referenceBounds)) {
-                return refuse(FlatMarkingRefusal.REFERENCES)
-            }
-            val markedRegion = PolygonRegionUm(PolygonUm(markedCut))
-            if (!markedRegion.coversWithClearance(PolygonRegionUm(PolygonUm(markedSeam)))) {
-                return refuse(FlatMarkingRefusal.GEOMETRY)
-            }
-            if (!markedRegion.isSafeAgainst(markedRegions)) return refuse(FlatMarkingRefusal.NOT_VERIFIED)
-            markedRegions += markedRegion
-            steps.polygon(draft.id, tape, args)
+            steps.polygon(draft.id, tapeReplay, args)
             continue
         }
 
         val placedSeam = seamRing.bounds()
-        val anchor = placedCut.corners.first()
         val allowance = listOf(
             placedSeam.left - placedCut.left, placedSeam.top - placedCut.top,
             placedCut.right - placedSeam.right, placedCut.bottom - placedSeam.bottom,
         )
         if (allowance.any { it < 0 }) return refuse(FlatMarkingRefusal.GEOMETRY)
         val transformedMarks = byCoordinate.mapKeys { (at, _) -> at?.map(transform) }
-        val anchorTape = tape(anchor.x.value, anchor.y.value) ?: return refuse(FlatMarkingRefusal.OFF_TAPE)
+        val anchorTape = tapeReplay.anchor
         val pointTapes = placedSeam.corners.map { at ->
             tape(at.x.value - anchor.x.value, at.y.value - anchor.y.value) ?: return refuse(FlatMarkingRefusal.OFF_TAPE)
         }
@@ -227,10 +264,10 @@ private fun renderVerifiedFlatMarking(
         }
         steps.add(draft.id, StepKind.CUT, "cut.flat_rectangle", corners, args = args)
     }
-    return FlatMarkingResult.Ready(MarkingPlan(null, steps.finish(cutLast = straightDraft)))
+    return FlatMarkingResult.Ready(MarkingPlan(null, steps.finish()))
 }
 
-private class PolygonTape private constructor(
+private class FlatTape private constructor(
     val anchor: List<TapeDistance>,
     val seam: List<List<TapeDistance>>,
     val cut: List<List<TapeDistance>>,
@@ -243,20 +280,25 @@ private class PolygonTape private constructor(
     }
 
     companion object {
-        fun from(anchor: PointUm, seam: List<PointUm>, cut: List<PointUm>): PolygonTape? {
-            // Work-area validation already established nonnegative bounded coordinates. Odd-sized
-            // eighths have no integral tie: remainders 0..1587 go down, 1588..3174 go up.
+        fun from(anchor: PointUm, seam: List<PointUm>, cut: List<PointUm>, replay: FlatReplay): FlatTape? {
+            // Integer eighths have no exact half tie; relative offsets must never be rounded.
             fun nearest(value: Long) = (value + EIGHTH_UM / 2) / EIGHTH_UM * EIGHTH_UM
-            val anchorTape = tape(nearest(anchor.x.value), nearest(anchor.y.value)) ?: return null
+            val x = anchor.x.value
+            val y = anchor.y.value
+            val (along, across) = if (replay == FlatReplay.EXACT_RECTANGLE) x to y else nearest(x) to nearest(y)
+            val dx = along - x
+            val dy = across - y
+            if (replay == FlatReplay.SNAP_RECTANGLE && dx * dx + dy * dy > MAX_SHIFT_UM * MAX_SHIFT_UM) return null
+            val anchorTape = tape(along, across) ?: return null
             fun offsets(ring: List<PointUm>): List<List<TapeDistance>>? = ring.map { at ->
-                tape(at.x.value - anchor.x.value, at.y.value - anchor.y.value) ?: return null
+                tape(at.x.value - x, at.y.value - y) ?: return null
             }
-            return PolygonTape(anchorTape, offsets(seam) ?: return null, offsets(cut) ?: return null)
+            return FlatTape(anchorTape, offsets(seam) ?: return null, offsets(cut) ?: return null)
         }
     }
 }
 
-private fun MarkingSteps.polygon(id: PieceId, tape: PolygonTape, args: Map<String, SpokenArg>) {
+private fun MarkingSteps.polygon(id: PieceId, tape: FlatTape, args: Map<String, SpokenArg>) {
     add(
         id, StepKind.ANCHOR, "anchor.flat_polygon_square", listOf(Reference.Border, Reference.Selvedge),
         tape.anchor, args + axes(tape.anchor),
@@ -282,13 +324,14 @@ private fun PolygonRegionUm.coversWorkArea(cutBounds: Rectangle, referenceBounds
     ) {
         return false
     }
-    val workArea = Rectangle(0, 0, cutBounds.right, cutBounds.bottom)
-    return coversWithClearance(PolygonRegionUm(PolygonUm(workArea.corners)))
+    val workArea = PolygonRegionUm(PolygonUm(Rectangle(0, 0, cutBounds.right, cutBounds.bottom).corners))
+    return coversWithClearance(workArea) && holes.all { PolygonRegionUm(it).isSeparatedFrom(workArea, Um(1)) }
 }
 
 private val SIDES = listOf("minus_along", "minus_across", "plus_along", "plus_across")
 private const val COORDINATE_LIMIT = 100_000_000L
 private const val EIGHTH_UM = 3175L
+private const val MAX_SHIFT_UM = 2000L
 
 private fun axes(distances: List<TapeDistance>) = mapOf(
     "along" to SpokenArg.Distance(distances[0]), "across" to SpokenArg.Distance(distances[1]),
@@ -300,8 +343,7 @@ private class MarkingSteps {
 
     fun takePointNumber() = nextPoint++
 
-    fun finish(cutLast: Boolean): List<MarkingStep> {
-        if (!cutLast) return all.toList()
+    fun finish(): List<MarkingStep> {
         val (cuts, marks) = all.partition { it.kind == StepKind.CUT }
         return (marks + cuts).mapIndexed { index, step -> step.copy(index = index) }
     }

@@ -5,8 +5,9 @@
 The drafting-only replay can mark a template's straight-edged flat pieces, including shaped seam and cut outlines.
 It re-drafts the order to establish straight-edge provenance, checks that the exact cut ring matches the solver input,
 and independently checks the placed cut against the guarded cloth, holes, flaws and the other pieces. A bare `Piece`
-cannot establish that its edges are straight rather than envelope chords, so the existing piece-only path still accepts
-only rectangles.
+cannot establish that its edges are straight rather than envelope chords, so the piece-only `FlatGuidanceBuilder`
+accepts only rectangular seam and cut rings with corner-only marks. Its caller must supply every piece in the intended
+layout. It does not derive an order or select a subset of pieces.
 
 For shaped pieces, use the approved square selvedge and cross border. Their extents must cover the work area, and cloth
 must cover the rectangle from the reference origin to the marking extent without holes. Flaws do not interrupt measuring
@@ -19,10 +20,15 @@ Only exact eighth-inch distances are emitted. For a trusted straight draft, the 
 1/8 inch on each axis (half-up, using 3175 µm per eighth). Every seam and cut offset from that corner must already be an
 exact eighth. The two outlines move together without changing allowances, dimensions or shape. Both the original and
 replayed layouts must independently pass the reference, work-area and geometry checks, including gaps between replayed
-pieces. The piece-only rectangle path still refuses off-tape placements. No post-snap solver proof or clearance is reported.
+pieces. For `FlatGuidanceBuilder`, the same rigid replay applies to rectangles with an additional 2 mm Euclidean
+limit on anchor movement; the original and replayed cuts must also retain the exact base guard from raw flaws.
+One-way cloth permits turn zero only. All marks are made before any cut. No post-snap solver proof is reported.
 
-Folds, curves, darts, pairs, joins, partially completed orders, and border or print matching are not supported. No app,
-localized prompts, or physical paper trial is included.
+This can mark a separately supplied flat layout for the optional bundled blouse waist patti strips when their dimensions
+are already on the tape. A full plain darted blouse is still refused: neither the envelope chords nor the padded DRAWN
+packing rings are true curve instructions, and the renderer must not omit the front/back darts. Folds, curves, darts,
+pairs, joins, and border or print matching are not supported. This does not add a blouse workflow or establish paper
+acceptance for #28.
 
 T-301 takes a JSON document as text using `TemplateLoader.load`. It returns a parsed
 `Template` or `Invalid(field, reason)`. Paths are relative to the document root
@@ -168,3 +174,22 @@ have no structured target in the current template format. Boxing with allowed
 joins is refused rather than guessing a split. This does not wire up box
 placement, user-facing instructions or verdicts. A packing miss with the larger
 box is not evidence that the shaped piece cannot fit.
+
+## T-307 princess-cut blouse
+
+`templates/blouse.princess.v1.json` reuses the plain darted back and sleeve outlines and splits the half front along
+the princess line L-A-M into a centre panel (`front_centre`, on the `cf` fold) and a side panel (`front_side`, with a
+generated mirrored twin `front_side_r`). Sourced from R4 set D (S4): apex A at (AD/2 - 1/2, SA + 1/2) from the centre
+front neck line, back dart 4 1/2 from the fold, 1 wide and 4 long, front waist dart intake from B - W (bands as in
+architecture 05 §3.2), and princess seams in the `JOIN` allowance class, which the shop sets to S4's 1/4.
+
+Conventions (ours, not sourced): L sits on the straight armhole chord halfway between SP and CP, and the princess seam
+is two straight lines L-A and A-M. Straight chords hold any scooped seam the tailor chalks inside them on the centre
+panel but not on the side panel, so treat the side-panel princess edge as an open item alongside V1 to V5. The
+`N-A-O` second split, yoke and lining from S4 are not drafted. `SA` (shoulder to apex) and `AD` (apex distance) are
+required inputs with no defaults; their ranges are placeholders like O1.
+
+S4 Method 2 specifies two placket blanks: `placket_hook` at 1 1/2 inches and `placket_bar` at 2 1/2 inches, both
+one inch longer than the drafted front bodice. These are cut dimensions, so no additional edge allowance is added.
+They are optional per architecture 05 V11. Selecting them adds only the blanks and does not change the centre-front
+fold or prescribe how to open it.

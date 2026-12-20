@@ -21,6 +21,25 @@ class FirstRunTest {
         .getSharedPreferences("first-run", Context.MODE_PRIVATE)
 
     @Test
+    fun `sample option preview is reachable only from practice`() {
+        val setup = FirstRunViewModel(preferences())
+        setup.openSampleOptions()
+        assertEquals(StoryRoute.LANGUAGE, setup.state.value.route)
+        setup.chooseEnglish()
+        setup.openPractice()
+        setup.openSampleOptions()
+        assertEquals(StoryRoute.OPTIONS, setup.state.value.route)
+        setup.openSampleDetail()
+        assertEquals(StoryRoute.DETAIL, setup.state.value.route)
+        setup.back()
+        assertEquals(StoryRoute.OPTIONS, setup.state.value.route)
+        setup.back()
+        assertEquals(StoryRoute.PRACTICE, setup.state.value.route)
+        assertFalse(setup.state.value.tableSurveySaved)
+        assertFalse(setup.state.value.completed)
+    }
+
+    @Test
     fun `first launch starts at language and back cannot skip setup`() {
         val setup = FirstRunViewModel(preferences())
         assertEquals(StoryRoute.LANGUAGE, setup.state.value.route)
@@ -52,7 +71,7 @@ class FirstRunTest {
         assertEquals(StoryRoute.PRACTICE, setup.state.value.route)
         setup.openSolver()
         assertEquals(StoryRoute.SOLVER, setup.state.value.route)
-        val results = SyntheticSample.solve(FlatSolveRunLog(FakeRunLog()), OrderId("first-run-test"))
+        val results = SyntheticSample.solve(FakeRunLog(), OrderId("first-run-test"))
         setup.completePractice(SampleState(stage = SampleStage.RESULTS, results = results))
         assertTrue(setup.state.value.completed)
         assertEquals(StoryRoute.HOME, setup.state.value.route)
@@ -101,7 +120,7 @@ class FirstRunTest {
         setup.chooseEnglish()
         setup.openPractice()
         setup.openSolver()
-        val results = SyntheticSample.solve(FlatSolveRunLog(FakeRunLog()), OrderId("write-failure"))
+        val results = SyntheticSample.solve(FakeRunLog(), OrderId("write-failure"))
         setup.completePractice(SampleState(stage = SampleStage.RESULTS, results = results))
         assertFalse(setup.state.value.completed)
         assertEquals(StoryRoute.SOLVER, setup.state.value.route)

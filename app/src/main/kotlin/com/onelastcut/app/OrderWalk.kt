@@ -41,7 +41,6 @@ import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.model.VerdictKind
-import com.onelastcut.core.model.fakes.Canned
 import com.onelastcut.core.model.fakes.FAKE_SHOP
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -98,14 +97,18 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
 
         awaitGo(WalkStep.READ)
         val cloth = read(plan, previous = null)
+        val partial = orderPartial(still, plan, cloth)
         append(
             EventType.CLOTH_CONFIRMED,
-            Payload.ClothConfirmed(cloth.captureMode, cloth.corrections, cloth.partial, cloth.repeat.kind()),
+            Payload.ClothConfirmed(cloth.captureMode, cloth.corrections, partial, cloth.repeat.kind()),
         )
 
         awaitGo(WalkStep.ENTER_ORDER)
-        val order = Canned.order
-        val pieces = (graph.drafter.draft(order) as DraftResult.Drafted).pieces
+        val order = graph.order
+        val pieces = when (val draft = graph.drafter.draft(order)) {
+            is DraftResult.Drafted -> draft.pieces
+            is DraftResult.Invalid -> error("The bundled order no longer drafts: ${draft.errors}")
+        }
         append(EventType.ORDER_ENTERED, entered(order))
 
         awaitGo(WalkStep.DECIDE)
@@ -113,7 +116,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         append(
             EventType.BOARD_COMPUTED,
             Payload.BoardComputed(
-                board.asOrdered.kind(), board.asOrdered.basis.proof, board.variants.size, "fake",
+                board.asOrdered.kind(), board.asOrdered.basis.proof, board.variants.size, graph.plannerVersion,
             ),
         )
 
@@ -125,7 +128,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         val fit = candidate.verdict as Verdict.Fits
         while (true) {
             awaitGo(WalkStep.APPROVE)
-            val (shown, layoutHash) = showApproval(candidate.variant.id, fit, plan, cloth)
+            val (shown, layoutHash) = showApproval(candidate.variant.id, fit, plan, cloth, partial)
             if (awaitReply(WalkStep.CUSTOMER_RESPONSE) == WalkReply.REFUSE) {
                 append(EventType.REFUSED, Payload.RefusedByCustomer(shown.event.seq, RefusalReason.OTHER, null))
                 continue
@@ -170,11 +173,12 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         fit: Verdict.Fits,
         plan: RectifiedPlan,
         cloth: ClothRecord,
+        partial: Boolean,
     ): Pair<Appended, Sha256> {
         val chosen = append(
             EventType.OPTION_CHOSEN,
             Payload.OptionChosen(
-                variantId, VerdictKind.FITS, null, fit.minClearance, statedBasis(fit, plan, cloth), null,
+                variantId, VerdictKind.FITS, null, fit.minClearance, statedBasis(fit, plan, cloth, partial), null,
             ),
             docs = mapOf(BlobRole.LAYOUT to BlobSource.InMemory(Bytes(fit.layout.toString().toByteArray()))),
         )
@@ -247,7 +251,9 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         val hints = ReadHints(CaptureMode.AI, previous, matPresent = true, plannedLayout = null)
         val session = graph.readers.getValue(CaptureMode.AI).open(plan, hints)
         return try {
-            val border = (session.result.value as ClothRecord).borders.first()
+            val read = session.result.value as ClothRecord
+            // A plain cloth has no border band to confirm.
+            val border = read.borders.firstOrNull() ?: return read
             session.apply(ReadEdit.ConfirmBorder(border.edge, border.width)) as ClothRecord
         } finally {
             session.close()
@@ -262,7 +268,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         mmPerPx = plan.mmPerPx.um(),
         baseGuard = plan.baseGuard.um(),
         accuracyMeasured = plan.accuracyMeasured,
-        partial = plan.partial,
+        partial = plan.partial || still.partial != null,
         rmsPxMilli = (plan.audit.rmsPx * 1000).toInt(),
         sizeErrPpm = plan.audit.perTag.map { tag -> (tag.edgeErrorPercent.max() * 10_000).toInt() },
         posErr = plan.audit.perTag.mapNotNull { it.centreErrorMm?.um() },
@@ -290,7 +296,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         nudges = nudges.map { EnteredNudge(it.pieceId, it.pointId, VecUm(it.by.dx.um(), it.by.dy.um())) },
     )
 
-    private fun statedBasis(fit: Verdict.Fits, plan: RectifiedPlan, cloth: ClothRecord) = StatedBasis(
+    private fun statedBasis(fit: Verdict.Fits, plan: RectifiedPlan, cloth: ClothRecord, partial: Boolean) = StatedBasis(
         grid = fit.basis.grid,
         turns = fit.basis.turns,
         guard = fit.basis.guard,
@@ -300,7 +306,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         foldScheme = fit.scheme,
         residualRms = (plan.audit.rmsPx * plan.mmPerPx).um(),
         captureMode = cloth.captureMode,
-        partial = plan.partial,
+        partial = partial,
         accuracyMeasured = plan.accuracyMeasured,
     )
 
@@ -321,3 +327,10 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
     private fun Mm.um() = value.um()
     private fun Double.um() = Um((this * 1000).roundToLong())
 }
+
+/**
+ * US-107: an order is partial when any stage says so. The tailor's declaration on the still, the rectified plan and
+ * the cloth reading can each only add the flag, so it is never dropped between capture, verdict and approval card.
+ */
+internal fun orderPartial(still: Still, plan: RectifiedPlan, cloth: ClothRecord): Boolean =
+    still.partial != null || plan.partial || cloth.partial

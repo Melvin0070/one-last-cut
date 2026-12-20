@@ -50,7 +50,7 @@ class ManualTableEditor(private val frame: PrecertifiedManualFrame, repeat: Manu
     )
     private var outline: ManualRing? = null
     private var holes = emptyList<ManualRing>()
-    private var closed = false
+    private var terminalRefusal: Refused? = null
 
     val snapshot: ManualEditSnapshot
         @Synchronized get() = current
@@ -68,12 +68,7 @@ class ManualTableEditor(private val frame: PrecertifiedManualFrame, repeat: Manu
         edit: ReadEdit,
         mmPerScreenPixel: List<Double>? = null,
     ): ReadResult {
-        if (closed) return current.result
-        if (currentFrame != frame.id) return expire("stale_frame")
-        if (coverage == null || frame.id.capture.value.isBlank() || frame.id.survey.value.isBlank()) {
-            return expire("invalid_frame")
-        }
-        if (stamp !== current.stamp) return refused("stale_edit", "refresh_edit")
+        checkSnapshot(currentFrame, stamp)?.let { return it }
         if (coordinates != ManualCoordinates.TABLE_MILLIMETRES) return refused("wrong_units", "use_table_mm")
         val previous = current.result as? ClothRecord
         if (previous?.corrections == Int.MAX_VALUE) return invalid()
@@ -97,15 +92,29 @@ class ManualTableEditor(private val frame: PrecertifiedManualFrame, repeat: Manu
     }
 
     @Synchronized
-    fun close() {
-        if (!closed) expire("session_closed")
+    internal fun readSnapshot(currentFrame: ManualFrameId, stamp: ManualEditStamp): ReadResult =
+        checkSnapshot(currentFrame, stamp) ?: current.result
+
+    private fun checkSnapshot(currentFrame: ManualFrameId, stamp: ManualEditStamp): Refused? {
+        terminalRefusal?.let { return it }
+        if (currentFrame != frame.id) return expire("stale_frame")
+        if (coverage == null || frame.id.capture.value.isBlank() || frame.id.survey.value.isBlank()) {
+            return expire("invalid_frame")
+        }
+        if (stamp !== current.stamp) return refused("stale_edit", "refresh_edit")
+        return null
     }
 
-    private fun expire(reason: String): ReadResult {
-        closed = true
+    @Synchronized
+    fun close() {
+        if (terminalRefusal == null) expire("session_closed")
+    }
+
+    private fun expire(reason: String): Refused {
         outline = null
         holes = emptyList()
         val result = refused(reason, "open_current_frame")
+        terminalRefusal = result
         current = ManualEditSnapshot(ManualEditStamp(), result, emptyList())
         return result
     }

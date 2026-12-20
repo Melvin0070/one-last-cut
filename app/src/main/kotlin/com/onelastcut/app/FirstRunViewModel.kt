@@ -50,7 +50,17 @@ internal class FirstRunViewModel(private val preferences: SharedPreferences) : V
 
     fun openPractice() = show(StoryRoute.PRACTICE)
     fun openSolver() = show(StoryRoute.SOLVER)
+    fun openSampleOptions() {
+        if (current.value.route == StoryRoute.PRACTICE) show(StoryRoute.OPTIONS)
+    }
+
+    fun openSampleDetail() {
+        if (current.value.route == StoryRoute.OPTIONS) show(StoryRoute.DETAIL)
+    }
+
     fun openSettings() = show(StoryRoute.SETTINGS)
+    fun openOrders() = show(StoryRoute.ORDERS)
+    fun openProbe() = show(StoryRoute.PROBE)
 
     fun openLog() {
         logReturn = current.value.route
@@ -80,8 +90,11 @@ internal class FirstRunViewModel(private val preferences: SharedPreferences) : V
             StoryRoute.KIT -> if (current.value.completed) StoryRoute.SETTINGS else StoryRoute.LANGUAGE
             StoryRoute.KIT_EXPORT -> kitReturn
             StoryRoute.SURVEY -> surveyReturn
-            StoryRoute.SOLVER -> StoryRoute.PRACTICE
+            StoryRoute.SOLVER, StoryRoute.OPTIONS -> StoryRoute.PRACTICE
+            StoryRoute.DETAIL -> StoryRoute.OPTIONS
             StoryRoute.LOG -> logReturn
+            StoryRoute.ORDERS -> StoryRoute.SETTINGS
+            StoryRoute.PROBE -> StoryRoute.SETTINGS
             else -> if (current.value.completed) StoryRoute.HOME else StoryRoute.KIT
         },
     )

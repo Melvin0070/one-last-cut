@@ -6,14 +6,15 @@ import com.onelastcut.core.model.TagId
 import java.util.Collections
 import kotlin.math.PI
 
-internal data class TagRotation(val tag: TagId, val radians: Double)
+@ConsistentCopyVisibility
+data class TagRotation internal constructor(val tag: TagId, val radians: Double)
 
 /**
  * The trusted auditor must independently audit each physical exposure against this exact draft
  * and report canonical marker orientation in its table frame. The exposure ID, file reference
  * and digest must describe the original JPEG actually audited, not a derivative or a request.
  */
-internal class AuditedAnchorStill(
+class AuditedAnchorStill internal constructor(
     val layout: SurveyResult.Solved,
     val exposureId: String,
     val imageRef: FileRef,

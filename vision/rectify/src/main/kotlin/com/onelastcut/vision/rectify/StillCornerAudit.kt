@@ -24,7 +24,7 @@ internal data class StillTagGeometry(
     val centreError: Mm,
 )
 
-internal sealed interface CornerRefusal {
+sealed interface CornerRefusal {
     data class MarkerSet(val missing: Set<TagId>, val repeated: Set<TagId>, val unexpected: Set<TagId>) : CornerRefusal
     data class InvalidQuadrilateral(val id: TagId, val frame: CornerFrame) : CornerRefusal
     data object InvalidSurveyLayout : CornerRefusal
@@ -36,7 +36,7 @@ internal sealed interface CornerRefusal {
     data class Reprojection(val rmsPx: Double) : CornerRefusal
 }
 
-internal enum class CornerFrame { IMAGE, TABLE }
+enum class CornerFrame { IMAGE, TABLE }
 
 internal sealed interface StillCornerAudit {
     /** Corner geometry only. Not a MeasurementAudit or permission to measure cloth or produce a raster. */
@@ -49,7 +49,7 @@ internal sealed interface StillCornerAudit {
     data class Refused(val reason: CornerRefusal) : StillCornerAudit
 }
 
-private const val TAG_SIDE_MM = 120.0
+internal const val TAG_SIDE_MM = 120.0
 private const val MAX_SCALE_ERROR = 0.005
 private const val MAX_EDGE_ERROR_MM = 0.6
 private const val MAX_CENTRE_ERROR_MM = 1.0
@@ -166,7 +166,7 @@ private fun markerSetError(ids: List<TagId>): CornerRefusal.MarkerSet? {
     }
 }
 
-private fun validSurveyLayout(p: List<PlanePoint>): Boolean =
+internal fun validSurveyLayout(p: List<PlanePoint>): Boolean =
     p.toSet().size == tableIds.size &&
         listOf(p[0], p[1], p[4], p[3]).winds(1) && listOf(p[1], p[2], p[5], p[4]).winds(1)
 

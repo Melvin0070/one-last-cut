@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Draft Hindi wording (decision 0016, proposed until interviews). -->
+<resources>
+    <string name="setup_language">हिंदी शब्द अभी ड्राफ़्ट हैं। रिकॉर्ड की गई आवाज़ें अभी उपलब्ध नहीं हैं।</string>
+    <string name="setup_table_not_surveyed">टेबल का सर्वे नहीं हुआ</string>
+    <string name="setup_orders_blocked">असली ऑर्डर बंद हैं। टेबल सर्वे खोलिए; जब तक जाँची हुई आधार फ़ोटो सहेजी न जा सके, अभ्यास कपड़ा उपयोग कीजिए।</string>
+    <string name="setup_new_order">नया ऑर्डर · टेबल सर्वे ज़रूरी</string>
+    <string name="setup_anchor_unavailable">आधार फ़ोटो अभी उपलब्ध नहीं। अभी अभ्यास कपड़ा उपयोग कीजिए।</string>
+    <string name="setup_save_failed">सेटअप की प्रगति या जानकारी सहेजी नहीं जा सकी। यह स्क्रीन खुली रखिए और फिर कोशिश कीजिए।</string>
+    <string name="setup_finish_practice">अभ्यास पूरा · होम पर जाइए</string>
+    <string name="setup_log_scope">सेटअप रन लॉग · केवल आख़िरी सर्वे मना। अभ्यास से आपकी टेबल पक्की नहीं होती।</string>
+    <string name="setup_log_empty">सेटअप में कोई मना दर्ज नहीं।</string>
+    <string name="setup_rehearse_all_screens">सभी स्क्रीन देखिए · कैमरा नहीं</string>
+    <string name="setup_exit_rehearsal">अभ्यास से बाहर निकलिए</string>
+    <string name="setup_sample_options">सैंपल विकल्प देखिए</string>
+</resources>

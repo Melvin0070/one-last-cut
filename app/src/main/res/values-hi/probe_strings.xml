@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Draft Hindi wording (decision 0016, proposed until interviews). -->
+<resources>
+    <string name="probe_running">यह फ़ोन पढ़ा जा रहा है…</string>
+    <string name="probe_again">फिर जाँचिए</string>
+    <string name="probe_export">एक्सपोर्ट</string>
+    <string name="probe_no_internet">इंटरनेट की अनुमति नहीं है</string>
+    <string name="probe_internet_requested">इंटरनेट की अनुमति माँगी गई है</string>
+    <string name="probe_fact">%1$s: %2$s</string>
+    <string name="probe_device">डिवाइस</string>
+    <string name="probe_soc">SoC</string>
+    <string name="probe_android">Android</string>
+    <string name="probe_ram">RAM</string>
+    <string name="probe_page_size">पेज साइज़</string>
+    <string name="probe_cameras">कैमरे</string>
+    <string name="probe_cameras_unavailable">कैमरों की सूची उपलब्ध नहीं।</string>
+    <string name="probe_cameras_none">कोई कैमरा नहीं मिला।</string>
+    <string name="probe_camera_row">कैमरा %1$s, %2$s: सबसे बड़ी फ़ोटो %3$s, हार्डवेयर %4$s, फ़ोकस %5$s</string>
+    <string name="probe_backends">ML बैकएंड के विकल्प</string>
+    <string name="probe_selftest_not_run">बैकएंड स्व-जाँच उपलब्ध नहीं। कोई बैकएंड पास नहीं माना गया।</string>
+    <string name="probe_voices">ऑफ़लाइन आवाज़ें</string>
+    <string name="probe_voice_engine">इंजन: %1$s</string>
+    <string name="probe_voices_none">कोई ऑफ़लाइन आवाज़ इंस्टॉल नहीं है।</string>
+    <string name="probe_voices_no_engine">कोई आवाज़ इंजन उपलब्ध नहीं।</string>
+    <string name="probe_voice_list_unavailable">इंस्टॉल की हुई आवाज़ें पढ़ी नहीं जा सकीं।</string>
+    <string name="probe_voices_timeout">आवाज़ इंजन ने 3 सेकंड में जवाब नहीं दिया।</string>
+</resources>

@@ -59,6 +59,7 @@ import com.onelastcut.orders.ResumeStep.SHOW_APPROVAL
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -93,6 +94,26 @@ class ReplayCheckpointTest {
                 assertEquals(projected, reopened)
                 assertEquals(expected[index], reopened.resume)
             }
+        }
+    }
+
+    @Test
+    fun `reopened checkpoint selection is only a candidate and disappears at the new head`() = runBlocking {
+        val events = chain(steps)
+        UnauditedReplayCheckpoint(file).use { store ->
+            events.take(8).forEach { assertIs<CheckpointResult.Projected>(store.append(order, it)) }
+        }
+        UnauditedReplayCheckpoint(file).use { store ->
+            val current = assertIs<CheckpointResult.Projected>(store.read(order)).order
+            val selected = assertIs<ReplayMarkingSelection>(current.markingSelection)
+            assertEquals(JournalHead(7, hash(8)), selected.approval)
+            assertEquals(layout, selected.layoutHash)
+            assertIs<CheckpointResult.Projected>(store.append(order, events[8]))
+        }
+        UnauditedReplayCheckpoint(file).use { store ->
+            val current = assertIs<CheckpointResult.Projected>(store.read(order)).order
+            assertEquals(remaining, current.layoutHash)
+            assertNull(current.markingSelection)
         }
     }
 

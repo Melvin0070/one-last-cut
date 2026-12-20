@@ -8,7 +8,7 @@ internal sealed interface OriginalStillAdmission {
     data class Refused(val reason: OriginalStillRefusal) : OriginalStillAdmission
 }
 
-internal enum class OriginalStillRefusal {
+enum class OriginalStillRefusal {
     INPUT_LIMIT,
     HASH_FORMAT,
     HASH_MISMATCH,

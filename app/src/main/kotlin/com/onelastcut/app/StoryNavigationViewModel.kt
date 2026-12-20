@@ -24,6 +24,7 @@ internal enum class StoryRoute(val title: Int, val description: Int) {
     TIMELINE(R.string.story_timeline_title, R.string.story_timeline_body),
     SETTINGS(R.string.story_settings_title, R.string.story_settings_body),
     LOG(R.string.story_log_title, R.string.story_log_body),
+    ORDERS(R.string.story_orders_title, R.string.story_orders_body),
     PROBE(R.string.story_probe_title, R.string.story_probe_body),
     KIT_EXPORT(R.string.story_kit_export_title, R.string.story_kit_export_body),
     SOLVER(R.string.story_solver_title, R.string.story_solver_body),
@@ -61,6 +62,7 @@ internal enum class StoryAction(val label: Int) {
 internal data class StoryState(
     val route: StoryRoute = StoryRoute.HOME,
     val orderStep: StoryRoute? = null,
+    val orderEntry: OrderEntryState = OrderEntryState(),
     val consent: Boolean = false,
     val approved: Boolean = false,
     val frontSeen: Boolean = false,
@@ -70,7 +72,7 @@ internal data class StoryState(
     val logReturnTo: StoryRoute = StoryRoute.SETTINGS,
 )
 
-// Process-local rehearsal only; never creates domain approvals, measurements or marking instructions.
+// Process-local rehearsal only; never creates approvals, cloth measurements or marking instructions.
 internal class StoryNavigationViewModel : ViewModel() {
     private val current = MutableStateFlow(StoryState())
     val state = current.asStateFlow()
@@ -90,8 +92,8 @@ internal class StoryNavigationViewModel : ViewModel() {
                     StoryAction.LOG, StoryAction.PROBE,
                 )
                 StoryRoute.NOTICE -> listOfNotNull(StoryAction.CONTINUE.takeIf { consent })
-                StoryRoute.CAPTURE, StoryRoute.READING, StoryRoute.ORDER,
-                StoryRoute.PIECES,
+                StoryRoute.ORDER -> listOfNotNull(StoryAction.CONTINUE.takeIf { orderEntry.checked().order != null })
+                StoryRoute.CAPTURE, StoryRoute.READING, StoryRoute.PIECES,
                 -> listOf(StoryAction.CONTINUE)
                 StoryRoute.OPTIONS -> listOf(StoryAction.OPEN_OPTION, StoryAction.CHANGE_ORDER)
                 StoryRoute.DETAIL -> listOf(StoryAction.SHOW_CUSTOMER, StoryAction.SHARE_PROPOSAL)
@@ -177,6 +179,10 @@ internal class StoryNavigationViewModel : ViewModel() {
                 show(StoryRoute.TIMELINE)
             }
         }
+    }
+
+    fun editOrder(entry: OrderEntryState) {
+        if (current.value.route == StoryRoute.ORDER) current.value = current.value.copy(orderEntry = entry)
     }
 
     fun setConsent(checked: Boolean) {

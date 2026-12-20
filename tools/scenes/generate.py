@@ -17,6 +17,15 @@ HOLES = [[(560, 350), (640, 340), (660, 410), (585, 430)],
          [(800, 690), (865, 700), (840, 755)]]
 BORDERS = [[(105, 100), (1060, 100), (1070, 146), (105, 146)]]
 TAG_SIZE = 120
+# Classic mode needs a prompt box whose 30 mm ring is bare tabletop, so this cloth stays clear of every A4 sheet.
+LAYOUTS = {
+    "capture": (CLOTH, HOLES, BORDERS),
+    "classic": (
+        [(225, 265), (975, 265), (985, 520), (970, 775), (290, 775), (220, 700)],
+        HOLES,
+        [[(225, 265), (975, 265), (976, 300), (224, 300)]],
+    ),
+}
 
 
 def box(cx, cy, width, height):
@@ -24,7 +33,8 @@ def box(cx, cy, width, height):
     return [(x, y), (x + width, y), (x + width, y + height), (x, y + height)]
 
 
-def render(seed, blur, glare):
+def render(seed, blur, glare, layout="capture"):
+    cloth_outer, holes, borders = LAYOUTS[layout]
     # Raster texel edges are on integer mm and centres are at half-integer mm.
     origin = np.array(TABLE[0])
     xmax, ymax = np.array(TABLE[2]) - origin
@@ -35,15 +45,15 @@ def render(seed, blur, glare):
             cv2.fillPoly(target, [np.array(ring, dtype=np.int32) - origin], color)
 
     mask = np.zeros(scene.shape[:2], dtype=np.uint8)
-    fill([CLOTH], mask, 1)
-    fill(HOLES, mask, 0)
+    fill([cloth_outer], mask, 1)
+    fill(holes, mask, 0)
     y, x = np.indices(mask.shape, sparse=True)
     # A regular dyed repeat and seeded weave are independent of the photo effects.
     motif = 12 * np.cos(2 * np.pi * x / 46) * np.cos(2 * np.pi * y / 46)
     weave = np.random.default_rng(seed).integers(-6, 7, size=mask.shape)
     cloth = mask != 0
     border = np.zeros_like(mask)
-    fill(BORDERS, border, 1)
+    fill(borders, border, 1)
 
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     tags = []
@@ -85,7 +95,8 @@ def render(seed, blur, glare):
         "table": {"outer_mm": TABLE},
         "tag_family": "36h11",
         "tags": tags,
-        "cloth": {"outer_mm": CLOTH, "holes_mm": HOLES, "borders_mm": BORDERS},
+        "layout": layout,
+        "cloth": {"outer_mm": cloth_outer, "holes_mm": holes, "borders_mm": borders},
         "table_mm_to_image_px": table_to_image.tolist(),
         "effects": {
             "blur_sigma_px": blur,
@@ -101,6 +112,7 @@ def main():
     parser.add_argument("--seed", type=int, default=0, help="nonnegative texture seed (default: 0)")
     parser.add_argument("--blur", type=float, default=0.85, help="Gaussian sigma in image px, 0 to 20 (default: 0.85)")
     parser.add_argument("--glare", type=float, default=0.45, help="peak white blend, 0 to 1 (default: 0.45)")
+    parser.add_argument("--layout", choices=sorted(LAYOUTS), default="capture", help="cloth placement (default: capture)")
     args = parser.parse_args()
     if args.seed < 0:
         parser.error("--seed must be nonnegative")
@@ -108,7 +120,7 @@ def main():
         parser.error("--blur must be between 0 and 20 px")
     if not 0 <= args.glare <= 1:
         parser.error("--glare must be between 0 and 1")
-    photo, truth = render(args.seed, args.blur, args.glare)
+    photo, truth = render(args.seed, args.blur, args.glare, args.layout)
     try:
         args.output_dir.mkdir(parents=True)
     except FileExistsError:

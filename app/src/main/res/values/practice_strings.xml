@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="practice_banner">Practice order. Not saved as a customer order. Built-in cloth, no camera.</string>
+    <string name="practice_choose_title">Try it with practice cloth</string>
+    <string name="practice_choose_body">Walk through reading, pieces, the option board, approval, marking and the re-check on a built-in cloth photo. The answers come from fixture data, not from a measured cloth. Never cut from them.</string>
+    <string name="practice_try">Use practice cloth</string>
+    <string name="practice_working">Working…</string>
+    <string name="practice_reading_title">Cloth reading</string>
+    <string name="practice_reading_body">Read from the built-in photo: %1$d border band(s), %2$d flaw(s), %3$d hole(s).</string>
+    <string name="practice_reading_ok">Reading looks right</string>
+    <string name="practice_pieces_title">Pieces</string>
+    <string name="practice_pieces_body">Sample order: %1$d piece(s) drafted.</string>
+    <string name="practice_check">Check this cloth</string>
+    <string name="practice_board_title">Option board</string>
+    <string name="practice_variant">%1$s: %2$s</string>
+    <string name="practice_show_customer">Show customer: %1$s</string>
+    <string name="practice_approval_title">Customer approval</string>
+    <string name="practice_approval_body">The customer sees the chosen version before anything is cut.</string>
+    <string name="practice_approve">Customer approves</string>
+    <string name="practice_refuse">Customer refuses</string>
+    <string name="practice_marking_title">Marking</string>
+    <string name="practice_marking_body">Approved. Mark and cut the first piece, then take the photo after the cut.</string>
+    <string name="practice_photo_after_cut">Photo after cut</string>
+    <string name="practice_recheck_title">Re-check result</string>
+    <string name="practice_still_fits">Still fits. Next: %1$s</string>
+    <string name="practice_pieces_moved">Still fits, pieces moved</string>
+    <string name="practice_plan_change">Plan must change. Customer must OK it again.</string>
+    <string name="practice_nothing_fits">The rest no longer fits</string>
+    <string name="practice_not_decided">Not decided. Nothing fitted on this search, but it was not proven.</string>
+    <string name="practice_all_cut">All pieces cut</string>
+    <string name="practice_cut_not_found">Can\'t find the cut. Take the photo again.</string>
+    <string name="practice_reran">Board re-run from the new photo.</string>
+    <string name="practice_kept">Cloth unchanged. Plan kept.</string>
+    <string name="practice_see_options">See options</string>
+    <string name="practice_failed">Practice could not finish. Nothing was saved.</string>
+    <string name="practice_retry">Try again</string>
+    <string name="practice_restart">Start practice again</string>
+    <string name="practice_back">Back</string>
+    <string name="practice_verdict_fits">FITS</string>
+    <string name="practice_verdict_join">FITS WITH JOIN</string>
+    <string name="practice_verdict_tight">TOO TIGHT</string>
+    <string name="practice_verdict_no_fit">NO FIT</string>
+    <string name="practice_verdict_unresolved">NOT DECIDED</string>
+</resources>

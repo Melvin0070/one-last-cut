@@ -8,7 +8,7 @@ import java.nio.charset.CharacterCodingException
 import kotlinx.serialization.json.Json
 
 internal sealed interface CheckpointResult {
-    /** Workflow projection only, never audit evidence or permission to cut. */
+    /** Workflow projection, including any marking selection, is unaudited and never permission to mark or cut. */
     data class Projected(val order: OrderProjection) : CheckpointResult
     data class Rejected(val seq: Int, val fault: ReplayFault) : CheckpointResult
     data object Missing : CheckpointResult
