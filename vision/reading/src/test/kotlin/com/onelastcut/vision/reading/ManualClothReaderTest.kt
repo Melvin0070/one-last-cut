@@ -73,7 +73,7 @@ class ManualClothReaderTest {
             raster.copy(sourceImageRef = FileRef("other-source.jpg")),
             raster.copy(imageRef = FileRef("other-raster.jpg")),
             raster.copy(left = Mm(1.0)),
-            raster.copy(height = 279),
+            raster.copy(heightPx = 279),
             raster.copy(top = Mm(Double.NaN)),
         )
         for (candidate in invalid) {

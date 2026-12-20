@@ -73,7 +73,7 @@ internal fun OrdersTimelineScreen(timeline: OrdersTimeline, onBack: () -> Unit) 
                     Text(stringResource(R.string.orders_confirm_shared_cards))
                     if (state.failed) StatusLabel(stringResource(R.string.orders_delete_failed), isError = true)
                 }
-            }
+            },
             confirmButton = {
                 TextButton({ timeline.confirmDelete() }, enabled = !state.deleting) {
                     Text(stringResource(R.string.orders_confirm_delete))

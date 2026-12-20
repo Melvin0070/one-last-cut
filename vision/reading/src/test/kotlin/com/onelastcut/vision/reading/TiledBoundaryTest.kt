@@ -52,13 +52,13 @@ class TiledBoundaryTest {
         val zeros = TileProbability(64, 0, 80, 144, FloatArray(80 * 144) { 0f })
         val blended = assertNotNull(blendTileProbabilities(base, listOf(ones, zeros)))
         val row = 70 * 144
-        assertEquals(1f, blended.probability[row + 10], 1e-6f)
-        assertEquals(0f, blended.probability[row + 130], 1e-6f)
-        val seam = (60..84).map { blended.probability[row + it] }
+        assertEquals(1f, blended.probabilityAtIndex(row + 10), 1e-6f)
+        assertEquals(0f, blended.probabilityAtIndex(row + 130), 1e-6f)
+        val seam = (60..84).map { blended.probabilityAtIndex(row + it) }
         assertTrue(seam.zipWithNext().all { (a, b) -> b <= a + 1e-6f }, "monotone handover: $seam")
         val partial =
             assertNotNull(blendTileProbabilities(base, listOf(TileProbability(0, 0, 10, 10, FloatArray(100) { 1f }))))
-        assertEquals(base.probability[row + 100], partial.probability[row + 100])
+        assertEquals(base.probabilityAtIndex(row + 100), partial.probabilityAtIndex(row + 100))
         assertNull(blendTileProbabilities(base, listOf(TileProbability(140, 0, 10, 10, FloatArray(100)))))
     }
 
@@ -66,7 +66,7 @@ class TiledBoundaryTest {
     fun `sharper tile decode lowers outline uncertainty against the coarse path on the same raster`() {
         val coarse = assertIs<EdgeRefineResult.Estimated>(refineEdges(raster(band = 4.0), outline))
         val sharpTile = raster(band = 1.5)
-        val tile = TileProbability(0, 0, 144, 144, sharpTile.probability)
+        val tile = TileProbability(0, 0, 144, 144, FloatArray(144 * 144, sharpTile.probabilityAtIndex))
         val tiled = assertIs<EdgeRefineResult.Estimated>(refineTiled(raster(band = 4.0), listOf(tile), outline))
         val truth = 19.25
         val coarseError = abs(coarse.outer.vertices.minOf { it.x.value } - truth)

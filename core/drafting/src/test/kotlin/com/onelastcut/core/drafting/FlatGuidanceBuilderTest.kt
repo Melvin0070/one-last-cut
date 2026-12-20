@@ -1,5 +1,6 @@
 package com.onelastcut.core.drafting
 
+import com.onelastcut.core.model.BorderChoice
 import com.onelastcut.core.model.AllowanceClass
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.CaptureMode
@@ -199,7 +200,7 @@ class FlatGuidanceBuilderTest {
             mapOf("B" to 36.0, "W" to 30.0, "SH" to 14.0, "BL" to 14.0, "SG" to 11.0, "FND" to 7.0, "BND" to 5.5)
                 .mapValues { inch(it.value) },
             OrderOptions(
-                inch(8.0), emptyList(), setOf("patti"), emptySet(), setOf(FoldScheme.FLAT),
+                inch(8.0), emptyList(), setOf(BorderChoice("patti")), emptySet(), setOf(FoldScheme.FLAT),
                 false, mode, emptySet(), emptyList(),
             ),
             EdgeAllowances(
