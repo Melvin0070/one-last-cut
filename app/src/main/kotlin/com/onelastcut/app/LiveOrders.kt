@@ -74,6 +74,9 @@ internal data class LiveTicket(
             copy(step = LiveStep.LAYOUT, selection = null, approved = null)
         }
     }
+    fun afterSave(paused: Boolean, started: Int, current: Int) =
+        if (paused || started != current) resume() else this
+
     fun resume() = if (step == LiveStep.MARK) copy(step = LiveStep.CHECK) else this
 }
 
@@ -254,12 +257,13 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun commit(next: LiveTicket) {
+        val session = checkSession
         if (!next.practice) {
             withContext(Dispatchers.IO) { files.save(next) }
             orders = (orders.filterNot { it.id == next.id } + next).sortedByDescending { it.created }
         }
         draft = null
-        active = if (paused) next.resume() else next
+        active = next.afterSave(paused, session, checkSession)
     }
 
     fun practice() {
@@ -289,11 +293,11 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         val verified = verify(ticket)
         check(if (ticket.step == LiveStep.PHOTO) !ticket.tapeOnly else ticket.hasSource)
         if (ticket.step >= LiveStep.CUSTOMER) check(ticket.selection in verified.keys)
-        preview = image
-        layouts = verified
         if (ticket.step >= LiveStep.CHECK) check(ticket.approved != null)
         val total = verified[ticket.selection]?.sumOf { it.outline.vertices.size } ?: 0
         if (ticket.step >= LiveStep.CHECK) check(ticket.point in 0 until total)
+        preview = image
+        layouts = verified
         active = ticket.resume()
     }
 
@@ -303,19 +307,25 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         }.toMap()
     }
 
+    fun switchToTape() {
+        val ticket = active?.takeIf { it.step == LiveStep.PHOTO && it.photo == null && it.consentAt != null } ?: return
+        save(ticket.revise(LiveStep.CLOTH).copy(tapeOnly = true))
+    }
+
     fun capture(image: CameraJpeg) {
         val old = active?.takeIf { it.step == LiveStep.PHOTO } ?: return
         runTask(R.string.live_photo_error) {
             val next = withContext(Dispatchers.IO) { files.attach(old, image) }
-            try {
-                val picture = withContext(Dispatchers.IO) { files.preview(next) }
-                val result = withContext(Dispatchers.Default) { ClothScanner.read(picture, table) }
-                commit(next.copy(scan = result, input = result.applyTo(next.input)))
-                preview = picture
+            val picture = try {
+                withContext(Dispatchers.IO) { files.preview(next) }
             } catch (failure: Exception) {
                 if (failure !is CancellationException) withContext(Dispatchers.IO) { files.removePrevious(next) }
                 throw failure
             }
+            val result = withContext(Dispatchers.Default) { ClothScanner.read(picture, table) }
+            // Once an atomic replacement starts, a readback failure does not imply the old record survived.
+            commit(next.copy(scan = result, input = result.applyTo(next.input)))
+            preview = picture
             withContext(Dispatchers.IO) { files.removePrevious(old) }
         }
     }

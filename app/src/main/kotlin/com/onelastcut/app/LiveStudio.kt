@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,14 +33,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.onelastcut.app.design.OlcCard
 import com.onelastcut.app.design.OlcColors
@@ -50,26 +56,28 @@ import com.onelastcut.app.design.OlcTone
 import com.onelastcut.core.model.PointUm
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Unit, onLanguage: () -> Unit) {
     var creating by rememberSaveable { mutableStateOf(false) }
     val ticket = model.active
     var setup by rememberSaveable { mutableStateOf(false) }
-    if (setup) {
-        ScanSetup(model) { setup = false }
-        return
-    }
     androidx.compose.runtime.LaunchedEffect(ticket?.id) {
         if (ticket != null) creating = false
     }
     val activity = androidx.activity.compose.LocalActivity.current
-    val light = creating || ticket != null
+    val light = setup || creating || ticket != null
     androidx.compose.runtime.SideEffect {
         activity?.let {
             androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView)
                 .isAppearanceLightStatusBars = light
         }
+    }
+    if (setup) {
+        ScanSetup(model) { setup = false }
+        return
     }
     BackHandler(enabled = ticket != null || creating || model.busy) {
         if (!model.busy) {
@@ -188,6 +196,9 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         Text(stringResource(label))
                     }
                     OrderCamera(model.table != null, model::capture)
+                    if (ticket.photo == null && ticket.consentAt != null) {
+                        SecondaryAction(model::switchToTape) { Text(stringResource(R.string.live_tape)) }
+                    }
                 }
                 LiveStep.CLOTH -> {
                     val scan = ticket.scan
@@ -264,7 +275,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                 LiveStep.SIZE -> {
                     OrderEntryForm(entry) { model.update(input.copy(values = it.values)) }
                     OutlinedTextField(
-                        input.alternate, { if (it.length <= 8) model.update(input.copy(alternate = it)) },
+                        input.alternate, { if (it.length <= 8) model.update(input.copy(alternate = it.asciiDigits())) },
                         Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.live_shorter)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
                     )
@@ -286,21 +297,33 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     }
                     Detail(stringResource(R.string.live_basis, source, input.length, input.width))
                     if (scan?.grain != null) Detail(stringResource(R.string.live_accuracy))
-                    ticket.options.forEachIndexed { index, row ->
-                        OlcCard {
-                            val label = stringResource(R.string.live_sleeves, row.sleeve)
-                            Text(label, style = MaterialTheme.typography.titleLarge)
-                            val layout = model.layouts[index]
-                            if (layout != null) {
-                                OlcPill(stringResource(R.string.live_verified), tone = OlcTone.Positive)
-                                PlanDrawing(input, layout)
-                                Detail(row.adviceText())
-                                PrimaryAction({ model.choose(index) }, !blocked) {
-                                    Text(stringResource(R.string.live_show))
+                    val texture = previewTexture(ticket, model.preview)
+                    val comparable = ticket.options.size == 2 && model.layouts.size == 2
+                    var compare by remember { mutableStateOf(false) }
+                    if (comparable) {
+                        SecondaryAction({ compare = !compare }) {
+                            Text(stringResource(if (compare) R.string.live_expand else R.string.live_compare))
+                        }
+                    }
+                    if (comparable && compare) {
+                        LayoutComparison(ticket, model.layouts, texture, blocked, model::choose)
+                    } else {
+                        ticket.options.forEachIndexed { index, row ->
+                            OlcCard {
+                                val label = stringResource(R.string.live_sleeves, row.sleeve)
+                                Text(label, style = MaterialTheme.typography.titleLarge)
+                                val layout = model.layouts[index]
+                                if (layout != null) {
+                                    OlcPill(stringResource(R.string.live_verified), tone = OlcTone.Positive)
+                                    PlanDrawing(input, layout, texture = texture)
+                                    Detail(row.adviceText())
+                                    PrimaryAction({ model.choose(index) }, !blocked) {
+                                        Text(stringResource(R.string.live_show))
+                                    }
+                                } else {
+                                    OlcPill(row.statusText(), tone = OlcTone.Warning)
+                                    Detail(row.adviceText())
                                 }
-                            } else {
-                                OlcPill(row.statusText(), tone = OlcTone.Warning)
-                                Detail(row.adviceText())
                             }
                         }
                     }
@@ -323,9 +346,10 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                             val length = quarterInput(original)?.text.orEmpty()
                             Detail(stringResource(R.string.live_change_size, length, option.sleeve))
                         }
-                        OrderImage(model.preview)
+                        if (ticket.photo != null) OrderImage(model.preview)
                     }
-                    PlanDrawing(input, shapes)
+                    val texture = if (step == LiveStep.CUSTOMER) previewTexture(ticket, model.preview) else null
+                    PlanDrawing(input, shapes, texture = texture)
                     Detail(stringResource(R.string.live_layer, input.length, input.width))
                     if (step == LiveStep.CHECK) {
                         if (ticket.photo != null) OrderImage(model.preview)
@@ -407,7 +431,7 @@ private fun NewOrder(busy: Boolean, error: Int?, create: (String, Boolean) -> Un
 @Composable
 private fun Dimension(label: String, value: String, modifier: Modifier = Modifier, change: (String) -> Unit) {
     OutlinedTextField(
-        value, { if (it.length <= 4 && it.all(Char::isDigit)) change(it) }, modifier,
+        value, { if (it.length <= 4 && it.all(Char::isDigit)) change(it.asciiDigits()) }, modifier,
         label = {
             Text(label)
         }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -442,13 +466,65 @@ private fun Detail(text: String) {
 }
 
 @Composable
-private fun PlanDrawing(input: TapeInput, shapes: List<Outline>, point: PointUm? = null, active: String? = null) {
+private fun previewTexture(ticket: LiveTicket, photo: android.graphics.Bitmap?): ImageBitmap? {
+    val scan = ticket.scan ?: return null
+    if (ticket.photo == null || photo == null || scan.grain == null) return null
+    if (scan.applyTo(ticket.input) != ticket.input) return null
+    val image by androidx.compose.runtime.produceState<ImageBitmap?>(null, photo, scan, ticket.input) {
+        value = withContext(Dispatchers.Default) { clothTexture(photo, scan, ticket.input)?.asImageBitmap() }
+    }
+    if (image != null) Detail(stringResource(R.string.live_texture))
+    return image
+}
+
+@Composable
+private fun LayoutComparison(
+    ticket: LiveTicket,
+    layouts: Map<Int, List<Outline>>,
+    texture: ImageBitmap?,
+    blocked: Boolean,
+    choose: (Int) -> Unit,
+) {
+    OlcPill(stringResource(R.string.live_verified), tone = OlcTone.Positive)
+    val columns = LocalDensity.current.fontScale <= 1.3f
+
+    @Composable
+    fun CompareOption(index: Int, modifier: Modifier = Modifier) {
+        val row = ticket.options[index]
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.live_sleeves, row.sleeve), style = MaterialTheme.typography.titleMedium)
+            PlanDrawing(ticket.input, layouts.getValue(index), texture = texture, compact = true)
+            Detail(row.adviceText())
+            PrimaryAction({ choose(index) }, !blocked) { Text(stringResource(R.string.live_review)) }
+        }
+    }
+    if (columns) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(2) { CompareOption(it, Modifier.weight(1f)) }
+        }
+    } else {
+        repeat(2) { CompareOption(it, Modifier.fillMaxWidth()) }
+    }
+    ticket.input.flaw?.let { box ->
+        Detail(stringResource(R.string.live_excluded, box.left, box.right, box.top, box.bottom))
+    }
+}
+
+@Composable
+private fun PlanDrawing(
+    input: TapeInput,
+    shapes: List<Outline>,
+    point: PointUm? = null,
+    active: String? = null,
+    texture: ImageBitmap? = null,
+    compact: Boolean = false,
+) {
     val exclusion = input.flaw?.buffered(input.length, input.width)
     val description = stringResource(R.string.live_diagram, input.length, input.width, shapes.size)
     val diagram = Modifier.fillMaxWidth().semantics { contentDescription = description }
     Canvas(diagram.height(192.dp).clip(OlcShapes.card).background(OlcColors.WashStrong)) {
-        val length = input.length.toFloat() * 1000
-        val width = input.width.toFloat() * 1000
+        val length = input.length.toInt().toFloat() * 1000
+        val width = input.width.toInt().toFloat() * 1000
         val scale = minOf((size.width - 32.dp.toPx()) / length, (size.height - 32.dp.toPx()) / width)
         val area = Size(length * scale, width * scale)
         val start = Offset((size.width - area.width) / 2, (size.height - area.height) / 2)
@@ -476,7 +552,17 @@ private fun PlanDrawing(input: TapeInput, shapes: List<Outline>, point: PointUm?
             } else {
                 OlcColors.WarningWash
             }
-            drawPath(path, fill)
+            if (texture == null) {
+                drawPath(path, fill)
+            } else {
+                clipPath(path) {
+                    drawImage(
+                        texture, dstOffset = IntOffset(start.x.toInt(), start.y.toInt()),
+                        dstSize = IntSize(area.width.toInt().coerceAtLeast(1), area.height.toInt().coerceAtLeast(1)),
+                    )
+                }
+                drawPath(path, Color.White, style = Stroke(2.5.dp.toPx()))
+            }
             drawPath(path, OlcColors.Ink, style = Stroke(1.dp.toPx()))
         }
         drawCircle(OlcColors.Ink, 3.dp.toPx(), start)
@@ -488,8 +574,10 @@ private fun PlanDrawing(input: TapeInput, shapes: List<Outline>, point: PointUm?
             drawCircle(OlcColors.Sky, 5.dp.toPx(), target)
         }
     }
-    input.flaw?.let { box ->
-        Detail(stringResource(R.string.live_excluded, box.left, box.right, box.top, box.bottom))
+    if (!compact) {
+        input.flaw?.let { box ->
+            Detail(stringResource(R.string.live_excluded, box.left, box.right, box.top, box.bottom))
+        }
     }
 }
 

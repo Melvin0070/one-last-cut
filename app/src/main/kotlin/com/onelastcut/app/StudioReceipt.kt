@@ -107,9 +107,9 @@ internal class StudioReceipt(
             canvas.drawText(line.text, 28f, line.y, paint)
         }
 
-        val scale = minOf(356f / length.toFloat(), 193f / width.toFloat()) / 1000f
-        val left = 210f - length.toFloat() * 500f * scale
-        val top = 292f - width.toFloat() * 500f * scale
+        val scale = minOf(356f / length.toInt().toFloat(), 193f / width.toInt().toFloat()) / 1000f
+        val left = 210f - length.toInt().toFloat() * 500f * scale
+        val top = 292f - width.toInt().toFloat() * 500f * scale
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 0.8f
         canvas.drawRect(left, top, 420f - left, 584f - top, paint)

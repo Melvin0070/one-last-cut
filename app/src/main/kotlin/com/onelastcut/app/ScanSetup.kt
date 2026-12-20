@@ -126,7 +126,7 @@ internal fun ScanSetup(model: LiveOrders, close: () -> Unit) {
             OutlinedTextField(
                 text, { value ->
                     if (value.length <= 9) {
-                        fields = ArrayList(fields).apply { set(i, value) }
+                        fields = ArrayList(fields).apply { set(i, value.asciiDigits()) }
                         error = null
                     }
                 }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,

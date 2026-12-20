@@ -69,4 +69,20 @@ class LiveWorkflowTest {
         assertFailsWith<IllegalStateException> { files.save(checked) }
         assertTrue(directory.root.listFiles().orEmpty().isEmpty())
     }
+
+    @Test
+    fun aPauseDuringStorageRequiresAnotherCheckEvenIfAlreadyResumed() {
+        val marking = LiveTicket("A", step = LiveStep.MARK, point = 5)
+        assertEquals(marking.resume(), marking.afterSave(paused = false, started = 2, current = 3))
+        assertEquals(marking.resume(), marking.afterSave(paused = true, started = 2, current = 2))
+        assertEquals(marking, marking.afterSave(paused = false, started = 2, current = 2))
+    }
+
+    @Test
+    fun devanagariMeasurementsKeepTheirValue() {
+        assertEquals("1800", "१८००".asciiDigits())
+        assertEquals(quarterInput("14.25"), quarterInput("१४.२५"))
+        assertEquals(quarterInput("5½"), quarterInput("५½"))
+        assertTrue(input.copy(length = "१८००", width = "१३००").measured)
+    }
 }

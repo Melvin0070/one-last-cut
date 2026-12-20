@@ -17,8 +17,12 @@ import java.math.RoundingMode
 
 internal data class QuarterInput(val text: String, val mm: Mm, val um: Um)
 
+internal fun String.asciiDigits(): String = buildString {
+    for (c in this@asciiDigits) append(c.digitToIntOrNull()?.digitToChar() ?: c)
+}
+
 private fun inchDecimal(text: String): BigDecimal? {
-    val match = Regex("([0-9]+(?:\\.[0-9]+)?)?\\s*([¼½¾])?").matchEntire(text.trim()) ?: return null
+    val match = Regex("([0-9]+(?:\\.[0-9]+)?)?\\s*([¼½¾])?").matchEntire(text.trim().asciiDigits()) ?: return null
     val whole = match.groupValues[1]
     val fraction = match.groupValues[2]
     if (whole.isEmpty() && fraction.isEmpty()) return null

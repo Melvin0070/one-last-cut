@@ -138,4 +138,9 @@
     <string name="live_practice">Sample order</string>
     <string name="live_four">Four-way demo</string>
     <string name="live_rehearse">I understand this is practice. No fabric will be cut.</string>
+    <string name="live_compare">Compare layouts side by side</string>
+    <string name="live_expand">View full layouts</string>
+    <string name="live_review">Review</string>
+    <string name="live_texture">Photo preview · Approximate colour and position. Use the measurements to mark.</string>
+    <string name="live_voices">Show all %1$d voices</string>
 </resources>

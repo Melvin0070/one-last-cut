@@ -138,4 +138,9 @@
     <string name="live_practice">नमूना ऑर्डर</string>
     <string name="live_four">चार विकल्प</string>
     <string name="live_rehearse">यह सिर्फ़ अभ्यास है। कोई कपड़ा नहीं काटेंगे।</string>
+    <string name="live_compare">दोनों लेआउट साथ देखें</string>
+    <string name="live_expand">पूरे लेआउट देखें</string>
+    <string name="live_review">देखें</string>
+    <string name="live_texture">फ़ोटो में रंग और जगह अनुमानित हैं। निशान नाप से लगाएँ।</string>
+    <string name="live_voices">सभी %1$d आवाज़ें देखें</string>
 </resources>

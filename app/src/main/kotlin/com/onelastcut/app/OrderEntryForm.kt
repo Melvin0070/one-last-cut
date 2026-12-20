@@ -42,7 +42,13 @@ internal fun OrderEntryForm(entry: OrderEntryState, onEdit: (OrderEntryState) ->
             Column {
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { if (it.length <= 8) onEdit(entry.copy(values = entry.values + (field to it))) },
+                    onValueChange = {
+                        if (it.length <=
+                            8
+                        ) {
+                            onEdit(entry.copy(values = entry.values + (field to it.asciiDigits())))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                     label = { Text(stringResource(R.string.order_field_inches, stringResource(field.label))) },
                     isError = error != null,
