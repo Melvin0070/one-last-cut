@@ -21,7 +21,8 @@ internal data class RunLogRow(
     val inferenceBadge: InferenceBadge? = null,
 )
 
-internal data class InferenceBadge(val backend: Backend, val runMs: Double)
+/** [initMs] is the cold load and graph compile for this call, null when the model was already warm. */
+internal data class InferenceBadge(val backend: Backend, val runMs: Double, val initMs: Double? = null)
 
 internal sealed interface RunLogReadState {
     data object Loading : RunLogReadState
@@ -65,7 +66,7 @@ private fun LogEntry.Inference.toInferenceRow(): RunLogRow {
         !facts.runtimeVersion.equals("fake", ignoreCase = true) && facts.delegateStatus == "ok" &&
         facts.runMs.isFinite() && facts.runMs >= 0.0
     ) {
-        InferenceBadge(facts.actual, facts.runMs)
+        InferenceBadge(facts.actual, facts.runMs, facts.initMs.takeIf { it.isFinite() && it > 0.0 })
     } else {
         return RunLogRow(
             time = time,

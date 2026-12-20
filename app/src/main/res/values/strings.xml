@@ -106,6 +106,7 @@
     <string name="log_inference_unverified">%1$s · No completed inference evidence · Status: %2$s</string>
     <string name="log_inference_unverified_fallback">%1$s · No completed inference evidence · Status: %2$s · Fallback reason: %3$s</string>
     <string name="log_inference_badge">%1$s · %2$.2f ms</string>
+    <string name="log_inference_badge_cold">%1$s · %2$.2f ms · load %3$.2f ms</string>
     <string name="log_inference_npu" translatable="false">NPU</string>
     <string name="log_inference_gpu" translatable="false">GPU</string>
     <string name="log_inference_cpu" translatable="false">CPU</string>

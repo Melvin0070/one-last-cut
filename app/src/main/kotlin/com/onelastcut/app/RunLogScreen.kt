@@ -72,7 +72,8 @@ private fun InferenceBadgeLabel(badge: InferenceBadge) {
     )
     Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
         Text(
-            stringResource(R.string.log_inference_badge, backend, badge.runMs),
+            badge.initMs?.let { stringResource(R.string.log_inference_badge_cold, backend, badge.runMs, it) }
+                ?: stringResource(R.string.log_inference_badge, backend, badge.runMs),
             Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
