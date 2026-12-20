@@ -4,6 +4,11 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.system.Os
+import android.system.OsConstants
+import com.onelastcut.core.model.DeviceFacts
+import com.onelastcut.ml.deviceModelRuntime
 import com.onelastcut.orders.openRunLog
 import com.onelastcut.speech.voice.AndroidTtsEngine
 import com.onelastcut.speech.voice.SystemSpeaker
@@ -26,11 +31,30 @@ class OneLastCutApp : Application() {
         val speaker = SystemSpeaker(AndroidTtsEngine(this))
         if (usesDiskForSkeletonLog) {
             val log = openRunLog(SkeletonLogContext(this), applicationScope) { writeFailed.value = true }
-            AppGraph(filesDir, speaker = speaker, runLog = log)
+            AppGraph(filesDir, models = models(), speaker = speaker, runLog = log)
         } else {
-            AppGraph(filesDir, speaker = speaker)
+            AppGraph(filesDir, models = models(), speaker = speaker)
         }
     }
+
+    private fun models() = deviceModelRuntime(
+        device = {
+            DeviceFacts(
+                pssMbPeak = null,
+                thermalStatus = null,
+                thermalHeadroom = null,
+                batteryPct = null,
+                socModel = soc,
+                deviceModel = Build.MODEL,
+                pageSize = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE).toInt() }.getOrDefault(0),
+            )
+        },
+        soc = soc,
+        fingerprint = Build.FINGERPRINT,
+        releaseScope = applicationScope,
+    )
+
+    private val soc get() = PhoneProbeText.soc(Build.SOC_MANUFACTURER, Build.SOC_MODEL)
 }
 
 // Keep fixture logs disposable and separate from the normal orders database path, without touching any old records.

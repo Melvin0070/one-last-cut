@@ -92,10 +92,7 @@ internal class PracticeViewModel(
     val order: Order get() = cloth.order
 
     /** The pieces as this variant cuts them: a shorter sleeve is a different draft, not the ordered one redrawn. */
-    fun piecesFor(variant: Variant): List<Piece> {
-        val options = cloth.order.options.copy(sleeveLength = Mm(variant.sleeveLength.value / UM_PER_MM))
-        return (graph.drafter.draft(cloth.order.copy(options = options)) as? DraftResult.Drafted)?.pieces.orEmpty()
-    }
+    fun piecesFor(variant: Variant): List<Piece> = graph.piecesFor(cloth.order, variant)
 
     fun choose(result: VariantResult) = at(PracticeStep.BOARD) {
         if (result in it.approvable) it.copy(step = PracticeStep.APPROVAL, chosen = result, approved = false) else it
@@ -107,6 +104,7 @@ internal class PracticeViewModel(
 
     fun photoAfterCut() = work(PracticeStep.MARKING) {
         val fit = it.chosen!!.verdict as Verdict.Fits
+        graph.cutLines.use(piecesFor(it.chosen.variant))
         val plan = CuttingPlan(checkNotNull(it.cloth), cloth.order, it.chosen.variant.id, fit.layout, emptySet())
         it.copy(step = PracticeStep.RECHECK, recheck = RecheckFlow(graph).recheck(cloth.still, plan))
     }

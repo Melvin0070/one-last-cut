@@ -8,6 +8,7 @@ import com.onelastcut.core.model.CutVerifier
 import com.onelastcut.core.model.Drafter
 import com.onelastcut.core.model.GuidanceBuilder
 import com.onelastcut.core.model.LayoutSolver
+import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.ModelRuntime
 import com.onelastcut.core.model.OptionPlanner
 import com.onelastcut.core.model.Order
@@ -21,15 +22,15 @@ import com.onelastcut.core.model.TableSurvey
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.fakes.Canned
 import com.onelastcut.core.model.fakes.FakeCaptureController
-import com.onelastcut.core.model.fakes.FakeCutVerifier
 import com.onelastcut.core.model.fakes.FakeModelRuntime
 import com.onelastcut.core.model.fakes.FakeOrderStore
 import com.onelastcut.core.model.fakes.FakePreviewRenderer
 import com.onelastcut.core.model.fakes.FakeRectifier
 import com.onelastcut.core.model.fakes.FakeRunLog
 import com.onelastcut.core.model.fakes.FakeSpeaker
-import com.onelastcut.core.model.fakes.FakeStalePlanCheck
 import com.onelastcut.core.solver.BitLayoutSolver
+import com.onelastcut.vision.reading.LayoutCutVerifier
+import com.onelastcut.vision.rectify.RigidStalePlanCheck
 import java.io.File
 
 /**
@@ -41,7 +42,9 @@ class AppGraph(
     val survey: TableSurvey = Canned.survey,
     val capture: CaptureController = FakeCaptureController(),
     val rectifier: Rectifier = FakeRectifier(),
-    val readers: Map<CaptureMode, ClothReader> = CaptureMode.entries.associateWith(::BundledSampleClothReader),
+    val cutLines: CutLines = CutLines(),
+    val readers: Map<CaptureMode, ClothReader> =
+        CaptureMode.entries.associateWith { BundledSampleClothReader(it, cutLines) },
     val order: Order = BundledFlatSample.order,
     val drafter: Drafter = BundledFlatSample.drafter(),
     val solver: LayoutSolver = BitLayoutSolver(),
@@ -56,8 +59,11 @@ class AppGraph(
         pieceGap = Um(DEFAULT_PIECE_GAP_UM),
         grid = Um(GUIDANCE_GRID_UM),
     ),
-    val staleCheck: StalePlanCheck = FakeStalePlanCheck(),
-    val cutVerifier: CutVerifier = FakeCutVerifier(),
+    val staleCheck: StalePlanCheck = RigidStalePlanCheck(),
+    val cutVerifier: CutVerifier = LayoutCutVerifier(
+        cutLines = { cutLines.solverFrame },
+        guard = { Mm(UNMEASURED_BASE_GUARD_UM / UM_PER_MM) },
+    ),
     val models: ModelRuntime = FakeModelRuntime(),
     val speaker: Speaker = FakeSpeaker(),
     val orders: OrderStore = FakeOrderStore(filesDir),
@@ -65,5 +71,6 @@ class AppGraph(
 )
 
 private const val UNMEASURED_BASE_GUARD_UM = 10_000L
+private const val UM_PER_MM = 1000.0
 private const val DEFAULT_PIECE_GAP_UM = 3_000L
 private const val GUIDANCE_GRID_UM = 1_000L

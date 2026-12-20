@@ -1,6 +1,9 @@
 package com.onelastcut.vision.capture
 
 import com.onelastcut.core.model.Gate
+import com.onelastcut.core.model.Refused
+import com.onelastcut.core.model.SpokenText
+import java.util.Locale
 
 /** Separate lines for the refusal panel. TILT is coaching, never a blocking refusal. */
 enum class CaptureMessage(val causeRes: Int, val actionRes: Int, val advisoryOnly: Boolean = false) {
@@ -47,8 +50,14 @@ fun CameraFailure.captureMessage(): CaptureMessage = when (this) {
     CameraFailure.STILL -> CaptureMessage.CAMERA_STILL
 }
 
+/** Template keys mirror the resource names so [captureTextResource] can resolve them in any language. */
+fun CameraFailure.refusal(): Refused {
+    val stem = "capture.camera_${name.lowercase(Locale.ROOT)}"
+    return Refused(SpokenText("${stem}_cause"), SpokenText("${stem}_action"))
+}
+
 /** Resolve existing temporal-gate templates without changing their persisted/spoken keys. */
-fun captureTextResource(textKey: String): Int? = when (textKey) {
+fun captureTextResource(textKey: String): Int? = cameraFailureTextResource(textKey) ?: when (textKey) {
     "capture.gate_timeout" -> CaptureMessage.TIMEOUT.causeRes
     "capture.check_lighting_and_six_markers" -> CaptureMessage.TIMEOUT.actionRes
     "survey.anchor.invalid_still_identity" -> R.string.survey_anchor_invalid_still_identity
@@ -59,4 +68,13 @@ fun captureTextResource(textKey: String): Int? = when (textKey) {
     "survey.anchor.rotations" -> R.string.survey_anchor_rotations
     "survey.anchor.retake" -> R.string.survey_anchor_retake
     else -> null
+}
+
+private fun cameraFailureTextResource(textKey: String): Int? = CameraFailure.entries.firstNotNullOfOrNull { failure ->
+    val refusal = failure.refusal()
+    when (textKey) {
+        refusal.cause.textKey -> failure.captureMessage().causeRes
+        refusal.action.textKey -> failure.captureMessage().actionRes
+        else -> null
+    }
 }
