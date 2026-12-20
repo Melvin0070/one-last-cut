@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -21,28 +20,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -69,7 +66,7 @@ private fun DarkPage(band: String, content: @Composable ColumnScope.() -> Unit) 
                 Modifier.fillMaxWidth().background(Panel).padding(horizontal = 20.dp, vertical = 10.dp),
                 color = Dim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             )
-            content()
+            CompositionLocalProvider(LocalContentColor provides Paper) { content() }
         }
     }
 }
@@ -109,9 +106,13 @@ private fun QuietLink(label: String, onClick: () -> Unit) {
     ) { Text(label, fontSize = 16.sp) }
 }
 
-/** S13. The approve gate itself stays in [StoryNavigationViewModel]: Approve shows only when the model offers it. */
 @Composable
-internal fun CustomerApprovalScreen(state: StoryState, actions: List<StoryAction>, onAction: (StoryAction) -> Unit) {
+internal fun CustomerApprovalRehearsalScreen(
+    canRespond: Boolean,
+    onRespond: (Boolean) -> Unit,
+    onBack: () -> Unit,
+    sampleSummary: @Composable () -> Unit,
+) {
     DarkPage(stringResource(R.string.approval_band)) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -122,23 +123,8 @@ internal fun CustomerApprovalScreen(state: StoryState, actions: List<StoryAction
                 color = Paper, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold,
             )
             Text(stringResource(R.string.approval_demo_notice), color = Dim, fontSize = 15.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ViewTile(
-                    stringResource(R.string.approval_front), state.frontSeen,
-                    { onAction(StoryAction.FRONT) }, Modifier.weight(1f),
-                )
-                ViewTile(
-                    stringResource(R.string.approval_back), state.backSeen,
-                    { onAction(StoryAction.BACK_VIEW) }, Modifier.weight(1f),
-                )
-            }
-            val ready = StoryAction.APPROVE in actions
-            Text(
-                stringResource(if (ready) R.string.approval_ready else R.string.approval_view_both),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = if (ready) Paper else Dim, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-            )
-            Text(stringResource(R.string.approval_consent), color = Paper, fontSize = 22.sp, lineHeight = 28.sp)
+            sampleSummary()
+            QuietLink(stringResource(R.string.sample_back_results), onBack)
         }
         // Equal size, 24 dp apart, approve on the right (UX spec 7.3 rule 2).
         Row(
@@ -147,46 +133,25 @@ internal fun CustomerApprovalScreen(state: StoryState, actions: List<StoryAction
         ) {
             BigButton(
                 stringResource(R.string.approval_refuse), primary = false,
-                onClick = { onAction(StoryAction.REFUSE) }, modifier = Modifier.weight(1f),
+                onClick = { onRespond(false) }, modifier = Modifier.weight(1f), enabled = canRespond,
             )
             BigButton(
                 stringResource(R.string.approval_approve), primary = true,
-                onClick = { onAction(StoryAction.APPROVE) },
-                modifier = Modifier.weight(1f),
-                enabled = StoryAction.APPROVE in actions,
+                onClick = { onRespond(true) }, modifier = Modifier.weight(1f), enabled = canRespond,
             )
         }
     }
 }
 
 @Composable
-private fun ViewTile(label: String, seen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val status = stringResource(if (seen) R.string.approval_seen else R.string.approval_tap_to_view)
-    OutlinedButton(
-        onClick, modifier.height(160.dp).semantics { contentDescription = "$label, $status" },
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(if (seen) 2.dp else 1.dp, if (seen) Paper else Hairline),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Panel, contentColor = Paper),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(label, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(if (seen) "✓ $status" else status, color = if (seen) Paper else Dim, fontSize = 14.sp)
-        }
-    }
-}
-
-/** S15. The approval check reads the story state; the guide never shows a step until the whole plan renders. */
-@Composable
-internal fun MarkingGuidanceScreen(
-    state: StoryState,
-    actions: List<StoryAction>,
-    onAction: (StoryAction) -> Unit,
+internal fun MarkingRehearsalScreen(
+    rehearsalApproved: Boolean,
     onBack: () -> Unit,
-    say: (SpokenText, Locale) -> Unit = { _, _ -> },
+    say: (SpokenText, Locale) -> Unit,
 ) {
     var language by remember { mutableStateOf(MarkingLanguage.EN) }
-    var guide by remember(state.approved) {
-        mutableStateOf(MarkingGuidance.open(MarkingGuidance.rehearsalPlan, state.approved))
+    var guide by remember(rehearsalApproved) {
+        mutableStateOf(MarkingGuidance.open(MarkingGuidance.rehearsalPlan, rehearsalApproved))
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -216,16 +181,16 @@ internal fun MarkingGuidanceScreen(
             }
         }
         Column(
-            Modifier.weight(1f).fillMaxWidth().focusRequester(focus).focusable()
+            Modifier.weight(1f).fillMaxWidth().focusRequester(focus)
                 .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (MarkingGuidance.key(event.key.nativeKeyCode)) {
+                    if (ready == null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (MarkingGuidance.key(event.nativeKeyEvent.keyCode)) {
                         MarkingKey.NEXT -> guide = MarkingGuidance.next(guide)
                         MarkingKey.REPEAT -> guide = MarkingGuidance.repeat(guide)
                         null -> return@onPreviewKeyEvent false
                     }
                     true
-                },
+                }.focusable(),
         ) {
             when (val g = guide) {
                 is MarkingGuide.Locked -> Column(
@@ -239,7 +204,7 @@ internal fun MarkingGuidanceScreen(
                     Spacer(Modifier.weight(1f))
                     QuietLink(stringResource(R.string.story_back), onBack)
                 }
-                is MarkingGuide.Ready -> MarkingBody(g, actions, onAction, onBack) { guide = it }
+                is MarkingGuide.Ready -> MarkingBody(g, onBack) { guide = it }
             }
         }
     }
@@ -248,8 +213,6 @@ internal fun MarkingGuidanceScreen(
 @Composable
 private fun ColumnScope.MarkingBody(
     g: MarkingGuide.Ready,
-    actions: List<StoryAction>,
-    onAction: (StoryAction) -> Unit,
     onBack: () -> Unit,
     update: (MarkingGuide) -> Unit,
 ) {
@@ -258,6 +221,7 @@ private fun ColumnScope.MarkingBody(
         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(stringResource(R.string.marking_never_cut), color = Paper, fontWeight = FontWeight.SemiBold)
         Text(
             stringResource(R.string.marking_progress, g.position + 1, g.cards.size),
             color = Dim, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
@@ -297,20 +261,11 @@ private fun ColumnScope.MarkingBody(
                     update(MarkingGuidance.repeat(g))
                 },
             )
-            if (g.isLast && StoryAction.PHOTO_AFTER_CUT in actions) {
-                BigButton(
-                    stringResource(R.string.marking_photo), primary = true, modifier = Modifier.weight(1.6f),
-                    onClick = {
-                        onAction(StoryAction.PHOTO_AFTER_CUT)
-                    },
-                )
-            } else {
-                BigButton(
-                    stringResource(R.string.marking_next), primary = true,
-                    onClick = { update(MarkingGuidance.next(g)) },
-                    modifier = Modifier.weight(1.6f), enabled = !g.isLast,
-                )
-            }
+            BigButton(
+                stringResource(if (g.isLast) R.string.marking_finish else R.string.marking_next), primary = true,
+                onClick = { if (g.isLast) onBack() else update(MarkingGuidance.next(g)) },
+                modifier = Modifier.weight(1.6f),
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.weight(1f)) {

@@ -10,6 +10,7 @@ import com.onelastcut.core.model.CaptureMode
 import com.onelastcut.core.model.CapturePhase
 import com.onelastcut.core.model.ClothRecord
 import com.onelastcut.core.model.DraftResult
+import com.onelastcut.core.model.EnteredNudge
 import com.onelastcut.core.model.EnteredOptions
 import com.onelastcut.core.model.EntryReason
 import com.onelastcut.core.model.EventDraft
@@ -277,7 +278,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         done = order.done,
     )
 
-    private fun OrderOptions.entered() = EnteredOptions(
+    internal fun OrderOptions.entered() = EnteredOptions(
         sleeveLength = sleeveLength.um(),
         acceptableSleeveLengths = acceptableSleeveLengths.map { it.um() },
         borderEdges = borderEdges,
@@ -286,7 +287,7 @@ class OrderWalk(private val graph: AppGraph, private val clock: Clock = Clock.Sy
         boxMode = boxMode,
         curveMode = curveMode,
         allowedJoins = allowedJoins,
-        nudges = emptyList(),
+        nudges = nudges.map { EnteredNudge(it.pieceId, it.pointId, VecUm(it.by.dx.um(), it.by.dy.um())) },
     )
 
     private fun statedBasis(fit: Verdict.Fits, plan: RectifiedPlan, cloth: ClothRecord) = StatedBasis(

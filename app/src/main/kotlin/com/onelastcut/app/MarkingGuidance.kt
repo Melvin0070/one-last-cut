@@ -42,7 +42,7 @@ internal enum class MarkingLanguage(val locale: java.util.Locale) {
 
 internal object MarkingGuidance {
     fun open(plan: MarkingPlan, approved: Boolean): MarkingGuide {
-        if (!approved) return MarkingGuide.Locked("Not approved by the customer. Marking stays locked.")
+        if (!approved) return MarkingGuide.Locked("No demo approval. Marking practice stays locked.")
         return when (val text = renderMarkingPlanText(plan)) {
             is MarkingPlanTextResult.FoldRefused -> MarkingGuide.Locked("Fold step not ready: ${text.reason.why()}")
             is MarkingPlanTextResult.StepRefused ->
@@ -132,8 +132,7 @@ internal object MarkingGuidance {
     }
 
     /**
-     * Rehearsal plan for the fake-backed story only. The distances are placeholders for exercising the screen,
-     * not a measurement of any cloth; the story banner says never to cut from these screens.
+     * Placeholder distances for practicing the controls. They do not come from cloth or the sample solver layout.
      */
     val rehearsalPlan: MarkingPlan by lazy {
         fun d(eighths: Int) = SpokenArg.Distance(TapeDistance(eighths, TapeUnit.EIGHTH_INCH))
@@ -171,7 +170,6 @@ internal object MarkingGuidance {
                     3, "front", StepKind.ANCHOR, listOf(Reference.Border, Reference.Selvedge), 35,
                     SpokenText("anchor.flat_border_selvedge", front + mapOf("along" to d(35), "across" to d(125))),
                 ),
-                step(4, "front", StepKind.CUT, emptyList(), null, SpokenText("cut.flat_rectangle", front)),
             ),
         )
     }

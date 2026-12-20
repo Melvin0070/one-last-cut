@@ -47,6 +47,7 @@ import com.onelastcut.core.model.OrderState.STOPPED
 import com.onelastcut.core.model.Payload
 import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.Proof
+import com.onelastcut.core.model.RemoteChannel
 import com.onelastcut.core.model.ReplanReason
 import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.StopReason
@@ -83,6 +84,11 @@ internal enum class ResumeStep {
     CLOSED,
 }
 
+internal sealed interface ApprovalProvenance {
+    data object Local : ApprovalProvenance
+    data class Remote(val channel: RemoteChannel, val note: String) : ApprovalProvenance
+}
+
 internal data class OrderProjection(
     val orderId: OrderId,
     val state: OrderState,
@@ -99,6 +105,7 @@ internal data class OrderProjection(
     val boardHash: Sha256?,
     val layoutHash: Sha256?,
     val approvalSeq: Int?,
+    val approvalProvenance: ApprovalProvenance?,
     val piecesDone: Set<PieceId>,
 )
 
@@ -187,6 +194,7 @@ private class OrderReplay {
     private var layout: Sha256? = null
     private var shown: Presentation? = null
     private var approval: Int? = null
+    private var approvalProvenance: ApprovalProvenance? = null
     private var hold: PhotoHold? = null
     private var flawPending = false
     private var retakeRaster: Sha256? = null
@@ -289,7 +297,7 @@ private class OrderReplay {
                 ) {
                     return false
                 }
-                approve(seq)
+                approve(seq, ApprovalProvenance.Local)
             }
             is Payload.RefusedByCustomer -> {
                 if (state != DECIDED || shown?.seq != payload.shownSeq) return false
@@ -302,7 +310,7 @@ private class OrderReplay {
                 ) {
                     return false
                 }
-                approve(seq)
+                approve(seq, ApprovalProvenance.Remote(payload.channel, payload.note))
             }
             is Payload.CardIssued -> error("Handled before state transitions")
             is Payload.CutRecorded -> {
@@ -344,6 +352,7 @@ private class OrderReplay {
                 asOrderedNoFit = false
                 clearChoice()
                 approval = null
+                approvalProvenance = null
                 flawPending = false
                 hold = null
                 retakeRaster = null
@@ -398,8 +407,9 @@ private class OrderReplay {
         layout = null
     }
 
-    private fun approve(seq: Int) {
+    private fun approve(seq: Int, provenance: ApprovalProvenance) {
         approval = seq
+        approvalProvenance = provenance
         cardTargets.add(seq)
         clearPresentation()
         state = CUTTING
@@ -407,7 +417,7 @@ private class OrderReplay {
 
     fun project(first: OrderEvent, last: OrderEvent) = OrderProjection(
         last.orderId, state, resume(), last.seq, last.eventHash, first.time, last.time, closed,
-        entry?.templateId, entry?.revision, orderPayloadHash, cloth, board, layout, approval,
+        entry?.templateId, entry?.revision, orderPayloadHash, cloth, board, layout, approval, approvalProvenance,
         Collections.unmodifiableSet(LinkedHashSet(done)),
     )
 
