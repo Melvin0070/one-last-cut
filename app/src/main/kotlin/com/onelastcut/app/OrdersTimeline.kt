@@ -40,6 +40,7 @@ internal class OrdersTimeline(private val store: OrderStore, private val scope: 
     private val current = MutableStateFlow(OrdersTimelineState())
     val state: StateFlow<OrdersTimelineState> = current.asStateFlow()
     private var watchingEvents: Job? = null
+    private val pendingAll = linkedSetOf<OrderId>()
 
     init {
         scope.launch {
@@ -83,7 +84,13 @@ internal class OrdersTimeline(private val store: OrderStore, private val scope: 
                 when (request) {
                     is DeleteRequest.One -> delete(request.order.id)
                     // Read the list again at the tap so an order opened since the dialog is not left behind.
-                    is DeleteRequest.All -> store.orders().first().forEach { delete(it.id) }
+                    is DeleteRequest.All -> {
+                        pendingAll.addAll(store.orders().first().map { it.id })
+                        for (id in pendingAll.toList()) {
+                            delete(id)
+                            pendingAll.remove(id)
+                        }
+                    }
                 }
                 true
             } catch (e: CancellationException) {
