@@ -33,6 +33,7 @@ fi
 python3 tools/check_module_graph.py
 python3 -m unittest discover -s kit -p test_pdf_geometry.py -v
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s vision/reading/tools -p 'test_*.py' -v
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tools.models.test_abi
 ./gradlew check --console=plain -q
 mkdir -p build
 echo "$fingerprint" > "$stamp"
