@@ -1,6 +1,7 @@
 """Render an offline synthetic capture and its exact planar geometry."""
 
 import argparse
+from fractions import Fraction
 import json
 import math
 from pathlib import Path
@@ -31,6 +32,25 @@ LAYOUTS = {
 def box(cx, cy, width, height):
     x, y = cx - width // 2, cy - height // 2
     return [(x, y), (x + width, y), (x + width, y + height), (x, y + height)]
+
+
+def homography(source, target):
+    """Exact 3x3 map from four integer points to four integer points, with the last entry 1."""
+    # A floating-point solve rounds differently per CPU and wheel build, which changed truth.json's last digits
+    # between a laptop and CI. Rationals are exact, so each entry is rounded once, the same way everywhere.
+    rows = []
+    for (x, y), (u, v) in zip(source, target):
+        rows.append([Fraction(n) for n in (x, y, 1, 0, 0, 0, -u * x, -u * y, u)])
+        rows.append([Fraction(n) for n in (0, 0, 0, x, y, 1, -v * x, -v * y, v)])
+    for col in range(8):
+        pivot = next(r for r in range(col, 8) if rows[r][col])
+        rows[col], rows[pivot] = rows[pivot], rows[col]
+        rows[col] = [value / rows[col][col] for value in rows[col]]
+        for r in range(8):
+            if r != col and rows[r][col]:
+                rows[r] = [a - rows[r][col] * b for a, b in zip(rows[r], rows[col])]
+    h = [row[8] for row in rows] + [Fraction(1)]
+    return [h[0:3], h[3:6], h[6:9]]
 
 
 def render(seed, blur, glare, layout="capture"):
@@ -72,9 +92,7 @@ def render(seed, blur, glare, layout="capture"):
     scene[cloth] = np.array([113, 158, 42]) + (motif + weave)[cloth, None]
     scene[cloth & (border != 0)] = (38, 198, 228)
 
-    table_to_image = cv2.getPerspectiveTransform(
-        np.array(TABLE, dtype=np.float32), np.array(TABLE_IMAGE, dtype=np.float32)
-    )
+    table_to_image = np.array(homography(TABLE, TABLE_IMAGE), dtype=float)
     raster_to_table = np.array([[1, 0, origin[0] + 0.5], [0, 1, origin[1] + 0.5], [0, 0, 1]])
     photo = cv2.warpPerspective(
         scene, table_to_image @ raster_to_table, (WIDTH, HEIGHT), borderValue=(26, 26, 26)

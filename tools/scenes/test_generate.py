@@ -1,3 +1,4 @@
+from fractions import Fraction
 import json
 from pathlib import Path
 import subprocess
@@ -107,6 +108,17 @@ class SceneTest(unittest.TestCase):
             lower = raster_to_table @ [x - 0.5, y - 0.5, 1]
             expected.remove(tuple(np.rint(lower[:2])))
         self.assertFalse(expected)
+
+    def test_homography_is_the_exact_solution_rounded_once(self):
+        exact = generate.homography(generate.TABLE, generate.TABLE_IMAGE)
+        self.assertEqual(exact[2][2], 1)
+        for (x, y), (u, v) in zip(generate.TABLE, generate.TABLE_IMAGE):
+            px, py, w = (row[0] * x + row[1] * y + row[2] for row in exact)
+            self.assertEqual((px / w, py / w), (u, v))
+        self.assertTrue(all(isinstance(value, Fraction) for row in exact for value in row))
+        # No platform's linear algebra touches the stored matrix, so its JSON bytes are the same everywhere.
+        _, truth = generate.render(0, 0, 0)
+        self.assertEqual(truth["table_mm_to_image_px"], [[float(value) for value in row] for row in exact])
 
     def test_effects_are_deterministic_and_change_pixels_not_geometry(self):
         png, raw_truth, image, truth = self.render()
