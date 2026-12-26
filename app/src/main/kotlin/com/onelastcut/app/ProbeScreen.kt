@@ -14,6 +14,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -103,7 +107,12 @@ private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit)
             if (voices.voices.isEmpty()) {
                 Text(stringResource(R.string.probe_voices_none))
             } else {
-                voices.voices.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                var expanded by remember(voices) { mutableStateOf(false) }
+                SecondaryAction({ expanded = !expanded }) {
+                    val label = if (expanded) R.string.hide_details else R.string.live_voices
+                    Text(stringResource(label, voices.voices.size))
+                }
+                if (expanded) voices.voices.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
         VoiceProbe.EngineUnavailable -> Text(stringResource(R.string.probe_voices_no_engine))

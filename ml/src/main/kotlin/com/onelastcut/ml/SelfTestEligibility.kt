@@ -7,7 +7,16 @@ internal sealed interface ReferenceMatch {
     data class Decoder(val maskIou: Double, val predictedIouAbsError: Double) : ReferenceMatch
 }
 
-internal data class DelegationCounts(val delegated: Int, val total: Int)
+/** What a backend reports about where the graph ran. */
+internal sealed interface DelegationEvidence
+
+internal data class DelegationCounts(val delegated: Int, val total: Int) : DelegationEvidence
+
+/** The runtime states that every node ran on the requested accelerator, with CPU fallback off. It gives no counts. */
+internal data object FullyAccelerated : DelegationEvidence
+
+/** The runtime states that part of the graph ran elsewhere. It does not say how much, so 90% cannot be shown. */
+internal data object NotFullyAccelerated : DelegationEvidence
 
 internal enum class SelfTestEligibility {
     Eligible,
@@ -25,7 +34,7 @@ internal fun assessSelfTest(
     preflight: ModelPreflight,
     backend: Backend,
     reference: ReferenceMatch?,
-    delegation: DelegationCounts?,
+    delegation: DelegationEvidence?,
 ): SelfTestEligibility {
     if (preflight != ModelPreflight.Verified) return SelfTestEligibility.ModelNotVerified
     val matchesReference = when (reference) {
@@ -45,12 +54,17 @@ internal fun assessSelfTest(
     return delegationEligibility(backend, delegation)
 }
 
-internal fun delegationEligibility(backend: Backend, delegation: DelegationCounts?): SelfTestEligibility {
-    if (delegation != null && (delegation.total <= 0 || delegation.delegated !in 0..delegation.total)) {
+internal fun delegationEligibility(backend: Backend, delegation: DelegationEvidence?): SelfTestEligibility {
+    if (delegation is DelegationCounts && (delegation.total <= 0 || delegation.delegated !in 0..delegation.total)) {
         return SelfTestEligibility.InvalidDelegation
     }
     if (backend == Backend.CPU) return SelfTestEligibility.Eligible
     if (delegation == null) return SelfTestEligibility.DelegationUnavailable
+    when (delegation) {
+        FullyAccelerated -> return SelfTestEligibility.Eligible
+        NotFullyAccelerated -> return SelfTestEligibility.PartialDelegation
+        is DelegationCounts -> Unit
+    }
     // Keep the inclusive 90% boundary exact, even for large node counts.
     return if (delegation.delegated * 10L >= delegation.total * 9L) {
         SelfTestEligibility.Eligible

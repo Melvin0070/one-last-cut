@@ -22,15 +22,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-internal enum class LiveStep(val title: String) {
-    PHOTO("Photograph cloth"),
-    CLOTH("Measure the cloth"),
-    SIZE("Blouse measurements"),
-    LAYOUT("Choose a layout"),
-    CUSTOMER("Customer review"),
-    CHECK("Before marking"),
-    MARK("Mark the outline"),
-    DONE("Marking complete"),
+internal enum class LiveStep(val title: Int) {
+    PHOTO(R.string.live_photo),
+    CLOTH(R.string.live_cloth),
+    SIZE(R.string.live_size),
+    LAYOUT(R.string.live_layout),
+    CUSTOMER(R.string.live_customer),
+    CHECK(R.string.live_check),
+    MARK(R.string.live_mark),
+    DONE(R.string.live_done),
 }
 
 @Serializable
@@ -49,7 +49,15 @@ internal data class LiveTicket(
     val selection: Int? = null,
     val approved: Long? = null,
     val point: Int = 0,
+    val tapeOnly: Boolean = false,
+    val consentAt: Long? = null,
+    val practice: Boolean = false,
 ) {
+    val hasSource get() = when {
+        practice -> tapeOnly && photo == null && scan == null && consentAt == null
+        tapeOnly -> photo == null && scan == null && consentAt != null
+        else -> photo != null
+    }
     val chosen get() = selection?.let { options.getOrNull(it) }
     fun revise(target: LiveStep) = copy(
         step = target, options = emptyList(), selection = null, approved = null, point = 0,
@@ -59,18 +67,24 @@ internal data class LiveTicket(
         return copy(step = LiveStep.CUSTOMER, selection = index, approved = null, point = 0)
     }
     fun decide(accept: Boolean): LiveTicket? {
-        if (step != LiveStep.CUSTOMER || chosen?.fit == null || photo == null) return null
+        if (step != LiveStep.CUSTOMER || chosen?.fit == null || !hasSource) return null
         return if (accept) {
             copy(step = LiveStep.CHECK, approved = System.currentTimeMillis())
         } else {
             copy(step = LiveStep.LAYOUT, selection = null, approved = null)
         }
     }
+    fun afterSave(paused: Boolean, started: Int, current: Int) =
+        if (paused || started != current) resume() else this
+
     fun resume() = if (step == LiveStep.MARK) copy(step = LiveStep.CHECK) else this
 }
 
 // A manual tape order has no calibrated survey or homography. Never forge an INTAKE_CAPTURED event.
 internal class TicketFiles(private val root: File) {
+    // Dynamic defaults (especially the creation clock) must survive a same-millisecond first save.
+    private val json = Json { encodeDefaults = true }
+
     private fun folder(id: String): File {
         require(UUID.fromString(id).toString() == id)
         return File(root, id)
@@ -80,8 +94,8 @@ internal class TicketFiles(private val root: File) {
     fun list(onUnreadable: () -> Unit): List<LiveTicket> = root.listFiles().orEmpty()
         .filter { it.isDirectory }.mapNotNull { dir ->
             runCatching {
-                val item = Json.decodeFromString<LiveTicket>(file(dir.name).readFully().decodeToString())
-                check(item.id == dir.name)
+                val item = json.decodeFromString<LiveTicket>(file(dir.name).readFully().decodeToString())
+                check(item.id == dir.name && !item.practice)
                 item
             }.getOrElse {
                 onUnreadable()
@@ -90,8 +104,9 @@ internal class TicketFiles(private val root: File) {
         }.sortedByDescending { it.created }
 
     fun save(ticket: LiveTicket) {
+        check(!ticket.practice)
         val out = file(ticket.id)
-        val data = Json.encodeToString(ticket).encodeToByteArray()
+        val data = json.encodeToString(ticket).encodeToByteArray()
         write(out, data)
         check(out.readFully().contentEquals(data))
     }
@@ -123,7 +138,8 @@ internal class TicketFiles(private val root: File) {
         val hash = MessageDigest.getInstance("SHA-256").digest(image.bytes).toHexString()
         write(AtomicFile(File(folder(ticket.id), name)), image.bytes)
         val photo = OrderPhoto(name, image.rotationDegrees, hash)
-        return ticket.revise(LiveStep.CLOTH).copy(photo = photo, input = ticket.input.copy(length = "", width = ""))
+        val cleared = ticket.input.copy(length = "", width = "", flaw = null)
+        return ticket.revise(LiveStep.CLOTH).copy(photo = photo, input = cleared)
     }
 
     fun preview(ticket: LiveTicket): Bitmap {
@@ -170,7 +186,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         private set
     var busy by mutableStateOf(false)
         private set
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<Int?>(null)
         private set
     private var paused = false
     var checkSession by androidx.compose.runtime.mutableIntStateOf(0)
@@ -186,7 +202,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         load()
     }
 
-    private fun runTask(problem: String, block: suspend () -> Unit) {
+    private fun runTask(problem: Int, block: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = null
@@ -203,7 +219,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun load() = runTask("Could not read orders. Check storage and retry.") {
+    fun load() = runTask(R.string.live_read_error) {
         table = withContext(Dispatchers.IO) {
             if (!setup.baseFile.exists()) {
                 null
@@ -216,10 +232,10 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         }
         var unreadable = false
         orders = withContext(Dispatchers.IO) { files.list { unreadable = true } }
-        if (unreadable) error = "Some orders could not be read."
+        if (unreadable) error = R.string.live_missing
     }
 
-    fun configure(value: ScanTable?, done: () -> Unit) = runTask("Could not save table settings.") {
+    fun configure(value: ScanTable?, done: () -> Unit) = runTask(R.string.live_settings_error) {
         withContext(Dispatchers.IO) {
             if (value == null) {
                 setup.delete()
@@ -241,27 +257,47 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun commit(next: LiveTicket) {
-        withContext(Dispatchers.IO) { files.save(next) }
-        orders = (orders.filterNot { it.id == next.id } + next).sortedByDescending { it.created }
+        val session = checkSession
+        if (!next.practice) {
+            withContext(Dispatchers.IO) { files.save(next) }
+            orders = (orders.filterNot { it.id == next.id } + next).sortedByDescending { it.created }
+        }
         draft = null
-        active = if (paused) next.resume() else next
+        active = next.afterSave(paused, session, checkSession)
     }
 
-    fun create(reference: String) {
+    fun practice() {
+        if (busy || active != null) return
+        val sample = LiveTicket(
+            reference = "M", practice = true, tapeOnly = true, step = LiveStep.SIZE,
+            input = TapeInput("720", "1200", sampleSizeM + (OrderField.SLEEVE_LENGTH to "24"), "6"),
+        )
+        active = sample
+        plan(sample.input)
+    }
+
+    fun create(reference: String, tapeOnly: Boolean) {
         if (active != null || reference.isBlank()) return
-        runTask("Could not create order. Check storage.") { commit(LiveTicket(reference.trim())) }
+        runTask(R.string.live_create_error) {
+            commit(
+                LiveTicket(
+                    reference.trim(), tapeOnly = tapeOnly, consentAt = System.currentTimeMillis(),
+                    step = if (tapeOnly) LiveStep.CLOTH else LiveStep.PHOTO,
+                ),
+            )
+        }
     }
 
-    fun open(ticket: LiveTicket) = runTask("Could not verify this order. Check the saved photo and layout.") {
+    fun open(ticket: LiveTicket) = runTask(R.string.live_verify_error) {
         val image = withContext(Dispatchers.IO) { if (ticket.photo != null) files.preview(ticket) else null }
         val verified = verify(ticket)
-        check(ticket.step == LiveStep.PHOTO || image != null)
+        check(if (ticket.step == LiveStep.PHOTO) !ticket.tapeOnly else ticket.hasSource)
         if (ticket.step >= LiveStep.CUSTOMER) check(ticket.selection in verified.keys)
-        preview = image
-        layouts = verified
         if (ticket.step >= LiveStep.CHECK) check(ticket.approved != null)
         val total = verified[ticket.selection]?.sumOf { it.outline.vertices.size } ?: 0
         if (ticket.step >= LiveStep.CHECK) check(ticket.point in 0 until total)
+        preview = image
+        layouts = verified
         active = ticket.resume()
     }
 
@@ -271,12 +307,23 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         }.toMap()
     }
 
+    fun switchToTape() {
+        val ticket = active?.takeIf { it.step == LiveStep.PHOTO && it.photo == null && it.consentAt != null } ?: return
+        save(ticket.revise(LiveStep.CLOTH).copy(tapeOnly = true))
+    }
+
     fun capture(image: CameraJpeg) {
         val old = active?.takeIf { it.step == LiveStep.PHOTO } ?: return
-        runTask("Could not save the photo. Check storage and retake.") {
+        runTask(R.string.live_photo_error) {
             val next = withContext(Dispatchers.IO) { files.attach(old, image) }
-            val picture = withContext(Dispatchers.IO) { files.preview(next) }
+            val picture = try {
+                withContext(Dispatchers.IO) { files.preview(next) }
+            } catch (failure: Exception) {
+                if (failure !is CancellationException) withContext(Dispatchers.IO) { files.removePrevious(next) }
+                throw failure
+            }
             val result = withContext(Dispatchers.Default) { ClothScanner.read(picture, table) }
+            // Once an atomic replacement starts, a readback failure does not imply the old record survived.
             commit(next.copy(scan = result, input = result.applyTo(next.input)))
             preview = picture
             withContext(Dispatchers.IO) { files.removePrevious(old) }
@@ -286,7 +333,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     fun scanAgain() {
         val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
         val photo = preview ?: return
-        runTask("Scan failed. Use tape measurements.") {
+        runTask(R.string.live_scan_error) {
             val result = withContext(Dispatchers.Default) { ClothScanner.read(photo, table) }
             val input = draft ?: item.input
             val stale = item.scan?.grain != null && item.scan.applyTo(input) == input
@@ -296,19 +343,19 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     }
 
     fun cloth(input: TapeInput) {
-        val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null && input.measured } ?: return
+        val item = active?.takeIf { it.step == LiveStep.CLOTH && it.hasSource && input.measured } ?: return
         save(item.revise(LiveStep.SIZE).copy(input = input))
     }
 
     fun plan(input: TapeInput) {
-        val current = active?.takeIf { it.step == LiveStep.SIZE && it.photo != null } ?: return
-        if (input.length != current.input.length || input.width != current.input.width) return
-        runTask("Layout check failed. Review the measurements and retry.") {
+        val current = active?.takeIf { it.step == LiveStep.SIZE && it.hasSource } ?: return
+        if (input.copy(values = current.input.values, alternate = current.input.alternate) != current.input) return
+        runTask(R.string.live_plan_error) {
             val draft = current.revise(LiveStep.SIZE).copy(input = input)
             commit(draft)
             val options = LivePlanning.solve(input)
             if (options.isEmpty()) {
-                error = "Check the measurements and shorter sleeve."
+                error = R.string.live_sizes_error
                 return@runTask
             }
             val next = draft.copy(step = LiveStep.LAYOUT, options = options)
@@ -326,7 +373,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun save(next: LiveTicket) = runTask("Could not save changes. Check storage and retry.") { commit(next) }
+    private fun save(next: LiveTicket) = runTask(R.string.live_save_error) { commit(next) }
 
     fun choose(index: Int) {
         if (index in layouts) active?.select(index)?.let(::save)
@@ -356,7 +403,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         val item = active ?: return
         when (item.step) {
             LiveStep.PHOTO, LiveStep.CHECK, LiveStep.DONE -> home()
-            LiveStep.CLOTH -> save(item.revise(LiveStep.PHOTO))
+            LiveStep.CLOTH -> if (item.tapeOnly) home() else save(item.revise(LiveStep.PHOTO))
             LiveStep.SIZE -> save(item.revise(LiveStep.CLOTH).copy(input = draft ?: item.input))
             LiveStep.LAYOUT -> save(item.revise(LiveStep.SIZE))
             LiveStep.CUSTOMER -> respond(false)
@@ -375,7 +422,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         val ticket = active
         val input = draft
         if (ticket != null && input != null && input != ticket.input) {
-            runTask("Could not save measurements. Retry.") {
+            runTask(R.string.live_measure_error) {
                 commit(ticket.copy(input = input))
                 clearOrder()
             }
@@ -390,7 +437,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         preview = null
         error = null
     }
-    fun delete(item: LiveTicket) = runTask("Could not remove this order.") {
+    fun delete(item: LiveTicket) = runTask(R.string.live_delete_error) {
         withContext(Dispatchers.IO) { files.delete(item) }
         orders = orders.filterNot { it.id == item.id }
     }

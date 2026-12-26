@@ -37,7 +37,7 @@ internal data class LoadedInvocation<Handle : Any>(
 internal data class ProviderOutput(
     val outputs: Map<String, Tensor>,
     val actual: Backend,
-    val delegation: DelegationCounts?,
+    val delegation: DelegationEvidence?,
     val identity: ProviderIdentity,
 )
 
@@ -45,7 +45,7 @@ internal sealed interface ProviderRefusal {
     data class WrongBackend(val requested: Backend, val observed: Backend) : ProviderRefusal
     data object RuntimeUnknown : ProviderRefusal
     data class RuntimeChanged(val qualified: ProviderIdentity, val observed: ProviderIdentity) : ProviderRefusal
-    data class Delegation(val observed: DelegationCounts?, val reason: SelfTestEligibility) : ProviderRefusal
+    data class Delegation(val observed: DelegationEvidence?, val reason: SelfTestEligibility) : ProviderRefusal
     data class InvalidOutput(val issue: TensorIssue) : ProviderRefusal
 }
 
@@ -63,7 +63,7 @@ internal sealed interface InvocationResult {
     data class Ok(
         val outputs: Map<String, Tensor>,
         val selection: EncodeSelection.Ready,
-        val delegation: DelegationCounts?,
+        val delegation: DelegationEvidence?,
         val initMs: Long,
         val runMs: Long,
     ) : InvocationResult
@@ -263,7 +263,7 @@ internal class BoundModel internal constructor(
 
 internal data class CheckedOutput(
     val outputs: Map<String, Tensor>,
-    val delegation: DelegationCounts?,
+    val delegation: DelegationEvidence?,
     val initMs: Long,
     val runMs: Long,
     val identity: ProviderIdentity,

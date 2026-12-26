@@ -68,8 +68,8 @@ Each item is one branch and one pull request. Items in the same wave do not touc
 
 | ID | Work | State |
 |---|---|---|
-| W0.1 | Push and merge `feat/handset-flow` (bilingual studio, honest shortfall, spoken guide, PDF receipt) | #290 |
-| W0.2 | Merge the model-runtime stack: #286, then #288 | #286 merged |
+| W0.1 | Push and merge `feat/handset-flow` (bilingual studio, honest shortfall, spoken guide, PDF receipt) | #290 merged |
+| W0.2 | Merge the model-runtime stack: #286, then #288 | Both merged |
 | W0.3 | Stop the hole checker dropping holes it cannot trace | In progress |
 | W0.4 | Delete the 44 merged branches and their worktrees | Needs the owner's yes |
 

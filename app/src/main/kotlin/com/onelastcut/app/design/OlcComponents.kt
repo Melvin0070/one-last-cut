@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
@@ -258,7 +259,7 @@ fun OlcPage(
             520.dp.roundToPx()
         }
     Scaffold(
-        modifier,
+        modifier.imePadding(),
         containerColor = OlcColors.Paper,
         bottomBar = {
             if (pinActions && bottomBar != null) {

@@ -48,6 +48,7 @@ A tailor photographs the customer's cloth once. The phone measures it, reads its
 | [08 Final 30-hour runbook](plans/08-final-30h-runbook.md) | Organiser questions, pre-travel list, hour plan, fallbacks |
 | [10 Round 2 handoff](plans/10-round2-handoff.md) | Current recording scripts, evidence, five links and 16:00 ownership |
 | [13 Evidence index](plans/13-evidence-index.md) | Generated test counts per module and the release APK check; rerun, do not hand-edit |
+| [14 Studio on a handset](plans/14-integrated-studio-handset.md) | What one OnePlus session of the tailor studio showed on 21 Dec, and the acceptance work still open |
 | [15 Audit and plan for the Final](plans/15-audit-and-final-plan.md) | What a 27 Dec audit found, what blocks a credible demo, and the work in order |
 
 ### Research
