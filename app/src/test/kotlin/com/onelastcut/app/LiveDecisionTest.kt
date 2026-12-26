@@ -1,5 +1,6 @@
 package com.onelastcut.app
 
+import com.onelastcut.core.model.Budget
 import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
@@ -10,6 +11,7 @@ import com.onelastcut.core.model.SolvePiece
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Verdict
+import com.onelastcut.core.solver.BitLayoutSolver
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -109,5 +111,31 @@ class LiveDecisionTest {
         val blocked = LiveRectangle(problem.copy(cloth = rectangle(500, 250), flaws = listOf(rectangle(150, 250))))
         val layout = assertNotNull(blocked.columns()).layout
         assertTrue(layout.placements.all { it.at.x.value >= 150_000L })
+    }
+
+    @Test
+    fun `size refusals are never above a size where the full search still finds a fit`() = runBlocking<Unit> {
+        val turned = setOf(Turn.DEG_0, Turn.DEG_180)
+        fun point(x: Long, y: Long) = PointUm(Um(x * 1000), Um(y * 1000))
+        fun box(length: Long, width: Long) =
+            PolygonUm(listOf(point(0, 0), point(length, 0), point(length, width), point(0, width)))
+        // Two wedges make a rectangle only when one of them is turned, the tightest case for the area bound.
+        val wedge = PolygonUm(listOf(point(0, 0), point(200, 0), point(0, 100)))
+        val pieces = List(4) { SolvePiece(PieceId("piece$it"), wedge, turned, emptyList(), null, null) }
+        var fits = 0
+        for (length in 60L..500L step 40) {
+            for (width in 60L..500L step 40) {
+                val problem = Problem(
+                    box(length, width), emptyList(), List(4) { Um(10_000) }, emptyList(), emptyList(),
+                    PrintRepeat.None, pieces, Um(3000), Um(10_000), emptyList(),
+                )
+                val result = BitLayoutSolver().decide(problem, Budget(20_000, 200_000))
+                if (result is Verdict.Fits) {
+                    fits++
+                    assertNull(LiveRectangle(problem).shortfall(), "$length x $width fits")
+                }
+            }
+        }
+        assertTrue(fits > 0)
     }
 }
