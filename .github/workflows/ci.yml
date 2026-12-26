@@ -40,6 +40,9 @@ jobs:
       - name: Handset evidence collector tests
         run: python3 -m unittest discover -s tools -p test_camera_handset.py
 
+      - name: Model export layout tests
+        run: python3 -m unittest tools.models.test_abi tools.models.test_fixture
+
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.6'

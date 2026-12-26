@@ -83,3 +83,17 @@ Onest and Anek Devanagari variable fonts from Google Fonts, SIL Open Font Licens
 
 - https://github.com/google/fonts/tree/main/ofl/onest
 - https://github.com/google/fonts/tree/main/ofl/anekdevanagari
+
+## Desktop model export only
+
+Used by `tools/models/` on a development machine. Nothing in this section ships in the app, and no model is pinned: "Models" above stays empty until an export is approved.
+
+| Name | Id | Version | Licence | URL | Used for |
+|---|---|---|---|---|---|
+| MobileSAM source and weights | `ChaoningZhang/MobileSAM` at `f706ad9c4eb7f219c00d9050e46328518ffb65d2`, `weights/mobile_sam.pt` | commit-pinned | Apache-2.0 | https://github.com/ChaoningZhang/MobileSAM | Source model for the export; the prompt embedding follows its vendored segment-anything code (Apache-2.0, Meta Platforms) |
+| PyTorch | `torch` | 2.16.0 | Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT and Zlib, per the wheel metadata | https://pypi.org/project/torch/2.16.0/ | Loads and traces the source model |
+| timm | `timm` | 1.0.32 | Apache-2.0 | https://pypi.org/project/timm/1.0.32/ | Layers the MobileSAM encoder imports |
+| LiteRT Torch | `litert-torch` | 0.12.0 | Apache-2.0 | https://pypi.org/project/litert-torch/0.12.0/ | Converts the traced modules to `.tflite`; brings its own dependency tree |
+| LiteRT Python runtime | `ai-edge-litert` | 2.5.0 | Apache-2.0 | https://pypi.org/project/ai-edge-litert/2.5.0/ | Reads back the converted files on the laptop CPU |
+| NumPy | `numpy` | 2.4.6 | BSD-3-Clause; bundled terms: 0BSD, MIT, Zlib, CC0-1.0 | https://pypi.org/project/numpy/2.4.6/ | Compares converted outputs with the source |
+| Pillow | `pillow` | 13.0.0 | MIT-CMU | https://pypi.org/project/pillow/13.0.0/ | Reads and resizes the cloth crop for the reference tensors |
