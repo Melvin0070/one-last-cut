@@ -10,7 +10,10 @@ plugins {
 android {
     namespace = "com.onelastcut.app"
     sourceSets.named("test") { resources.srcDir(rootProject.file("testdata/scenes")) }
-    if (providers.gradleProperty("olc.enableLiteRtCpu").map { it.toBooleanStrict() }.getOrElse(false)) {
+    fun optIn(name: String) = providers.gradleProperty(name).map { it.toBooleanStrict() }.getOrElse(false)
+    if (optIn("olc.enableLiteRtGpu")) {
+        sourceSets.named("debug") { manifest.srcFile("src/litertGpu/AndroidManifest.xml") }
+    } else if (optIn("olc.enableLiteRtCpu")) {
         sourceSets.named("debug") { manifest.srcFile("src/litertCpu/AndroidManifest.xml") }
     }
     defaultConfig {

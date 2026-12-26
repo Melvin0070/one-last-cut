@@ -45,8 +45,8 @@ internal interface LiteRtInterpreter : AutoCloseable {
     /** The options in effect, in a stable form: a change between self-test and capture refuses the run. */
     val configuration: String
 
-    /** Nodes this graph handed to the delegate, read after partitioning. Null when the runtime cannot say. */
-    val delegation: DelegationCounts?
+    /** Where this graph ran, read after it was partitioned. Null when the runtime cannot say. */
+    val delegation: DelegationEvidence?
     val inputs: List<LiteRtTensor>
     val outputs: List<LiteRtTensor>
     fun run(inputs: Array<Any>, outputs: Map<Int, ByteBuffer>)

@@ -17,13 +17,18 @@ internal fun bundledLiteRtCpuBinder(
     contract: InferenceContract,
 ): LiteRtBinder = LiteRtBinder(dispatcher, monotonicMillis, contract, mapOf(Backend.CPU to ::openBundledInterpreter))
 
-private fun openBundledInterpreter(model: ByteBuffer): LiteRtInterpreter {
+internal fun bundledRuntimeBuild(): String {
     val runtime = nativeCall(LiteRtFault.RuntimeUnavailable) {
         // TensorFlowLite.init() alone also probes a GMS client JNI library. Require the bundled library first.
         System.loadLibrary("LiteRt")
         TensorFlowLite.runtimeVersion(FROM_APPLICATION_ONLY)
     }
     if (runtime.isBlank()) throw LiteRtFailure(LiteRtFault.RuntimeUnavailable)
+    return runtime
+}
+
+internal fun openBundledInterpreter(model: ByteBuffer): LiteRtInterpreter {
+    val runtime = bundledRuntimeBuild()
     val options = Interpreter.Options()
         .setRuntime(FROM_APPLICATION_ONLY)
         .setNumThreads(1)
@@ -35,7 +40,7 @@ private class BundledInterpreter(private val interpreter: Interpreter, override 
     LiteRtInterpreter {
     override val delegateBuild: String? = null
     override val configuration = "bundled CPU; one thread; XNNPACK requested; no external delegates"
-    override val delegation: DelegationCounts? = null
+    override val delegation: DelegationEvidence? = null
     override val inputs: List<LiteRtTensor>
         get() = List(interpreter.inputTensorCount) { interpreter.getInputTensor(it).descriptor() }
     override val outputs: List<LiteRtTensor>

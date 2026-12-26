@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.npu" tools:node="remove" />
+    <application>
+        <activity android:name=".DebugPreviewActivity" android:exported="false" />
+        <!-- The GPU build may load the phone's OpenCL driver and no other vendor library. -->
+        <uses-native-library tools:node="removeAll" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+    </application>
+</manifest>

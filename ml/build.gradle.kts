@@ -2,13 +2,19 @@ plugins {
     alias(libs.plugins.android.library)
 }
 
-val enableLiteRtCpu = providers.gradleProperty("olc.enableLiteRtCpu").map { it.toBooleanStrict() }.orElse(false)
+fun optIn(name: String) = providers.gradleProperty(name).map { it.toBooleanStrict() }.getOrElse(false)
+
+val enableLiteRtGpu = optIn("olc.enableLiteRtGpu")
+
+// The GPU adapter binds next to the CPU one, so it brings the CPU adapter with it.
+val enableLiteRtCpu = optIn("olc.enableLiteRtCpu") || enableLiteRtGpu
 
 android {
     namespace = "com.onelastcut.ml"
-    if (enableLiteRtCpu.get()) {
+    if (enableLiteRtCpu) {
         sourceSets.named("debug") {
             kotlin.directories.add("src/litertCpu/kotlin")
+            if (enableLiteRtGpu) kotlin.directories.add("src/litertGpu/kotlin")
         }
     }
 }
@@ -16,10 +22,13 @@ android {
 dependencies {
     api(project(":core:model"))
 
-    if (enableLiteRtCpu.get()) {
-        // The Interpreter classes use only these two artifacts. Do not expose the CompiledModel dependency tree.
+    if (enableLiteRtCpu) {
+        // Name each artifact; do not take the published dependency tree.
         debugImplementation(libs.litert.runtime) { isTransitive = false }
         debugImplementation(libs.litert.api) { isTransitive = false }
+    }
+    if (enableLiteRtGpu) {
+        debugImplementation(libs.litert.gpu) { isTransitive = false }
     }
 
     testImplementation(testFixtures(project(":core:model")))

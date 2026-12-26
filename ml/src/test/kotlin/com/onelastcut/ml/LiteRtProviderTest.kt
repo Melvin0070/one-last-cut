@@ -175,6 +175,18 @@ class LiteRtProviderTest {
     }
 
     @Test
+    fun `a backend that reports full acceleration without counts is eligible and logs no counts`() = runTest {
+        val binder = binder(
+            Backend.GPU to { FakeInterpreter(Backend.GPU, FullyAccelerated) },
+            Backend.CPU to { FakeInterpreter() },
+        )
+        val model = assertIs<BindResult.Ready>(binder.bind(asset, fixture)).model
+        assertEquals(Backend.GPU, model.report.chosen)
+        val output = assertIs<InvocationResult.Ok>(model.invoke(fixture.inputs))
+        assertEquals(FullyAccelerated, output.delegation)
+    }
+
+    @Test
     fun `an unsupported chip skips the NPU without opening it`() = runTest {
         var npuOpens = 0
         val binder = binder(
@@ -208,7 +220,8 @@ class LiteRtProviderTest {
 
     private class FakeInterpreter(
         backend: Backend = Backend.CPU,
-        override var delegation: DelegationCounts? = if (backend == Backend.CPU) null else DelegationCounts(10, 10),
+        override var delegation: DelegationEvidence? =
+            if (backend == Backend.CPU) null else DelegationCounts(10, 10),
         override val delegateBuild: String? = if (backend == Backend.CPU) null else "synthetic $backend delegate",
     ) : LiteRtInterpreter {
         override val runtimeBuild = "synthetic test boundary"

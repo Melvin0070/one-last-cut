@@ -60,6 +60,8 @@ class SelfTestEligibilityTest {
             assertEquals(SelfTestEligibility.Eligible, accelerated(backend, largeCounts))
             assertEquals(SelfTestEligibility.PartialDelegation, accelerated(backend, DelegationCounts(899, 1000)))
             assertEquals(SelfTestEligibility.DelegationUnavailable, accelerated(backend, null))
+            assertEquals(SelfTestEligibility.Eligible, accelerated(backend, FullyAccelerated))
+            assertEquals(SelfTestEligibility.PartialDelegation, accelerated(backend, NotFullyAccelerated))
             for (counts in listOf(DelegationCounts(0, 0), DelegationCounts(-1, 10), DelegationCounts(11, 10))) {
                 assertEquals(SelfTestEligibility.InvalidDelegation, accelerated(backend, counts))
             }
@@ -68,6 +70,6 @@ class SelfTestEligibilityTest {
 
     private fun cpu(match: ReferenceMatch?) = assessSelfTest(verified, Backend.CPU, match, null)
 
-    private fun accelerated(backend: Backend, counts: DelegationCounts?) =
+    private fun accelerated(backend: Backend, counts: DelegationEvidence?) =
         assessSelfTest(verified, backend, ReferenceMatch.Encoder(1.0), counts)
 }
