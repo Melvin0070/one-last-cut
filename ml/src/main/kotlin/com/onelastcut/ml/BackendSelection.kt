@@ -18,7 +18,7 @@ internal data class SelfTestAsset(val model: ModelId, val trustedPin: Sha256?, v
 
 internal data class TrialEvidence(
     val reference: ReferenceMatch?,
-    val delegation: DelegationCounts?,
+    val delegation: DelegationEvidence?,
     val identity: ProviderIdentity? = null,
 )
 

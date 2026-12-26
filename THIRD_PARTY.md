@@ -8,6 +8,7 @@ Every library, build plugin and model this repository uses. Add the row in the c
 |---|---|---|---|---|---|
 | LiteRT Android implementation | `com.google.ai.edge.litert:litert` | 2.5.0 | Apache-2.0 and bundled notices | https://ai.google.dev/edge/litert | Opt-in debug-only local CPU Interpreter |
 | LiteRT Android API | `com.google.ai.edge.litert:litert-api` | 2.5.0 | Apache-2.0 and bundled notices | https://ai.google.dev/edge/litert | Opt-in debug-only Interpreter and tensor ABI types |
+| LiteRT Android GPU accelerator | `com.google.ai.edge.litert:litert-gpu` | 2.5.0 | Apache-2.0 and bundled notices | https://ai.google.dev/edge/litert | Opt-in debug-only GPU step through `CompiledModel` |
 | Kotlin coroutines (core) | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines | Structured concurrency; `Flow` in the module contracts |
 | Kotlin coroutines (Android) | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines | Main dispatcher |
 | kotlinx.serialization (core) | `org.jetbrains.kotlinx:kotlinx-serialization-core` | 1.13.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.serialization | Serialisable contract types |

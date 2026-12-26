@@ -6,7 +6,7 @@ androidTargetSdk = "36"
 androidCompileSdk = "37"
 androidCompileSdkMinor = "1"   # Compose BOM 2026.12.00 needs 37.1 or later
 androidBuildTools = "36.0.0"
-litert = "2.5.0"   # T-510. Exact Google Maven release for the opt-in CPU adapter.
+litert = "2.5.0"   # T-510, T-514. Exact Google Maven release for the opt-in CPU and GPU adapters.
 
 coroutines = "1.11.0"
 serialization = "1.13.0"
@@ -33,6 +33,7 @@ kotest = "6.2.7"   # T-101. io.kotest:kotest-property only, not its runner (deci
 opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
 litert-runtime = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 litert-api = { module = "com.google.ai.edge.litert:litert-api", version.ref = "litert" }
+litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
 room-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
