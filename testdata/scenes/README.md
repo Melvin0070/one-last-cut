@@ -22,7 +22,9 @@ tools/.venv/bin/python tools/scenes/golden.py          # rewrite
 tools/.venv/bin/python tools/scenes/golden.py --check  # what CI runs
 ```
 
-`--check` compares `truth.json` exactly and pixels and corners within small
-tolerances, because PNG and float bytes are only reproducible on one platform.
+`--check` compares `truth.json` exactly: the generator computes it without
+platform floating-point routines, so its bytes are the same everywhere. Pixels
+and corners are compared within small tolerances, because OpenCV's rendering
+and detection are only byte-reproducible on one platform.
 The JVM test bounds are regression ceilings recorded with the values observed
 when they were added, not accuracy claims.

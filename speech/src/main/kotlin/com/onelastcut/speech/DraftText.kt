@@ -60,6 +60,14 @@ internal val draftTexts: Map<String, Pair<String, String>> = mapOf(
         "Bust is outside the bust point table. Place the dart by hand." to
             "बस्ट, बस्ट पॉइंट टेबल से बाहर है। डार्ट हाथ से लगाइए।"
         ),
+    "draft.apex_distance" to (
+        "The distance between bust points does not fit the bust, waist and shoulder. Check it." to
+            "बस्ट पॉइंट के बीच की दूरी बस्ट, वेस्ट और शोल्डर से मेल नहीं खाती। नाप जाँचिए।"
+        ),
+    "draft.apex_height" to (
+        "Shoulder to bust point does not fit the armhole and blouse length. Check it." to
+            "शोल्डर से बस्ट पॉइंट का नाप आर्महोल और ब्लाउज़ की लंबाई से मेल नहीं खाता। नाप जाँचिए।"
+        ),
     "draft.nudge.large" to (
         "This adjustment moves a point more than 2 inches. Check it before cutting." to
             "यह बदलाव पॉइंट को 2 इंच से ज़्यादा हिलाता है। काटने से पहले जाँचिए।"

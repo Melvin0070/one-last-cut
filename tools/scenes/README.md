@@ -37,7 +37,9 @@ part of the Android build.
   `[u, v, w]ᵀ = H × [x_mm, y_mm, 1]ᵀ` and divide to obtain `(u/w, v/w)` in
   pixels, with x right and y down from the top-left pixel centre. Invert H
   for image-to-table mapping. This is exact continuous scene geometry, not
-  a homography fit to detected or rounded pixels. The tag texel edges
+  a homography fit to detected or rounded pixels. It is solved in exact
+  rational arithmetic and rounded once to doubles, so `truth.json` has the
+  same bytes on every platform. The tag texel edges
   align to the metric square before interpolation. OpenCV's inclusive
   `fillPoly` can paint a terminal row or column of cloth, border band, or
   tag paper up to one 1 mm paint-raster texel beyond its analytic polygon.
