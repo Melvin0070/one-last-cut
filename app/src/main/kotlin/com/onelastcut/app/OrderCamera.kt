@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -81,6 +82,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
             active = false
             owner.lifecycle.removeObserver(observer)
             scope.cancel()
+            session = null
             camera?.close()
             surface = null
             executor.shutdown()
@@ -88,14 +90,14 @@ internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
     }
     Text(
         if (markers) {
-            "Frame T0–T5. Align grain with the rows. Leave 7 cm of bare mat beyond each sheet."
+            stringResource(R.string.live_markers)
         } else {
-            "Frame all four edges. Without markers, enter dimensions by hand."
+            stringResource(R.string.live_frame)
         },
     )
     if (!permitted) {
-        PrimaryAction({ request.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
-        Text("If blocked, enable Camera in Android app settings.")
+        PrimaryAction({ request.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.live_permission)) }
+        Text(stringResource(R.string.live_denied))
         return
     }
     Box(
@@ -106,10 +108,10 @@ internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
         if (state != CameraSessionState.Ready) {
             Text(
                 when (state) {
-                    CameraSessionState.Capturing -> "Taking photo…"
-                    is CameraSessionState.Failed -> "Camera unavailable"
-                    CameraSessionState.Idle -> "Camera stopped"
-                    else -> "Opening camera…"
+                    CameraSessionState.Capturing -> stringResource(R.string.live_taking)
+                    is CameraSessionState.Failed -> stringResource(R.string.live_unavailable)
+                    CameraSessionState.Idle -> stringResource(R.string.live_stopped)
+                    else -> stringResource(R.string.live_opening)
                 },
                 color = Color.White,
             )
@@ -119,7 +121,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
         SecondaryAction({
             failed = false
             session?.start()
-        }) { Text("Restart camera") }
+        }) { Text(stringResource(R.string.live_restart)) }
     } else {
         PrimaryAction({
             val current = session
@@ -131,6 +133,6 @@ internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
                     }
                 }
             }
-        }, enabled = state == CameraSessionState.Ready) { Text("Take photo") }
+        }, enabled = state == CameraSessionState.Ready) { Text(stringResource(R.string.live_take)) }
     }
 }

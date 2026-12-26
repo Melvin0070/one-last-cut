@@ -1,0 +1,41 @@
+package com.onelastcut.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.onelastcut.core.model.Verdict
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal enum class LiveDecision { ROWS, GRID, SHORT, NARROW, AREA, DRAFT, NO_FIT, TIGHT, UNKNOWN }
+
+internal fun gridDecision(result: Verdict): LiveDecision = when (OptionBoardPresenter.tone(result)) {
+    VerdictTone.NO_FIT -> LiveDecision.NO_FIT
+    VerdictTone.TIGHT -> LiveDecision.TIGHT
+    else -> LiveDecision.UNKNOWN
+}
+
+@Composable
+internal fun LiveOption.statusText(): String = stringResource(
+    when (decision) {
+        LiveDecision.ROWS, LiveDecision.GRID -> R.string.live_fits
+        LiveDecision.SHORT, LiveDecision.NARROW, LiveDecision.AREA, LiveDecision.NO_FIT -> R.string.live_no_fit
+        LiveDecision.TIGHT -> R.string.live_tight
+        LiveDecision.DRAFT -> R.string.live_check_size
+        LiveDecision.UNKNOWN -> R.string.live_undecided
+    },
+)
+
+@Composable
+internal fun LiveOption.adviceText(): String = when (decision) {
+    LiveDecision.GRID, LiveDecision.ROWS -> {
+        val path = stringResource(if (decision == LiveDecision.GRID) R.string.live_grid else R.string.live_columns)
+        if (remainingMm < 0) path else stringResource(R.string.live_remaining, path, remainingMm)
+    }
+    LiveDecision.SHORT -> stringResource(R.string.live_short, minimumMm)
+    LiveDecision.NARROW -> stringResource(R.string.live_narrow, minimumMm)
+    LiveDecision.AREA -> stringResource(R.string.live_area, minimumMm)
+    LiveDecision.DRAFT -> stringResource(R.string.live_draft_refused)
+    LiveDecision.NO_FIT -> stringResource(R.string.live_none)
+    LiveDecision.TIGHT -> stringResource(R.string.live_try_smaller)
+    LiveDecision.UNKNOWN -> stringResource(R.string.live_retry)
+}
