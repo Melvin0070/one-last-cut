@@ -1,5 +1,6 @@
 package com.onelastcut.ml
 
+import android.annotation.SuppressLint
 import android.content.res.AssetManager
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
@@ -42,6 +43,8 @@ internal fun bundledLiteRtGpuBinder(
     ),
 )
 
+// LiteRT 2.5.0 marks disableAutoFallbackToCpu as test-only, but it is the only public way to refuse a silent CPU step.
+@SuppressLint("RestrictedApi")
 private fun openCompiledGpu(model: ByteBuffer, asset: CompiledModelAsset, gpuPackage: String): LiteRtInterpreter {
     val runtime = bundledRuntimeBuild()
     // CompiledModel cannot load from memory. An installed asset cannot change, so equal bytes now mean the runtime

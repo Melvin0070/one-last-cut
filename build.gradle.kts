@@ -30,17 +30,22 @@ val ktlintOptions = mapOf(
     "ktlint_function_naming_ignore_when_annotated_with" to "Composable",
 )
 
+// Excluding on the tree stops Gradle entering these directories. targetExclude walks them to find what to drop,
+// and fails when another task deletes a file under its feet.
+fun sources(pattern: String) = fileTree(rootDir) {
+    include(pattern)
+    exclude("**/build/**", "**/.gradle/**", "**/.kotlin/**")
+}
+
 spotless {
     kotlin {
-        target("**/src/**/*.kt")
-        targetExclude("**/build/**")
+        target(sources("**/src/**/*.kt"))
         ktlint(libs.versions.ktlint.get())
             .editorConfigOverride(ktlintOptions)
             .customRuleSets(listOf(libs.compose.rules.ktlint.get().toString()))
     }
     kotlinGradle {
-        target("*.gradle.kts", "**/*.gradle.kts")
-        targetExclude("**/build/**")
+        target(sources("**/*.gradle.kts"))
         ktlint(libs.versions.ktlint.get()).editorConfigOverride(ktlintOptions)
     }
 }

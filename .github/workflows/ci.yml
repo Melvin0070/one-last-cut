@@ -104,3 +104,29 @@ jobs:
         with:
           name: reports
           path: "**/build/reports/"
+
+  # The model runtimes are behind Gradle properties, so the build job above never compiles them.
+  opt-in:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [Cpu, Gpu]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Install SDK packages
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      - name: Compile, test, lint and check the offline manifest
+        run: ./gradlew -Polc.enableLiteRt${{ matrix.runtime }}=true :ml:testDebugUnitTest :ml:lintDebug :app:checkDebugOfflineManifest
