@@ -1,0 +1,23 @@
+<resources>
+    <string name="guide_front">Front</string>
+    <string name="guide_back">Back</string>
+    <string name="guide_left_sleeve">Left sleeve</string>
+    <string name="guide_right_sleeve">Right sleeve</string>
+    <string name="guide_heading">%1$s · Point %2$d of %3$d</string>
+    <string name="guide_from_left">From left</string>
+    <string name="guide_from_top">From top</string>
+    <string name="guide_measure">%1$s mm</string>
+    <string name="guide_decimal">%1$s point %2$s</string>
+    <string name="guide_reading">%1$s. %2$s millimetres from the left. %3$s millimetres from the top.</string>
+    <string name="guide_direction">Start at the same top left corner. Grain runs to the right.</string>
+    <string name="guide_close">Connect this mark to the first point of this piece.</string>
+    <string name="guide_warning">Outline only. Check curves, darts and seams against the pattern before cutting.</string>
+    <string name="guide_automatic">Read each point aloud</string>
+    <string name="guide_listen">Read aloud</string>
+    <string name="guide_loading">Starting offline speech…</string>
+    <string name="guide_unavailable">Speech unavailable. Read the measurements on screen or try again.</string>
+    <string name="guide_no_voice">No offline voice for this language. Read the measurements on screen or switch language.</string>
+    <string name="guide_upcoming">Upcoming points · %1$s</string>
+    <string name="guide_collapse">Hide upcoming points · %1$s</string>
+    <string name="guide_preview">%1$d. From left %2$s mm · From top %3$s mm</string>
+</resources>

@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.onelastcut.core.model.BorderChoice
@@ -41,7 +42,13 @@ internal fun OrderEntryForm(entry: OrderEntryState, onEdit: (OrderEntryState) ->
             Column {
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { if (it.length <= 8) onEdit(entry.copy(values = entry.values + (field to it))) },
+                    onValueChange = {
+                        if (it.length <=
+                            8
+                        ) {
+                            onEdit(entry.copy(values = entry.values + (field to it.asciiDigits())))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                     label = { Text(stringResource(R.string.order_field_inches, stringResource(field.label))) },
                     isError = error != null,
@@ -54,7 +61,7 @@ internal fun OrderEntryForm(entry: OrderEntryState, onEdit: (OrderEntryState) ->
                             }
                         }
                     },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                     singleLine = true,
                 )
                 if (focused) {

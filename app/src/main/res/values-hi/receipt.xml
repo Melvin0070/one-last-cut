@@ -1,0 +1,23 @@
+<resources>
+    <string name="receipt_save">मंज़ूरी की PDF सहेजें</string>
+    <string name="receipt_notice">PDF में लेआउट, कपड़े का माप और आस्तीन की लंबाई होगी। ऑर्डर का नाम, फ़ोटो और बाकी माप शामिल नहीं हैं। ऑर्डर मिटाने पर भी सहेजी गई PDF रहेगी।</string>
+    <string name="receipt_saving">मंज़ूरी सहेजी जा रही है…</string>
+    <string name="receipt_saved">मंज़ूरी की PDF सहेजी गई</string>
+    <string name="receipt_failed">PDF सहेजी नहीं जा सकी। खाली जगह जाँचकर दोबारा कोशिश करें।</string>
+    <string name="receipt_unavailable">मंज़ूरी की पुष्टि नहीं हो सकी। ऑर्डर दोबारा खोलकर लेआउट जाँचें।</string>
+    <string name="receipt_code">लेआउट कोड · %1$s</string>
+    <string name="receipt_title">लेआउट की मंज़ूरी</string>
+    <string name="receipt_time">इस फ़ोन पर मंज़ूरी · %1$s</string>
+    <string name="receipt_garment">डार्ट वाला ब्लाउज़ · %1$s इंच की आस्तीन</string>
+    <string name="receipt_change">आस्तीन %1$s इंच से घटाकर %2$s इंच की गई</string>
+    <string name="receipt_original">आस्तीन की लंबाई पहले जैसी रखी गई</string>
+    <string name="receipt_cloth">ताने की दिशा में %1$s मिमी × चौड़ाई %2$s मिमी · एक परत</string>
+    <string name="receipt_orientation">ताना दाईं ओर · केवल समझने के लिए</string>
+    <string name="receipt_manual">दर्ज़ी ने हाथ से लिए माप की पुष्टि की</string>
+    <string name="receipt_scan">दर्ज़ी ने कैमरे के अनुमान की पुष्टि की</string>
+    <string name="receipt_corrected">दर्ज़ी ने कैमरे के अनुमान में सुधार किया</string>
+    <string name="receipt_basis">दर्ज माप पर जाँच · किनारे पर %1$s मिमी · टुकड़ों में %2$s मिमी दूरी</string>
+    <string name="receipt_check">काटने से पहले कपड़ा और पैटर्न जाँचें।</string>
+    <string name="receipt_limit">यह फ़ोन पर टैप और घड़ी का रिकॉर्ड है। पहचान सत्यापित नहीं है।</string>
+    <string name="receipt_compare">One Last Cut में ऑर्डर खोलकर लेआउट और कोड मिलाएँ।</string>
+</resources>

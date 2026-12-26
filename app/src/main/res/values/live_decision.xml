@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_fits">Verified fit</string>
+    <string name="live_no_fit">No fit · flat layout</string>
+    <string name="live_tight">Too tight on grid</string>
+    <string name="live_check_size">Check measurements</string>
+    <string name="live_undecided">Undecided</string>
+    <string name="live_grid">10 mm grid search</string>
+    <string name="live_columns">Column layout</string>
+    <string name="live_remaining">%1$s · %2$d mm left along the grain after the edge margin.</string>
+    <string name="live_short">One piece alone needs at least %1$d mm along the grain, including margins. Check the length.</string>
+    <string name="live_narrow">One piece alone needs at least %1$d mm across the grain, including margins. Check the width.</string>
+    <string name="live_area">At this width the pieces need at least %1$d mm of length by area alone. Allow more for gaps and curves.</string>
+    <string name="live_draft_refused">Could not draw all four pieces. Check the blouse and sleeve measurements against the pattern.</string>
+    <string name="live_none">The four pieces cannot fit together with these grain and margin rules. Try a shorter sleeve or more cloth.</string>
+    <string name="live_try_smaller">No safe layout on the 10 mm grid. A finer placement may work. Check by hand or try a shorter sleeve.</string>
+    <string name="live_retry">The search did not verify a layout. Check again or lay out the paper pattern before cutting.</string>
+</resources>

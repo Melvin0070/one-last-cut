@@ -176,7 +176,13 @@ private fun studioType(resource: Int): Typography {
 fun OlcTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = Colors,
-        typography = if (androidx.compose.ui.text.intl.Locale.current.language == "hi") Hindi else Latin,
+        typography = if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language ==
+            "hi"
+        ) {
+            Hindi
+        } else {
+            Latin
+        },
         shapes = Shapes(
             extraSmall = OlcShapes.chip,
             small = OlcShapes.chip,
