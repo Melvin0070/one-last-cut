@@ -44,8 +44,30 @@ data class HoleCandidate(
     val verdict: HoleVerdict,
 )
 
-/** Detector-local provenance for the run log. `decodes` counts point decodes requested. */
-data class HoleCheckLog(val candidates: Int, val decodes: Int, val unavailableDecodes: Int, val elapsedMs: Long)
+sealed interface HoleCheckResult {
+    data class Checked(val candidates: List<HoleCandidate>) : HoleCheckResult
+
+    sealed interface Refusal : HoleCheckResult {
+        val action: String
+    }
+
+    /** A hole-sized region has no simple outline. Going on without it could place a piece over a real cut-out. */
+    data object UntraceableHole : Refusal {
+        override val action = "Lay every cut-out flat and open, then retake the photo, or trace the cloth manually."
+    }
+}
+
+/**
+ * Detector-local provenance for the run log. `decodes` counts point decodes requested. When [untraceableHole]
+ * is true the check stopped there, and the counts cover only the candidates before it.
+ */
+data class HoleCheckLog(
+    val candidates: Int,
+    val decodes: Int,
+    val unavailableDecodes: Int,
+    val elapsedMs: Long,
+    val untraceableHole: Boolean = false,
+)
 
 /**
  * Section 3.5 of the cloth-reading architecture. [decode] runs one point-prompt decode and returns a mask the
@@ -55,7 +77,7 @@ class HoleChecker(
     private val record: (HoleCheckLog) -> Unit,
     private val decode: ((HolePrompt) -> BooleanArray?)? = null,
 ) {
-    fun check(crop: ReadingCrop): List<HoleCandidate> {
+    fun check(crop: ReadingCrop): HoleCheckResult {
         val start = TimeSource.Monotonic.markNow()
         val w = crop.width
         val h = crop.height
@@ -67,6 +89,15 @@ class HoleChecker(
         val result = ArrayList<HoleCandidate>()
         var decodes = 0
         var unavailable = 0
+        fun log(untraceableHole: Boolean) = record(
+            HoleCheckLog(
+                result.size,
+                decodes,
+                unavailable,
+                start.elapsedNow().inWholeMilliseconds,
+                untraceableHole,
+            ),
+        )
         for (seed in labels.indices) {
             if (labels[seed].toInt() != 0) continue
             val count = mask.flood(labels, seed, 0, 4)
@@ -74,6 +105,12 @@ class HoleChecker(
             val pixels = IntArray(count) { mask.queue[it] }
             val holeMask = BooleanArray(w * h)
             pixels.forEach { holeMask[it] = true }
+            val traceMask = ByteArray(w * h) { if (holeMask[it]) 0 else 1 }
+            val outline = mask.trace(traceMask, pixels.min(), hole = true)
+            if (outline == null) {
+                log(untraceableHole = true)
+                return HoleCheckResult.UntraceableHole
+            }
             val interior = erode(holeMask, w, h, ERODE_PX).let { e -> pixels.filter { e[it] } }
             val sample = interior.ifEmpty { pixels.toList() }
             val deltaE = if (background == null) {
@@ -107,12 +144,10 @@ class HoleChecker(
                     }
                 }
             }
-            val traceMask = ByteArray(w * h) { if (holeMask[it]) 0 else 1 }
-            val outline = mask.trace(traceMask, pixels.min(), hole = true) ?: continue
             result += HoleCandidate(outline, count * PIXEL_MM2, prompt, verdict)
         }
-        record(HoleCheckLog(result.size, decodes, unavailable, start.elapsedNow().inWholeMilliseconds))
-        return result
+        log(untraceableHole = false)
+        return HoleCheckResult.Checked(result)
     }
 
     private fun erode(mask: BooleanArray, w: Int, h: Int, r: Int): BooleanArray = BooleanArray(mask.size) { i ->
