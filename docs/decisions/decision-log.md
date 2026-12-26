@@ -10,7 +10,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0002 | Offline only in version 1: no internet permission, no account, no server | Accepted |
 | 0003 | Six surveyed AprilTag 36h11 markers; a homography per photo | Accepted |
 | 0004 | CameraX, main camera, about 12 MP, gated auto-shutter, angled hold | Accepted; thresholds Proposed |
-| 0005 | LiteRT with one model file and an NPU → GPU → CPU chain, self-tested and logged | Accepted; amended 18 Dec |
+| 0005 | LiteRT with one model file and an NPU → GPU → CPU chain, self-tested and logged | Accepted; amended 18 Dec; amendment proposed 26 Dec |
 | 0006 | MobileSAM for cloth reading, prompted by the marker frame, with classic edge refinement | Proposed until the outline gate passes; amended 18 Dec |
 | 0007 | Guard band from measurement, not assumption | Accepted |
 | 0008 | Complete raster search on two grids with exact verification, in plain Kotlin | Accepted (amended 17 Dec after R3) |
@@ -73,6 +73,13 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 - **Consequences.** The QNN delegate's redistribution licence must be read. First NPU run is slow while the graph compiles; it is cached.
 - **Revisit when.** An AI Hub profile job on the Final chip shows which delegate version loads, or LiteRT's own NPU path lists the chip.
 - **Amended 18 Dec 2026.** LiteRT 2.5.0 put its Qualcomm work into the newer `CompiledModel` path (cached QNN contexts, on-device compilation), and Google describes that path as the successor to the delegate. Its supported-chip list still stops at the 8 Elite Gen 5 (SM8850) and does not name the Final's chip. The QNN delegate stays first in the chain. The self-test also tries `CompiledModel` with `Accelerator.NPU` as a probe and records the result, but does not use it for captures. If the probe passes on the loaner at hour 0 and is faster, a one-line switch moves the NPU step to it.
+- **Proposed amendment, 26 Dec 2026. Not accepted; nothing in the app follows it yet.**
+  - **Finding.** LiteRT 2.5.0's Java `Interpreter` has no method that reports delegated or total nodes (checked on the published classes), so the delegate path of this decision cannot apply its own 90% rule without a native shim (cloth-reading spec, open item O1). `CompiledModel` in the same release has `isFullyAccelerated()` and `Options.disableAutoFallbackToCpu()`.
+  - **GPU step.** Move it from the GPU delegate to `CompiledModel` with `Accelerator.GPU`, CPU fallback disabled, using `com.google.ai.edge.litert:litert-gpu` 2.5.0 (Apache-2.0, one native library, no permissions). The step is eligible only when `isFullyAccelerated()` is true. That is stricter than 90%: a graph the GPU takes 95% of is passed over, because a yes or no cannot tell 95% from 50%. The 90% rule stays for any backend that reports counts.
+  - **NPU step. Open.** The `CompiledModel` route does not avoid Qualcomm's runtime. Google's `litert-npu-runtime-qualcomm` 2.5.0 holds only a compiler plugin and a dispatch library; Google's guide fetches Qualcomm's own runtime libraries separately, one set per Hexagon version (v65 to v81 in the guide), and delivers them through Play Feature Delivery. We would have to bundle them in the APK, since the app is offline (0002). Both routes therefore need Qualcomm's libraries and their licence read, and the Final chip's Hexagon version is still not public. Until the licence is read the NPU step stays as decided above.
+  - **Run log.** `InferenceFacts` and `BackendTrial` keep their fields. When a backend reports full acceleration without counts, `nodesDelegated` and `nodesTotal` are 0 and `delegateStatus` is `ok:fully_accelerated`. This widens the meaning of `delegateStatus` in `core/model`. `OrderRunLog` in `:app` tests for `ok` exactly and must change with it, so this part touches three modules.
+  - **Model loading.** `CompiledModel` loads from an asset or a file path, not from memory. The pin would be checked on the packaged asset's stream and the same asset then loaded by name. An installed APK's assets cannot change, but this is weaker than today's CPU path, which hashes the very buffer it hands to the runtime.
+  - **Cost.** `CompiledModel` names tensors by signature, which may differ from the `Interpreter`'s tensor names for the same file; the contract may need one name set per route. Not checked on any device.
 
 ## 0006 MobileSAM for cloth reading, with classic edge refinement
 
