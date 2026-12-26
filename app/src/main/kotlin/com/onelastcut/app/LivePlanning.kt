@@ -161,22 +161,19 @@ internal object LivePlanning {
         return verified(problem, option.fit ?: return null)
     }
 
-    private fun problem(input: TapeInput, shorter: Boolean): Problem? {
+    internal fun problem(input: TapeInput, shorter: Boolean): Problem? {
         val order = input.order(shorter) ?: return null
         val draft = drafter.draft(order) as? DraftResult.Drafted ?: return null
         val pieces = draft.pieces.associateBy { it.id.value }
         if (pieces.size != 4 || draft.pieces.size != 4) return null
         val halves = listOf("front", "back").map { id ->
             val piece = pieces[id] ?: return null
-            val turns = piece.turns intersect setOf(Turn.DEG_0, Turn.DEG_180)
-            (draftFoldHalf(piece, emptyList(), turns, emptyList()) as? FoldInput.Ready)?.value ?: return null
+            (draftFoldHalf(piece, emptyList(), piece.turns, emptyList()) as? FoldInput.Ready)?.value ?: return null
         }
-        // A single layer needs both sleeves, with a common turn. The bodices must be unfolded before solving.
-        val turns = setOf(Turn.DEG_0)
-        val pair = draftFoldPair(
-            pieces["sleeve_r"] ?: return null, pieces["sleeve"] ?: return null,
-            turns, turns, emptyList(), emptyList(),
-        ) as? FoldInput.Ready ?: return null
+        val twin = pieces["sleeve_r"] ?: return null
+        val sleeve = pieces["sleeve"] ?: return null
+        val pair = draftFoldPair(twin, sleeve, twin.turns, sleeve.turns, emptyList(), emptyList())
+            as? FoldInput.Ready ?: return null
         val x = Um(input.length.toLong() * 1000)
         val y = Um(input.width.toLong() * 1000)
         val zero = Um(0)
@@ -187,9 +184,11 @@ internal object LivePlanning {
                 guard
             },
             listOfNotNull(input.flaw?.buffered(input.length, input.width)), emptyList(), PrintRepeat.None,
-            halves + pair.value.map { it.copy(pairOf = null) }, gap, grid, emptyList(),
+            halves, gap, grid, emptyList(),
         )
-        return (unfoldFlatFoldPieces(stock) as? FoldInput.Ready)?.value
+        val bodices = (unfoldFlatFoldPieces(stock) as? FoldInput.Ready)?.value ?: return null
+        // The pair marks stay, so the solver tries every sleeve turn but keeps the two sleeves on the same one.
+        return bodices.copy(pieces = bodices.pieces + pair.value)
     }
 
     private fun verified(problem: Problem, fit: Verdict.Fits): List<Outline>? {
@@ -203,6 +202,8 @@ internal object LivePlanning {
 
     private fun checkLayout(problem: Problem, layout: Layout): List<Outline>? {
         if (layout.foldLines.isNotEmpty() || layout.stripDepth != null || layout.placements.size != 4) return null
+        val turns = layout.placements.associate { it.pieceId to it.turn }
+        if (problem.pieces.any { it.pairOf != null && turns[it.id] != turns[it.pairOf] }) return null
         val stock = PolygonRegionUm(problem.cloth)
         val flaws = problem.flaws.map { PolygonRegionUm(it) }
         val placed = mutableListOf<PolygonRegionUm>()
