@@ -37,5 +37,35 @@ The tool refuses when the source is at another commit, when `--out` is inside a 
 ## After an export
 
 1. Review the manifest and the source and weight licences; record the sign-off (plan 12, step 1).
-2. Produce the reference tensors from a real, cleared cloth crop on the laptop CPU (plan 12, steps 3 and 4). The random sample here is not a reference fixture.
+2. Produce the reference tensors from a real, cleared cloth crop with `make_reference.py`, below. The random sample here is not a reference fixture.
 3. Only then pin the files, add the `THIRD_PARTY.md` rows for the model, and add its binders to `deviceModelRuntime`.
+
+## Reference tensors (plan 12, steps 3 and 4)
+
+`make_reference.py` runs an exported pair on one cloth crop on the laptop CPU and saves what the first-launch self-test compares each phone backend against (cloth-reading spec 8.3).
+
+**Status, 25 Dec 2026: run on a drawn pattern only; no cloth reference exists.** With `--synthetic` on the export above, the tool wrote all six tensors, a second pass from the crop gave identical bytes, and the candidate with the highest score covered 27% of the input where the drawn rectangle covers 24.5%. That shows the tool and the pair run together. It says nothing about cloth.
+
+```sh
+tools/.venv/bin/python -m tools.models.make_reference --pair /path/to/export --out /path/outside/the/repo \
+    --crop crop.png --box X0 Y0 X1 Y1 --provenance crop.json
+tools/.venv/bin/python -m tools.models.make_reference --pair /path/to/export --out /path/outside/the/repo --synthetic
+python3 -m unittest tools.models.test_fixture
+```
+
+`--crop` is the rectified crop of a real, non-customer cloth, with permission to keep and share it. `--box` is the prompt box in crop pixels. `--provenance` is a JSON file a person fills in; every field is required and the tool cannot check that they are true:
+
+| Field | Holds |
+|---|---|
+| `cleared_by`, `permission` | Who cleared the cloth and crop, and the permission they gave |
+| `captured_on` | Capture date |
+| `calibration_revision`, `rectification_revision` | The revisions that produced the crop |
+| `table_to_crop` | The table-to-crop transform |
+
+It writes `ref_input.bin`, `ref_embed.bin`, `ref_point_coords.bin`, `ref_point_labels.bin`, `ref_mask.bin`, `ref_scores.bin` (little-endian float32, shapes as in the table above) and `reference.json`: one entry per tensor with its SHA-256 and the tensor name it has in each model, both model hashes, the crop's hash and provenance, the preprocessing, the runtime versions, and how the second pass compared. `reference.json` is marked `"approval": "none"`, and `"usable_as_reference": false` for a synthetic run.
+
+Preprocessing, revision 1: RGB in `[0, 1]`, area interpolation so the long side is 1024, aspect kept, anchored top-left, the rest filled with the source's mean colour. The source pads after normalising, which is the same thing; black padding would differ from it. The phone's preprocessing (spec 3.1) must match this revision when it is written, and the spec's step 4 should say so.
+
+The tool refuses when `--out` is inside a git repository, when a model file's hash differs from the export manifest, when the files' own tensors do not bind to the roles the manifest records, when a provenance field is missing, when the box is not inside the crop, when an output is not finite, the embedding is all zero, no candidate has a foreground pixel or a score is outside `[0, 1]`, and when the second pass misses the self-test limits (cosine 0.995, mask IoU 0.98, score error 0.02).
+
+The self-test compares all four candidates. Whether the weakest candidate is stable enough across backends to hold that limit is unknown until a phone runs it.

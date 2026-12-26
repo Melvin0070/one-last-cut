@@ -96,3 +96,4 @@ Used by `tools/models/` on a development machine. Nothing in this section ships 
 | LiteRT Torch | `litert-torch` | 0.12.0 | Apache-2.0 | https://pypi.org/project/litert-torch/0.12.0/ | Converts the traced modules to `.tflite`; brings its own dependency tree |
 | LiteRT Python runtime | `ai-edge-litert` | 2.5.0 | Apache-2.0 | https://pypi.org/project/ai-edge-litert/2.5.0/ | Reads back the converted files on the laptop CPU |
 | NumPy | `numpy` | 2.4.6 | BSD-3-Clause; bundled terms: 0BSD, MIT, Zlib, CC0-1.0 | https://pypi.org/project/numpy/2.4.6/ | Compares converted outputs with the source |
+| Pillow | `pillow` | 13.0.0 | MIT-CMU | https://pypi.org/project/pillow/13.0.0/ | Reads and resizes the cloth crop for the reference tensors |
