@@ -36,7 +36,7 @@ class HoleCheckerTest {
 
     @Test
     fun findsTheCutOutAndFillsTheMotif() {
-        val result = HoleChecker({ logs += it }).check(crop())
+        val result = HoleChecker({ logs += it }).checked(crop())
         assertEquals(3, result.size, "the 25 mm² speck is under 4 cm²")
         val cut = result.single { it.prompt.x < 150 }
         assertIs<HoleVerdict.Confirmed>(cut.verdict)
@@ -54,7 +54,7 @@ class HoleCheckerTest {
         val agree = HoleChecker({}) { p ->
             prompts += p
             BooleanArray(c.width * c.height) { (it % c.width) in 260 until 320 && (it / c.width) in 60 until 120 }
-        }.check(c)
+        }.checked(c)
         assertEquals(1, prompts.size)
         assertEquals(289.5, prompts.single().x)
         val v = agree.single { it.prompt.x > 250 }.verdict
@@ -68,19 +68,59 @@ class HoleCheckerTest {
                     (i / c.width) in 60 until 120
             }
         }
-            .check(c)
+            .checked(c)
         assertIs<HoleVerdict.Filled>(spill.single { it.prompt.x > 250 }.verdict)
     }
 
     @Test
     fun reviewKeepsUndecidedHolesAndHonoursTaps() {
-        val review = HoleReview(HoleChecker({}).check(crop()))
+        val review = HoleReview(HoleChecker({}).checked(crop()))
         assertEquals(1, review.pending.size)
         assertEquals(2, review.kept.size, "an unchecked hole is kept rather than read as cloth")
         review.reject(review.pending.single())
         assertEquals(1, review.kept.size)
         assertTrue(review.pending.isEmpty())
     }
+
+    // Two cloth pixels touching only at a corner leave the hole's outline with no simple polygon there.
+    private fun pinched(holeX: Int): ReadingCrop {
+        val c = crop()
+        for (i in listOf(90 * c.width + holeX, 91 * c.width + holeX + 1)) {
+            c.rgb[i] = CLOTH
+            c.cloth[i] = true
+        }
+        return c
+    }
+
+    @Test
+    fun untraceableCutOutRefusesInsteadOfVanishing() {
+        val result = HoleChecker({ logs += it }).check(pinched(holeX = 60))
+        assertIs<HoleCheckResult.UntraceableHole>(result)
+        assertTrue(result.action.isNotBlank())
+        assertEquals(HoleCheckLog(0, 0, 0, logs.single().elapsedMs, untraceableHole = true), logs.single())
+    }
+
+    @Test
+    fun untraceableInconclusiveHoleRefusesWithoutSpendingADecode() {
+        var decodes = 0
+        val checker = HoleChecker({ logs += it }) {
+            decodes++
+            null
+        }
+        assertIs<HoleCheckResult.UntraceableHole>(checker.check(pinched(holeX = 260)))
+        assertEquals(0, decodes)
+        assertEquals(HoleCheckLog(2, 0, 0, logs.single().elapsedMs, untraceableHole = true), logs.single())
+    }
+
+    // Even a region the colour check would fill is refused: with no outline the tailor could not restore it.
+    @Test
+    fun untraceableMotifRefusesInsteadOfVanishing() {
+        assertIs<HoleCheckResult.UntraceableHole>(HoleChecker({ logs += it }).check(pinched(holeX = 160)))
+        assertTrue(logs.single().untraceableHole)
+    }
+
+    private fun HoleChecker.checked(crop: ReadingCrop): List<HoleCandidate> =
+        assertIs<HoleCheckResult.Checked>(check(crop)).candidates
 
     private companion object {
         const val MAT = 0x232323
