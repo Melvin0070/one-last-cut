@@ -24,6 +24,13 @@ internal data class ScanTable(val bars: List<Mm>, val distances: Map<TagPair, Mm
 @Serializable
 internal data class ImageFraction(val x: Double, val y: Double)
 
+/** The decode that was measured, in sensor orientation. [sample] above 1 means the still was over the memory bound. */
+@Serializable
+internal data class ScanPixels(val width: Int, val height: Int, val sample: Int)
+
+internal const val SCAN_LOW_MEMORY = "Low memory. Use a tape or restart the app."
+internal const val SCAN_UNREADABLE = "Full-size photo unreadable. Nothing was measured. Retake or use a tape."
+
 @Serializable
 internal data class ClothScan(
     val message: String,
@@ -31,7 +38,20 @@ internal data class ClothScan(
     val grain: Int? = null,
     val width: Int? = null,
     val table: ScanTable? = null,
+    val pixels: ScanPixels? = null,
 ) {
+    /** Turns corners found on the unrotated still to match the preview, which is rotated clockwise by [degrees]. */
+    fun turned(degrees: Int) = copy(
+        corners = corners.map {
+            when (degrees) {
+                90 -> ImageFraction(1 - it.y, it.x)
+                180 -> ImageFraction(1 - it.x, 1 - it.y)
+                270 -> ImageFraction(it.y, 1 - it.x)
+                else -> it
+            }
+        },
+    )
+
     fun applyTo(
         input: TapeInput,
     ) = input.copy(length = grain?.toString().orEmpty(), width = width?.toString().orEmpty())
@@ -61,7 +81,9 @@ internal object ClothScanner {
     }
 
     private fun estimate(photo: Bitmap, table: ScanTable?): ClothScan {
-        fun frame() = KitCorners(photo.width, photo.height, pixels(photo))
+        fun frame() = KitCorners(photo.width, photo.height) { y, row ->
+            photo.getPixels(row, 0, photo.width, 0, y, photo.width, 1)
+        }
         val solved = table?.solve() as? SurveyResult.Solved
         if (solved == null) {
             val possible = frame().unscaledOutline()
@@ -115,9 +137,10 @@ internal object ClothScanner {
         val target = region.map { ScanPoint((it.x - left) * 2, (far - it.y) * 2) }
         val warp = Matrix()
         if (!warp.setPolyToPoly(coordinates(source), 0, coordinates(target), 0, 4)) return invalid
-        val heap = Runtime.getRuntime()
-        val available = heap.maxMemory() - heap.totalMemory() + heap.freeMemory()
-        if (w * height * 20L + 32_000_000 > available) return ClothScan("Low memory. Use a tape or restart the app.")
+        val needed = w * height * 20L + 32_000_000
+        // The marker search leaves up to 96 MB of garbage, which the runtime still counts as used until it collects.
+        if (needed > availableHeap()) System.gc()
+        if (needed > availableHeap()) return ClothScan(SCAN_LOW_MEMORY)
         val crop = Bitmap.createBitmap(w, height, Bitmap.Config.ARGB_8888)
         val rgb = try {
             Canvas(crop).drawBitmap(photo, warp, Paint(Paint.FILTER_BITMAP_FLAG))
@@ -138,6 +161,8 @@ internal object ClothScanner {
             (box[1].x - box[0].x).toInt(), (box[2].y - box[1].y).toInt(), table,
         )
     }
+
+    private fun availableHeap() = Runtime.getRuntime().run { maxMemory() - totalMemory() + freeMemory() }
 
     private fun distance(a: ScanPoint, b: ScanPoint) = hypot(a.x - b.x, a.y - b.y)
 

@@ -589,7 +589,8 @@ private fun scanMessage(scan: ClothScan) = stringResource(
         "Show all six markers clearly or enter tape measurements." -> R.string.live_missing_tags
         "Check marker positions and camera angle. Retake or use a tape." -> R.string.live_bad_angle
         "Table outside scan range. Use a tape." -> R.string.live_range
-        "Low memory. Use a tape or restart the app." -> R.string.live_memory
+        SCAN_LOW_MEMORY -> R.string.live_memory
+        SCAN_UNREADABLE -> R.string.live_photo_unreadable
         "Edges unclear. Leave bare mat around all four sides." -> R.string.live_unclear
         "Leave more bare mat around the cloth." -> R.string.live_bare
         "Check for holes or uneven edges. Only plain rectangles are supported." -> R.string.live_holes

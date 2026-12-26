@@ -80,8 +80,28 @@ internal data class LiveTicket(
     fun resume() = if (step == LiveStep.MARK) copy(step = LiveStep.CHECK) else this
 }
 
+internal sealed interface StillDecode {
+    class Ready(val photo: Bitmap, val sample: Int) : StillDecode
+    data object OutOfMemory : StillDecode
+    data object Unreadable : StillDecode
+}
+
+// 64 MB as ARGB. A 12 MP still fits whole, and a 50 MP one becomes 12.5 MP instead of taking 200 MB.
+private const val MAX_SCAN_PIXELS = 16_000_000L
+
+internal fun scanSample(width: Int, height: Int): Int {
+    var sample = 1
+    while ((width / sample).toLong() * (height / sample) > MAX_SCAN_PIXELS) sample *= 2
+    return sample
+}
+
 // A manual tape order has no calibrated survey or homography. Never forge an INTAKE_CAPTURED event.
-internal class TicketFiles(private val root: File) {
+internal class TicketFiles(
+    private val root: File,
+    private val decodeFull: (File, BitmapFactory.Options) -> Bitmap? = { file, options ->
+        BitmapFactory.decodeFile(file.path, options)
+    },
+) {
     // Dynamic defaults (especially the creation clock) must survive a same-millisecond first save.
     private val json = Json { encodeDefaults = true }
 
@@ -142,7 +162,7 @@ internal class TicketFiles(private val root: File) {
         return ticket.revise(LiveStep.CLOTH).copy(photo = photo, input = cleared)
     }
 
-    fun preview(ticket: LiveTicket): Bitmap {
+    private fun verified(ticket: LiveTicket): File {
         val photo = checkNotNull(ticket.photo)
         val file = original(ticket)
         val digest = MessageDigest.getInstance("SHA-256")
@@ -155,8 +175,19 @@ internal class TicketFiles(private val root: File) {
             }
         }
         check(digest.digest().toHexString() == photo.hash)
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, opts)
+        return file
+    }
+
+    private fun bounds(file: File) = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+        BitmapFactory.decodeFile(file.path, this)
+    }
+
+    /** Display only. Measure with [scan]. */
+    fun preview(ticket: LiveTicket): Bitmap {
+        val photo = checkNotNull(ticket.photo)
+        val file = verified(ticket)
+        val opts = bounds(file)
         check(opts.outWidth in 1..8192 && opts.outHeight in 1..8192)
         while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize.coerceAtLeast(1) > 1500) {
             opts.inSampleSize = opts.inSampleSize.coerceAtLeast(1) * 2
@@ -166,6 +197,43 @@ internal class TicketFiles(private val root: File) {
         val rotation = Matrix().apply { postRotate(photo.rotation.toFloat()) }
         return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, rotation, true)
     }
+
+    private fun still(ticket: LiveTicket): StillDecode {
+        val file = verified(ticket)
+        val size = bounds(file)
+        if (size.outWidth !in 1..8192 || size.outHeight !in 1..8192) return StillDecode.Unreadable
+        val sample = scanSample(size.outWidth, size.outHeight)
+        return try {
+            val photo = decodeFull(file, BitmapFactory.Options().apply { inSampleSize = sample })
+            if (photo == null) StillDecode.Unreadable else StillDecode.Ready(photo, sample)
+        } catch (_: OutOfMemoryError) {
+            StillDecode.OutOfMemory
+        }
+    }
+
+    /** Measures the full-size still. A failed decode is the result; the preview is never measured instead. */
+    suspend fun scan(
+        ticket: LiveTicket,
+        table: ScanTable?,
+        read: (Bitmap, ScanTable?) -> ClothScan = ClothScanner::read,
+    ): ClothScan = when (val still = withContext(Dispatchers.IO) { still(ticket) }) {
+        StillDecode.OutOfMemory -> ClothScan(SCAN_LOW_MEMORY)
+        StillDecode.Unreadable -> ClothScan(SCAN_UNREADABLE)
+        is StillDecode.Ready -> {
+            val photo = still.photo
+            val pixels = ScanPixels(photo.width, photo.height, still.sample)
+            try {
+                // Rotating the photo would need a second full-size copy, so the corners are turned instead.
+                withContext(Dispatchers.Default) { read(photo, table) }
+                    .turned(checkNotNull(ticket.photo).rotation).copy(pixels = pixels)
+            } catch (_: OutOfMemoryError) {
+                ClothScan(SCAN_LOW_MEMORY, pixels = pixels)
+            } finally {
+                photo.recycle()
+            }
+        }
+    }
+
     fun removePrevious(ticket: LiveTicket) {
         if (ticket.photo != null) original(ticket).delete()
     }
@@ -316,13 +384,12 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         val old = active?.takeIf { it.step == LiveStep.PHOTO } ?: return
         runTask(R.string.live_photo_error) {
             val next = withContext(Dispatchers.IO) { files.attach(old, image) }
-            val picture = try {
-                withContext(Dispatchers.IO) { files.preview(next) }
+            val (picture, result) = try {
+                withContext(Dispatchers.IO) { files.preview(next) } to files.scan(next, table)
             } catch (failure: Exception) {
                 if (failure !is CancellationException) withContext(Dispatchers.IO) { files.removePrevious(next) }
                 throw failure
             }
-            val result = withContext(Dispatchers.Default) { ClothScanner.read(picture, table) }
             // Once an atomic replacement starts, a readback failure does not imply the old record survived.
             commit(next.copy(scan = result, input = result.applyTo(next.input)))
             preview = picture
@@ -331,10 +398,9 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     }
 
     fun scanAgain() {
-        val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
-        val photo = preview ?: return
+        val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null } ?: return
         runTask(R.string.live_scan_error) {
-            val result = withContext(Dispatchers.Default) { ClothScanner.read(photo, table) }
+            val result = files.scan(item, table)
             val input = draft ?: item.input
             val stale = item.scan?.grain != null && item.scan.applyTo(input) == input
             val revised = if (result.grain != null || stale) result.applyTo(input) else input

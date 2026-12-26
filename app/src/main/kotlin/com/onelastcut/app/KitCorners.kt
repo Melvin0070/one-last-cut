@@ -25,13 +25,21 @@ private val kit = listOf(
     0xff8df1b1ad9bcfffuL, 0xff8b87a1ebbfbbffuL, 0xff879d93a9e3a7ffuL,
 )
 
-internal class KitCorners(private val w: Int, private val h: Int, rgb: IntArray) {
-    private val gray = ByteArray(rgb.size) { i ->
-        val p = rgb[i]
-        (((p shr 16 and 255) * 77 + (p shr 8 and 255) * 150 + (p and 255) * 29) shr 8).toByte()
+// Reads one row at a time, because a full-size still as an IntArray would take another 64 MB of heap.
+internal class KitCorners(private val w: Int, private val h: Int, readRow: (Int, IntArray) -> Unit) {
+    private val gray = ByteArray(w * h).also { gray ->
+        val row = IntArray(w)
+        for (y in 0 until h) {
+            readRow(y, row)
+            for (x in 0 until w) {
+                val p = row[x]
+                gray[y * w + x] =
+                    (((p shr 16 and 255) * 77 + (p shr 8 and 255) * 150 + (p and 255) * 29) shr 8).toByte()
+            }
+        }
     }
-    private val queue = IntArray(rgb.size)
-    private val mask = BooleanArray(rgb.size)
+    private val queue = IntArray(gray.size)
+    private val mask = BooleanArray(gray.size)
     private fun at(i: Int) = gray[i].toInt() and 255
 
     fun unscaledOutline(): List<ImageFraction> {
@@ -152,7 +160,10 @@ internal class KitCorners(private val w: Int, private val h: Int, rgb: IntArray)
     // Fit a line through subpixel light-to-dark crossings, ignoring the printed centre ticks.
     private fun edge(a: ScanPoint, b: ScanPoint): Line? {
         val d = b - a
-        val normal = ScanPoint(-d.y, d.x) * (1 / d.length())
+        // The same blur covers more pixels in a larger photo. A fixed 3 px never reaches clean white and black on a
+        // full-size still, so the fitted side comes out wrong. This looks 6 mm out and 4 mm in, well inside one cell.
+        val reach = (d.length() / 60).coerceAtLeast(1.0)
+        val normal = ScanPoint(-d.y, d.x) * (reach / d.length())
         val samples = mutableListOf<Pair<Double, Double>>()
         val count = d.length().roundToInt()
         for (i in 0 until count) {

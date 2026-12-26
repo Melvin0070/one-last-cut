@@ -122,6 +122,7 @@
     <string name="live_bad_angle">मार्कर और कैमरे का कोण जाँचें। फिर फ़ोटो लें या टेप से नापें।</string>
     <string name="live_range">टेबल स्कैन की सीमा से बाहर है। टेप से नापें।</string>
     <string name="live_memory">मेमोरी कम है। टेप से नापें या ऐप फिर खोलें।</string>
+    <string name="live_photo_unreadable">पूरी फ़ोटो पढ़ी नहीं जा सकी, इसलिए कुछ नहीं नापा गया। फिर से लें या टेप से नापें।</string>
     <string name="live_unclear">किनारे साफ़ नहीं हैं। चारों तरफ़ चटाई खाली छोड़ें।</string>
     <string name="live_bare">कपड़े के चारों ओर ज़्यादा चटाई खाली छोड़ें।</string>
     <string name="live_holes">छेद या असमान किनारे जाँचें। सिर्फ़ सादा आयताकार कपड़ा लें।</string>

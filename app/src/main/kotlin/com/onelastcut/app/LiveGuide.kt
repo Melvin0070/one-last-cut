@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -170,6 +171,7 @@ internal fun LiveGuide(
         Text(stringResource(R.string.marking_locked), color = OlcColors.Negative)
         return
     }
+    KeepScreenOn()
     val context = LocalContext.current
     val default = if (LocalConfiguration.current.locales[0].language == "hi") MarkingLanguage.HI else MarkingLanguage.EN
     var language by remember(default) { mutableStateOf(default) }
@@ -235,6 +237,16 @@ internal fun LiveGuide(
             res.getString(R.string.guide_warning), style = MaterialTheme.typography.bodySmall,
             color = OlcColors.MutedInk,
         )
+    }
+}
+
+// A screen timeout pauses the app, and a pause sends the tailor back to the check before marking.
+@Composable
+private fun KeepScreenOn() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
     }
 }
 
