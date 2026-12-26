@@ -108,6 +108,42 @@ class EdgeRefineTest {
         assertTrue(abs(found - 28.75) < 0.25, "hole left edge: $found")
     }
 
+    @Test
+    fun `admitted mask refines toward a synthetic reference and faint contrast widens uncertainty`() {
+        val size = 144
+        val registration = ModelMaskAdmissionRegistration(size, size)
+        val input = raster(light = { x, y -> if (distance(x, y, 19.25, 50.75) >= 0) 75.0 else 25.0 })
+        val probabilities = FloatArray(size * size) {
+            val x = (it % size + 0.5) * 0.5
+            val y = 72.0 - (it / size + 0.5) * 0.5
+            fixtureProbability(distance(x, y, 20.0, 50.0), 1.5).toFloat()
+        }
+        val candidate = ModelMaskAdmissionCandidate(registration, 1.0, probabilities)
+        val proposal = assertIs<ModelMaskAdmissionResult.Proposal>(
+            ModelMaskAdmission.select(registration, ModelMaskAdmissionBox(24, 24, 120, 120), listOf(candidate)),
+        )
+        val sharp = assertIs<EdgeRefineResult.Estimated>(
+            refineAdmittedMaskEdges(proposal, registration, input.origin, input.lightness, outline),
+        )
+        val faint = assertIs<EdgeRefineResult.Estimated>(
+            refineAdmittedMaskEdges(proposal, registration, input.origin, FloatArray(size * size) { 50f }, outline),
+        )
+        val reference = 19.25
+        val sharpMin = sharp.outer.vertices.minOf { it.x.value }
+        assertTrue(abs(sharpMin - reference) < abs(20.0 - reference))
+        assertEquals(0, faint.audit.accepted)
+        assertEquals(outline.vertices, faint.outer.vertices)
+        assertTrue(faint.outer.uncertainty.minOf { it.value } > sharp.outer.uncertainty.minOf { it.value })
+
+        val differentGrid = ModelMaskAdmissionRegistration(size, size)
+        val unregistered = assertIs<EdgeRefineResult.Retained>(
+            refineAdmittedMaskEdges(proposal, differentGrid, input.origin, input.lightness, outline),
+        )
+        assertEquals(EdgeRefineReason.INPUT, unregistered.reason)
+        assertEquals(outline, unregistered.outer)
+        assertEquals(0, unregistered.audit.sampled)
+    }
+
     private val outline = rectangle(20.0, 50.0)
 
     private fun scene(

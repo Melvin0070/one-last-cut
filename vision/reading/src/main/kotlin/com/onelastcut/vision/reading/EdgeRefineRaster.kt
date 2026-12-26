@@ -7,17 +7,27 @@ import kotlin.math.floor
 import kotlin.math.hypot
 
 /** Registered 0.5 mm raster; origin is the upper-left pixel edge, table y increases upwards. */
-internal class EdgeRefineRaster(
+internal class EdgeRefineRaster private constructor(
     val width: Int,
     val height: Int,
     val origin: PointMm,
     val lightness: FloatArray,
-    val probability: FloatArray,
+    private val probabilitySize: Int,
+    val probabilityAtIndex: (Int) -> Float,
 ) {
+    constructor(width: Int, height: Int, origin: PointMm, lightness: FloatArray, probability: FloatArray) :
+        this(width, height, origin, lightness, probability.size, { probability[it] })
+
+    constructor(origin: PointMm, lightness: FloatArray, candidate: ModelMaskAdmissionCandidate) : this(
+        candidate.registration.width, candidate.registration.height, origin, lightness,
+        if (candidate.hasRaster) checkNotNull(candidate.registration.pixelCount) else 0,
+        candidate::probabilityAtIndex,
+    )
+
     fun validShape(): Boolean {
         val count = width.toLong() * height
         return width in 2..8192 && height in 2..8192 && count <= 12_582_912 &&
-            count == lightness.size.toLong() && count == probability.size.toLong() &&
+            count == lightness.size.toLong() && count == probabilitySize.toLong() &&
             abs(origin.x.value) <= EDGE_COORD_MM && abs(origin.y.value) <= EDGE_COORD_MM
     }
 }
@@ -44,7 +54,7 @@ internal class EdgeRefineSampler(private val raster: EdgeRefineRaster) {
     private fun tap(i: Int) = gaussian.getOrElse(i - 1) { 0.0 }
 
     fun probability(p: EdgeRefineVec): Double? = sample(p) { x, y ->
-        raster.probability[y * raster.width + x].toDouble().takeIf { it in 0.0..1.0 }
+        raster.probabilityAtIndex(y * raster.width + x).toDouble().takeIf { it in 0.0..1.0 }
     }
 
     fun lightness(p: EdgeRefineVec): Double? = sample(p, read = ::light)
