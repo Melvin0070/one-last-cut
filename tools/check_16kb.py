@@ -11,6 +11,7 @@ import zipfile
 
 PAGE = 16 * 1024
 PT_LOAD = 1
+EM_QDSP6 = 164
 
 
 def load_alignments(elf: bytes) -> list[int]:
@@ -21,6 +22,11 @@ def load_alignments(elf: bytes) -> list[int]:
     headers = (phoff + i * phentsize for i in range(phnum))
     return [struct.unpack_from("<Q", elf, at + 48)[0] for at in headers
             if struct.unpack_from("<I", elf, at)[0] == PT_LOAD]
+
+
+def is_hexagon_image(elf: bytes) -> bool:
+    """Qualcomm's NPU skel libraries are 32-bit code for the DSP; the app only hands their path to the driver."""
+    return elf[:4] == b"\x7fELF" and elf[4] == 1 and struct.unpack_from("<H", elf, 18)[0] == EM_QDSP6
 
 
 def main(apks: list[str]) -> int:
@@ -34,7 +40,11 @@ def main(apks: list[str]) -> int:
                     print(f"  FAIL {name}: only arm64-v8a is shipped")
                     bad += 1
                     continue
-                alignments = load_alignments(apk.read(name))
+                elf = apk.read(name)
+                if is_hexagon_image(elf):
+                    print(f"  skip {name}: Hexagon DSP image, never mapped by the Android linker")
+                    continue
+                alignments = load_alignments(elf)
                 ok = bool(alignments) and all(a >= PAGE and a % PAGE == 0 for a in alignments)
                 print(f"  {'ok  ' if ok else 'FAIL'} {name}: load alignment {sorted(set(alignments))}")
                 bad += not ok
