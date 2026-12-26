@@ -42,7 +42,7 @@ internal fun bundledLiteRtGpuBinder(
     ),
 )
 
-private fun openCompiledGpu(model: ByteBuffer, asset: CompiledModelAsset, gpuPackage: String): LiteRtInterpreter {
+internal fun openCompiledGpu(model: ByteBuffer, asset: CompiledModelAsset, gpuPackage: String): LiteRtInterpreter {
     val runtime = bundledRuntimeBuild()
     // CompiledModel cannot load from memory. An installed asset cannot change, so equal bytes now mean the runtime
     // reads what the provider authenticated.

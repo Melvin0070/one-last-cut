@@ -11,7 +11,23 @@ android {
     namespace = "com.onelastcut.app"
     sourceSets.named("test") { resources.srcDir(rootProject.file("testdata/scenes")) }
     fun optIn(name: String) = providers.gradleProperty(name).map { it.toBooleanStrict() }.getOrElse(false)
-    if (optIn("olc.enableLiteRtGpu")) {
+    if (optIn("olc.enableLiteRtNpu")) {
+        sourceSets.named("debug") { manifest.srcFile("src/litertNpu/AndroidManifest.xml") }
+        packaging.jniLibs {
+            // The Hexagon side opens its skel library by file path, so the libraries must be extracted on install.
+            useLegacyPackaging = true
+            // qnn-runtime carries every backend and Hexagon generation, 248 MB. Keep HTP for V81 and V85:
+            // the 8 Elite Gen 5, and the newest set, which is our best reading of the Final's Gen 6.
+            // The shim reaches the delegate through its C entry points, so Qualcomm's own JNI library is unused.
+            excludes += listOf(
+                "**/libQnnGpu.so",
+                "**/libQnnDsp*.so",
+                "**/libQnnHtpV6*.so",
+                "**/libQnnHtpV7*.so",
+                "**/libqnn_delegate_jni.so",
+            )
+        }
+    } else if (optIn("olc.enableLiteRtGpu")) {
         sourceSets.named("debug") { manifest.srcFile("src/litertGpu/AndroidManifest.xml") }
     } else if (optIn("olc.enableLiteRtCpu")) {
         sourceSets.named("debug") { manifest.srcFile("src/litertCpu/AndroidManifest.xml") }
