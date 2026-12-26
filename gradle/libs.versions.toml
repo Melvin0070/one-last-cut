@@ -7,6 +7,7 @@ androidCompileSdk = "37"
 androidCompileSdkMinor = "1"   # Compose BOM 2026.12.00 needs 37.1 or later
 androidBuildTools = "36.0.0"
 litert = "2.5.0"   # T-510, T-514. Exact Google Maven release for the opt-in CPU and GPU adapters.
+qnn = "2.53.0"     # T-514. Exact Maven Central release for the opt-in NPU adapter; names SM8950 and SM8975.
 
 coroutines = "1.11.0"
 serialization = "1.13.0"
@@ -34,6 +35,8 @@ opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
 litert-runtime = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 litert-api = { module = "com.google.ai.edge.litert:litert-api", version.ref = "litert" }
 litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
+qnn-litert-delegate = { module = "com.qualcomm.qti:qnn-litert-delegate", version.ref = "qnn" }
+qnn-runtime = { module = "com.qualcomm.qti:qnn-runtime", version.ref = "qnn" }
 room-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

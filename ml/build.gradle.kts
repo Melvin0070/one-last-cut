@@ -4,17 +4,30 @@ plugins {
 
 fun optIn(name: String) = providers.gradleProperty(name).map { it.toBooleanStrict() }.getOrElse(false)
 
-val enableLiteRtGpu = optIn("olc.enableLiteRtGpu")
+val enableLiteRtNpu = optIn("olc.enableLiteRtNpu")
+
+// The NPU adapter binds the whole chain, so it brings the GPU adapter with it.
+val enableLiteRtGpu = optIn("olc.enableLiteRtGpu") || enableLiteRtNpu
 
 // The GPU adapter binds next to the CPU one, so it brings the CPU adapter with it.
 val enableLiteRtCpu = optIn("olc.enableLiteRtCpu") || enableLiteRtGpu
 
 android {
     namespace = "com.onelastcut.ml"
+    if (enableLiteRtNpu) {
+        // The shim is the only native code we build. It exists in every variant of an NPU opt-in build.
+        ndkVersion = "27.1.12297006"
+        defaultConfig.ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild.cmake {
+            path = file("src/litertNpu/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
     if (enableLiteRtCpu) {
         sourceSets.named("debug") {
             kotlin.directories.add("src/litertCpu/kotlin")
             if (enableLiteRtGpu) kotlin.directories.add("src/litertGpu/kotlin")
+            if (enableLiteRtNpu) kotlin.directories.add("src/litertNpu/kotlin")
         }
     }
 }
@@ -29,6 +42,10 @@ dependencies {
     }
     if (enableLiteRtGpu) {
         debugImplementation(libs.litert.gpu) { isTransitive = false }
+    }
+    if (enableLiteRtNpu) {
+        debugRuntimeOnly(libs.qnn.litert.delegate) { isTransitive = false }
+        debugRuntimeOnly(libs.qnn.runtime) { isTransitive = false }
     }
 
     testImplementation(testFixtures(project(":core:model")))
