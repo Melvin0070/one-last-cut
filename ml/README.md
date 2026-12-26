@@ -2,20 +2,45 @@
 
 ## Backend providers (T-514, in progress)
 
-`LiteRtBinder` takes one opener per backend and runs them in decision 0005 order: `NPU_QNN`, `GPU`, `CPU`. A backend with no opener is reported as unavailable; no other backend's opener stands in for it. Each opener returns a `LiteRtInterpreter`, which reports what the loaded graph actually has: the runtime build, the delegate's own build (none on CPU), the options in effect, and how many nodes the delegate took.
+`LiteRtBinder` takes one opener per backend and runs them in decision 0005 order: `NPU_QNN`, `GPU`, `CPU`. A backend with no opener is reported as unavailable; no other backend's opener stands in for it. Each opener returns a `LiteRtInterpreter`, which reports what the loaded graph actually has: the runtime build, the delegate's build (none on CPU), the options in effect, and where the nodes ran.
+
+Where the nodes ran is one of three reports: node counts, "fully accelerated", or "not fully accelerated". The last two come from a runtime that gives a yes or no and no counts.
 
 What the provider refuses, each with a logged reason:
 
 - a GPU or NPU interpreter with no delegate build, and a CPU interpreter that reports one;
-- a delegate that took under 90% of the nodes, at self-test or on any later capture;
-- a delegate that cannot report its node counts. It is never eligible, because a delegate flag says nothing about where the nodes ran (spec 8.4).
+- a delegate that took under 90% of the nodes, or reports "not fully accelerated", at self-test or on any later capture;
+- a delegate that reports nothing about its nodes. It is never eligible, because a delegate flag says nothing about where the nodes ran (spec 8.4).
 
-**Status, 26 Dec 2026: no GPU or NPU adapter exists.** Only the CPU opener below is real. The GPU and NPU cases are tested on the JVM with synthetic interpreters, which shows the chain's rules and nothing about any phone. Three things are still needed before a delegate can run:
+A run on a backend that reported "fully accelerated" logs 0 of 0 nodes; the log has no field for a yes without counts. Decision 0005's proposed amendment (26 Dec) covers this and is not accepted.
 
-1. The delegate libraries. `com.google.ai.edge.litert:litert-gpu` 2.5.0 is a 6.2 MB Apache-2.0 package. Qualcomm's `qnn-runtime` and `qnn-litert-delegate` 2.53.0 are 84 MB and 0.7 MB, under the "Qualcomm AI Hub Model License", whose redistribution terms have not been read (decision 0005). None is added.
-2. A way to read delegated and total node counts (spec open item O1). The 2.5.0 Java `Interpreter` class has no method for it (checked with `javap` on the published classes). Until it is solved, a real delegate would load, run and be passed over for `partial_delegation`. Two routes, neither chosen:
-   - Keep the `Interpreter` and delegates of decision 0005 and add a small JNI shim over the C API. That is a native build step.
-   - Move the GPU and NPU steps to `CompiledModel`, whose 2.5.0 class has `isFullyAccelerated()` and `isNonCpuFullyAccelerated()`. Those give a yes or no, not counts: "yes" meets the 90% rule, "no" cannot be told from 89%. Its Qualcomm runtime package (`litert-npu-runtime-qualcomm`, 0.6 MB, Apache-2.0) is far smaller than Qualcomm's own; what else it needs on the phone was not checked. Decision 0005 keeps `CompiledModel` as a probe only, so this route needs that decision amended, and `InferenceFacts` records counts, which a yes or no does not fill.
+**Status, 26 Dec 2026: a GPU adapter exists in an opt-in debug build; there is no NPU adapter.** Nothing has run on a phone.
+
+## Opt-in LiteRT GPU adapter
+
+`-Polc.enableLiteRtGpu=true` adds `bundledLiteRtGpuBinder` to `:ml` debug only, together with the CPU adapter below, and `com.google.ai.edge.litert:litert-gpu` 2.5.0 (one native library, Apache-2.0). The app does not call it. It follows the proposed amendment to decision 0005, which is not accepted:
+
+- The GPU step is `CompiledModel` with `Accelerator.GPU` and CPU fallback disabled. A graph the GPU cannot take whole fails to load and the chain moves to CPU.
+- `CompiledModel` loads an asset by name, not from memory. The adapter first compares the asset's bytes with the authenticated buffer, then loads the same asset.
+- `CompiledModel` addresses tensors by signature name (`args_0`, `output_0`), not by the tensor names the `Interpreter` reports. `CompiledModelAsset` carries the mapping.
+- The GPU library reports no version. The delegate build in the log is the pinned package name passed in by the caller, and says so.
+- The opt-in app manifest allows the phone's `libOpenCL.so` and no other vendor library.
+
+Checked on an Android 16 arm64 emulator on 26 Dec 2026, with the unapproved candidate MobileSAM pair and a synthetic reference, through a probe that is not in the repository. The emulator has no OpenCL, so LiteRT used OpenGL:
+
+| Model | GPU step | Chosen | Against the laptop reference |
+|---|---|---|---|
+| Encoder | Refused at load: the GPU took 52 of 775 nodes | CPU | cosine 1.000 |
+| Decoder | Fully accelerated, 385 of 385 nodes | GPU | mask IoU 0.997, score error 0.0008 |
+
+This shows the adapter and the chain work together. It says nothing about the iQOO 16's GPU, where OpenCL may take a different share of the encoder, and it is not a self-test record: the model is not approved and the reference is not a cloth.
+
+## NPU: not started
+
+Qualcomm's libraries are needed on either route. `com.google.ai.edge.litert:litert-npu-runtime-qualcomm` 2.5.0 holds only a compiler plugin and a dispatch library; Google's guide fetches Qualcomm's runtime separately, one set per Hexagon version. Qualcomm's `qnn-runtime` and `qnn-litert-delegate` 2.53.0 on Maven Central are 84 MB and 0.7 MB, under the "Qualcomm AI Hub Model License", whose redistribution terms have not been read (decision 0005). None is added. Still needed:
+
+1. The licence read and a decision on which route the NPU takes.
+2. On the delegate route, a way to read node counts (spec open item O1): the 2.5.0 Java `Interpreter` has no method for it, so it needs a small JNI shim.
 3. A Snapdragon phone, and the approved model pair with its reference tensors.
 
 LiteRT's GPU delegate must be created and run on the same thread, so the binder's dispatcher has to be single-threaded.
@@ -26,4 +51,4 @@ LiteRT's GPU delegate must be created and run on the same thread, so the binder'
 
 There is no approved checked-in `.tflite` and reference pair, so the JVM tests exercise the verified-byte and Interpreter boundary with synthetic doubles. They do not establish a successful Android model load, MobileSAM support, delegated coverage, GPU or NPU execution, or either of the handset reports required by #52.
 
-For an opt-in build, run `./gradlew -Polc.enableLiteRtCpu=true :ml:testDebugUnitTest :app:assembleDebug :app:checkDebugOfflineManifest`. Run `tools/check_16kb.py` and `zipalign -c -P 16 4` on the resulting debug APK. Only test on a separate development install, not the frozen demo.
+For an opt-in build, run `./gradlew -Polc.enableLiteRtCpu=true :ml:testDebugUnitTest :app:assembleDebug :app:checkDebugOfflineManifest`. Use `-Polc.enableLiteRtGpu=true` for the GPU build. Run `tools/check_16kb.py` and `zipalign -c -P 16 4` on the resulting debug APK. Only test on a separate development install, not the frozen demo.
