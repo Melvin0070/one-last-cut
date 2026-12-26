@@ -122,6 +122,7 @@
     <string name="live_bad_angle">Check marker positions and camera angle. Retake or use a tape.</string>
     <string name="live_range">Table outside scan range. Use a tape.</string>
     <string name="live_memory">Low memory. Use a tape or restart the app.</string>
+    <string name="live_photo_unreadable">Could not read the full-size photo, so nothing was measured. Retake it or use a tape.</string>
     <string name="live_unclear">Edges unclear. Leave bare mat around all four sides.</string>
     <string name="live_bare">Leave more bare mat around the cloth.</string>
     <string name="live_holes">Check for holes or uneven edges. Only plain rectangles are supported.</string>
