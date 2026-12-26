@@ -1,5 +1,6 @@
 package com.onelastcut.ml
 
+import com.onelastcut.core.model.Backend
 import com.onelastcut.core.model.TensorType
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CoroutineDispatcher
@@ -14,15 +15,15 @@ internal fun bundledLiteRtCpuBinder(
     dispatcher: CoroutineDispatcher,
     monotonicMillis: () -> Long,
     contract: InferenceContract,
-): LiteRtCpuBinder = LiteRtCpuBinder(dispatcher, monotonicMillis, contract, ::openBundledInterpreter)
+): LiteRtBinder = LiteRtBinder(dispatcher, monotonicMillis, contract, mapOf(Backend.CPU to ::openBundledInterpreter))
 
-private fun openBundledInterpreter(model: ByteBuffer): LiteRtCpuInterpreter {
-    val runtime = nativeCall(LiteRtCpuFault.RuntimeUnavailable) {
+private fun openBundledInterpreter(model: ByteBuffer): LiteRtInterpreter {
+    val runtime = nativeCall(LiteRtFault.RuntimeUnavailable) {
         // TensorFlowLite.init() alone also probes a GMS client JNI library. Require the bundled library first.
         System.loadLibrary("LiteRt")
         TensorFlowLite.runtimeVersion(FROM_APPLICATION_ONLY)
     }
-    if (runtime.isBlank()) throw LiteRtCpuFailure(LiteRtCpuFault.RuntimeUnavailable)
+    if (runtime.isBlank()) throw LiteRtFailure(LiteRtFault.RuntimeUnavailable)
     val options = Interpreter.Options()
         .setRuntime(FROM_APPLICATION_ONLY)
         .setNumThreads(1)
@@ -31,10 +32,13 @@ private fun openBundledInterpreter(model: ByteBuffer): LiteRtCpuInterpreter {
 }
 
 private class BundledInterpreter(private val interpreter: Interpreter, override val runtimeBuild: String) :
-    LiteRtCpuInterpreter {
-    override val inputs: List<LiteRtCpuTensor>
+    LiteRtInterpreter {
+    override val delegateBuild: String? = null
+    override val configuration = "bundled CPU; one thread; XNNPACK requested; no external delegates"
+    override val delegation: DelegationCounts? = null
+    override val inputs: List<LiteRtTensor>
         get() = List(interpreter.inputTensorCount) { interpreter.getInputTensor(it).descriptor() }
-    override val outputs: List<LiteRtCpuTensor>
+    override val outputs: List<LiteRtTensor>
         get() = List(interpreter.outputTensorCount) { interpreter.getOutputTensor(it).descriptor() }
 
     override fun run(inputs: Array<Any>, outputs: Map<Int, ByteBuffer>) {
@@ -44,7 +48,7 @@ private class BundledInterpreter(private val interpreter: Interpreter, override 
     override fun close() = interpreter.close()
 }
 
-private fun Tensor.descriptor(): LiteRtCpuTensor = LiteRtCpuTensor(
+private fun Tensor.descriptor(): LiteRtTensor = LiteRtTensor(
     name(),
     when (dataType()) {
         DataType.FLOAT32 -> TensorType.FLOAT32
