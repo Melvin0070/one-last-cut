@@ -547,7 +547,14 @@ internal class LiveOrders(
     fun confirm() {
         val item = active ?: return
         if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts) {
-            save(item.copy(step = LiveStep.MARK))
+            runTask(R.string.live_save_error) {
+                commit(item.copy(step = LiveStep.MARK))
+                val photographed = item.input.photo != null
+                // The guide says so on screen. Without an entry nobody could tell later why the cloth went unmarked.
+                if (photographed && withContext(Dispatchers.Default) { StudioMarker.marking(item) } == null) {
+                    studio.logSize(item, ClothSizeOutcome.REFUSED, "No safe tape marks on this photographed cloth")
+                }
+            }
         }
     }
     fun advance(delta: Int) {
