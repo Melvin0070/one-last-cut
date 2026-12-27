@@ -11,11 +11,16 @@
 | Verified flat points | `mark.corner`, `mark.flat_polygon.seam_vertex`, `mark.flat_polygon.cut_vertex` | `piece`, `name`, `along`, `across`, `point` |
 | Verified flat rectangle allowances | `allowance.flat_rectangle.minus_along`, `allowance.flat_rectangle.plus_along`, `allowance.flat_rectangle.minus_across`, `allowance.flat_rectangle.plus_across` | `piece`, `name`, `fromPoint`, `toPoint`, `offset` |
 | Verified flat line closure and cuts | `mark.flat_polygon.close_seam`, `mark.flat_polygon.close_cut`, `cut.flat_polygon`, `cut.flat_rectangle` | `piece`, `name` |
+| `TemplateDrafter.tapeGuide` marks | `tape.mark.upper`, `tape.mark.centre`, `tape.mark.lower` | `name`, `mark`, `point`, `along`, `across` |
+| `TemplateDrafter.tapeGuide` lines | `tape.join.neck`, `tape.join.armhole`, `tape.join.cap`, `tape.join.dart`, `tape.join.dart_open`, `tape.join.straight` | `name` |
+| `TemplateDrafter.tapeGuide` allowances | `tape.allowance` | `name`, `offset`, `edge1` and up |
 | Drafting §8.2 worked examples (not producer coverage) | `fold.lengthwise` | `width` |
 | Drafting §8.2 worked examples (not producer coverage) | `anchor.fold_reference`, `anchor.selvedge_reference` | `piece`, `name`, `along`, `across` |
 | Drafting §8.2 worked examples (not producer coverage) | `point.along_border` | `length` |
 
 `piece`, `point`, `fromPoint` and `toPoint` are positive counts; `name` is a catalogued term. All other fields are distances. `anchor.fold_reference` requires zero `across` so no nonzero measurement is silently discarded. The illustrative `anchor.selvedge_reference` in `testdata/fakes/marking.json` is not the §8.2 schema: its term-only `piece` argument is refused rather than inferred.
+
+The `tape.*` keys live in `TapeTextRenderer.kt`. They measure from the left and top edges of the plan on screen, because the studio does not know which edge is a border or a selvedge. Their Hindi halves and quarters are सवा, साढ़े, डेढ़, ढाई and पौने (UX spec, section 8.4); other eighths are said as `बटा आठ`. Older keys keep their wording.
 
 ## What remains before #29 can close
 
