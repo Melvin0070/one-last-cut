@@ -49,6 +49,33 @@ suspend fun searchPhysicalFold(
     problem, scheme, slipGuard, FoldSearchLimit(budget, coroutineContext), sleevePair,
 )
 
+/**
+ * The same search on a squared cloth (decision 0027), so the caller need not have an exact rectangle. Give each half the
+ * full-length creases of the inner rectangle it may use, normally [SquaredCloth.centreCrease].
+ *
+ * Every whole cut of a returned layout has also passed the exact check on the cloth as measured. Placements and creases
+ * are in the squared frame: the crease must be chalked, because folding the real edges together does not find it.
+ * A warning means only "does not fit with this fold"; NO FIT still comes only from [squaredVerdict].
+ */
+suspend fun searchPhysicalFold(
+    problems: SquaredProblems,
+    scheme: FoldScheme,
+    slipGuard: Um,
+    budget: Budget,
+    sleevePair: Set<PieceId>? = null,
+): PhysicalFoldSearch {
+    val found = searchPhysicalFold(problems.fold, scheme, slipGuard, budget, sleevePair)
+    if (found !is PhysicalFoldSearch.Verified) return found
+    val cuts = found.zones.flatMap { zone ->
+        zone.placements.map { it.cut.unfoldedCutLine } + zone.pairs.flatMap { listOf(it.front.cut, it.back.cut) }
+    }
+    return if (cuts.all { problems.cloth.clearsMeasuredCloth(it, problems.guard) }) {
+        found
+    } else {
+        PhysicalFoldSearch.Warning(LengthwiseFoldLayout.Reason.NO_WITNESS)
+    }
+}
+
 internal fun searchPhysicalFold(
     problem: Problem,
     scheme: FoldScheme,

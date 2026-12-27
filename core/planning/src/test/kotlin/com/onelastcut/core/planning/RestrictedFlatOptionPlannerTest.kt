@@ -1,5 +1,7 @@
 package com.onelastcut.core.planning
 
+import com.onelastcut.core.geometry.PolygonRegionUm
+import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.model.AllowanceClass
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.BorderBand
@@ -106,6 +108,19 @@ class RestrictedFlatOptionPlannerTest {
         assertEquals(listOf(2_001L, 3_001L, 4_001L, 5_001L).map(::Um), stock.problem.edgeGuard)
         assertEquals(Um(2_001), Mm(2.0001).restrictedMarginUm())
         assertEquals(null, Mm(2.0001).restrictedExactUm())
+    }
+
+    @Test
+    fun `a slanted stain at the ten millimetre guard of an unmeasured phone is not refused`() {
+        val stain = Polygon(
+            listOf(55.0 to 70.0, 60.0 to 75.0, 55.0 to 80.0, 50.0 to 75.0).map { (x, y) -> PointMm(Mm(x), Mm(y)) },
+        )
+        val stained = cloth.copy(flaws = listOf(Flaw(FlawId("stain"), stain, null, FlawSource.TAILOR)))
+        val stock = assertIs<RestrictedFlatStock.Ready>(
+            prepareRestrictedFlatStock(stained, Um(10_000), Um(5_000), Um(3_000)),
+        )
+        val grown = PolygonRegionUm(stock.problem.flaws.single())
+        assertTrue(grown.coversWithClearance(stock.rawFlaws.single(), Um(10_000)))
     }
 
     @Test

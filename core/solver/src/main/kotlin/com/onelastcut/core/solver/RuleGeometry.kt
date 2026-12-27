@@ -7,6 +7,7 @@ import com.onelastcut.core.model.LineUm
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
 import java.math.BigInteger
+import kotlin.math.abs
 
 internal fun PolygonUm.segments(): List<LineUm> = vertices.mapIndexed { i, point ->
     LineUm(point, vertices[(i + 1) % vertices.size])
@@ -55,7 +56,17 @@ internal fun LineUm.liesOn(ring: PolygonUm): Boolean {
     return covered >= lengthSquared
 }
 
-internal class BorderBandGeometry(cloth: PolygonUm, band: PolygonUm, explicit: LineUm?) {
+/**
+ * A hem follows one side of the cloth at a stated depth, on the border. [tolerance] is how far that side may really lie
+ * from where it was read. It widens the accepted depth by that much each way and, so the hem cannot leave the border
+ * because of it, is also kept clear of every band edge. Zero is the exact rule.
+ */
+internal class BorderBandGeometry(
+    cloth: PolygonUm,
+    band: PolygonUm,
+    explicit: LineUm?,
+    private val tolerance: Long = 0,
+) {
     private val edges = band.segments()
     private val side = resolveSide(cloth.segments(), explicit)
     private val orientation = cloth.segments().fold(BigInteger.ZERO) { area, edge ->
@@ -64,16 +75,23 @@ internal class BorderBandGeometry(cloth: PolygonUm, band: PolygonUm, explicit: L
 
     init {
         requireSolver(
-            band.vertices.all { side.cross(it) * orientation >= 0 && side.project(it) in 0..side.lengthSquared },
+            band.vertices.all { vertex ->
+                val inward = side.cross(vertex) * orientation
+                val along = side.project(vertex)
+                val past = maxOf(-along, along - side.lengthSquared, 0)
+                (inward >= 0 || side.withinReach(-inward)) && side.withinReach(past)
+            },
             "Border reference segment does not span the band",
         )
     }
 
     private fun resolveSide(boundaries: List<LineUm>, explicit: LineUm?): LineUm {
         fun sharesBoundary(boundary: LineUm) = edges.any { edge ->
-            boundary.cross(edge.from) == 0L && boundary.cross(edge.to) == 0L &&
-                maxOf(0L, minOf(boundary.project(edge.from), boundary.project(edge.to))) <
-                minOf(boundary.lengthSquared, maxOf(boundary.project(edge.from), boundary.project(edge.to)))
+            val start = maxOf(0L, minOf(boundary.project(edge.from), boundary.project(edge.to)))
+            val end = minOf(boundary.lengthSquared, maxOf(boundary.project(edge.from), boundary.project(edge.to)))
+            // An overlap no longer than the tolerance is what a perpendicular band edge at a corner leaves.
+            start < end && listOf(edge.from, edge.to).all { boundary.withinReach(abs(boundary.cross(it))) } &&
+                !(tolerance > 0 && boundary.withinReach(end - start))
         }
         if (explicit == null) {
             return boundaries.singleOrNull(::sharesBoundary)
@@ -93,12 +111,19 @@ internal class BorderBandGeometry(cloth: PolygonUm, band: PolygonUm, explicit: L
 
     fun matches(rule: BorderEdge, transform: TransformUm): Boolean {
         val hem = (transform.apply(rule.edge) as TransformResult.Success).value
-        val depthSquared = rule.depth.value.big().pow(2) * side.lengthSquared.big()
+        val nearest = side.scaledSquare(maxOf(0, rule.depth.value - tolerance))
+        val farthest = side.scaledSquare(rule.depth.value + tolerance)
+        // Depth is linear along the hem, so both ends in range puts all of it in range.
         return listOf(hem.from, hem.to).all { point ->
             val inward = side.cross(point) * orientation
-            inward >= 0 && inward.big().pow(2) == depthSquared
-        } && hem.coveredBy(edges)
+            inward >= 0 && inward.big().pow(2) in nearest..farthest
+        } && hem.coveredBy(edges) && (tolerance == 0L || edges.all { hem.clears(it, tolerance) })
     }
+
+    /** Whether [scaled], a distance times this line's length, is at most the tolerance. */
+    private fun LineUm.withinReach(scaled: Long) = scaled == 0L || scaled.big().pow(2) <= scaledSquare(tolerance)
+
+    private fun LineUm.scaledSquare(distance: Long) = distance.big().pow(2) * lengthSquared.big()
 }
 
 private fun LineUm.coveredBy(edges: List<LineUm>): Boolean {

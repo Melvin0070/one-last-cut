@@ -38,6 +38,8 @@ data class Budget(val millis: Long, val nodes: Long)        // default 3,000 ms�
 
 `Problem` holds no pixels and nothing about folding. A fold is expressed by planning as a changed cloth polygon and changed pieces (section 7).
 
+A photographed cloth is never an exact rectangle on the axes. When it is nearly one, planning squares it to the grain and gives the solver two problems, an inner rectangle that can prove FITS and an outer one that can prove NO FIT (decision 0027).
+
 Drafting hands over pieces with the grain along their own y axis; planning rotates each one so that its grain lies along the cloth's x before it enters a `Problem`, and a turn of 0° means the piece's downward direction points along cloth +x. The cloth frame is aligned to the grain before rasterising, so that a turn of 0° is on grain and turns of 90° and 180° are exact on the grid.
 
 ## 3. Two grids, one search
@@ -125,7 +127,7 @@ Every rule is a filter on a piece's anchors, computed once, or a link between tw
 | Rule | Form | Notes |
 |---|---|---|
 | Grain and turns | Turn set per piece, default {0°, 180°} | 90° and 270° only where the order allows cross grain. One-way cloth: {0°} for all |
-| Border edge | Anchor filter: the named edge lies in the band at the chosen depth | Leaves a one-dimensional slide along the border |
+| Border edge | Anchor filter: the named edge lies in the band at the chosen depth, within the edge's own uncertainty up to 3 mm†, and that far clear of the band's edges (decision 0027) | Leaves a one-dimensional slide along the border |
 | Flaws, holes, reserved areas | Blocked cells | A reserved strip (for a patti, say) is a blocked region |
 | Print match | Link: anchor difference minus the drafted offset, modulo the repeat, within tolerance τ = 3 mm† (never below h/2) | Pairs and joined halves |
 | Motif placement | Anchor filter on the repeat phase | US-409 |
