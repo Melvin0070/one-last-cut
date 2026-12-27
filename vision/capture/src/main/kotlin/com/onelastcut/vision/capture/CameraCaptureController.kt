@@ -12,12 +12,9 @@ import androidx.lifecycle.LifecycleOwner
 import com.onelastcut.core.model.CaptureConfig
 import com.onelastcut.core.model.CaptureController
 import com.onelastcut.core.model.CaptureId
-import com.onelastcut.core.model.CaptureMeta
 import com.onelastcut.core.model.CaptureResult
-import com.onelastcut.core.model.DistortionCorrection
 import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.GateState
-import com.onelastcut.core.model.IntrinsicsSource
 import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.Still
 import java.util.UUID
@@ -91,8 +88,8 @@ class CaptureScreen(
  * start. [start], [stop], [attach] and [manualShutter] belong on the main thread; [start] and [stop] from another
  * thread are posted there.
  *
- * Metadata the transport does not read is reported as unknown, not guessed: camera id [UNREPORTED_CAMERA_ID],
- * distortion correction UNAVAILABLE, intrinsics ASSUMED and null exposure, ISO, focus, focal length and OIS.
+ * Metadata the camera did not report is given as unknown, not guessed: camera id [UNREPORTED_CAMERA_ID], distortion
+ * correction UNAVAILABLE, intrinsics ASSUMED and null exposure, ISO, focus, focal length and OIS.
  */
 class CameraCaptureController internal constructor(
     private val gateSource: CaptureGateSource,
@@ -211,20 +208,7 @@ class CameraCaptureController internal constructor(
             is StoredStill.Stored -> Still(
                 imageRef = stored.original,
                 rotationDegrees = shot.jpeg.rotationDegrees,
-                meta = CaptureMeta(
-                    captureId = id,
-                    cameraId = UNREPORTED_CAMERA_ID,
-                    widthPx = shot.jpeg.widthPx,
-                    heightPx = shot.jpeg.heightPx,
-                    distortionCorrection = DistortionCorrection.UNAVAILABLE,
-                    intrinsicsSource = IntrinsicsSource.ASSUMED,
-                    exposureNanos = null,
-                    iso = null,
-                    focusDistanceDioptres = null,
-                    focalLengthMm = null,
-                    opticalStabilisation = null,
-                    gatesAtShutter = shot.gates,
-                ),
+                meta = shot.jpeg.meta(id, shot.gates),
                 partial = (shot.config as? CaptureConfig.Partial)?.declaration,
                 manualShutter = shot.manual,
             )
@@ -323,7 +307,7 @@ class CameraCaptureController internal constructor(
     }
 
     companion object {
-        /** The transport does not yet read the bound camera's id; rectify must not match a device profile on it. */
+        /** The camera did not describe itself; rectify must not match a device profile on it. */
         const val UNREPORTED_CAMERA_ID = "unreported"
 
         private val UNKNOWN = GateState(emptyList(), emptySet(), ready = false)

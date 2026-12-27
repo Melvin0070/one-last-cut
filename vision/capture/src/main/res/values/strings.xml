@@ -31,6 +31,14 @@
     <string name="capture_stillness_action">Rest your elbows on the table</string>
     <string name="capture_sharpness_cause">Photo not sharp</string>
     <string name="capture_sharpness_action">Tap the cloth to focus</string>
+    <string name="capture_markers_none_cause">No markers in view</string>
+    <string name="capture_markers_none_action">Point the phone at the table</string>
+    <string name="capture_markers_small_cause">Markers too small</string>
+    <string name="capture_markers_small_action">Bring the phone closer</string>
+    <string name="capture_marker_moved_cause">Marker T%1$d is out of place</string>
+    <string name="capture_marker_moved_action">Put marker T%1$d back or measure the table again</string>
+    <string name="capture_cloth_not_seen_cause">Cloth not seen on the mat</string>
+    <string name="capture_cloth_not_seen_action">Lay it on a plain mat of another colour</string>
     <string name="capture_camera_not_ready_cause">Camera not ready</string>
     <string name="capture_camera_not_ready_action">Wait for the camera preview</string>
     <string name="capture_camera_busy_cause">Photo capture in progress</string>

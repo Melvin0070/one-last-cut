@@ -35,6 +35,7 @@ class CameraXLiveSession internal constructor(
     private val providerRequest: CameraXProviderRequest?,
     private val clock: () -> Long,
     private val onFailed: (CameraFailure) -> Unit = {},
+    private val onOptics: (CameraOptics?) -> Unit = {},
 ) : AutoCloseable {
     constructor(
         context: Context,
@@ -46,9 +47,11 @@ class CameraXLiveSession internal constructor(
         onState: (GateState?) -> Unit,
         onCapture: (manualShutter: Boolean, result: CameraOutcome<CameraJpeg>) -> Unit,
         onTimeout: (Refused) -> Unit,
+        onFailed: (CameraFailure) -> Unit = {},
+        onOptics: (CameraOptics?) -> Unit = {},
     ) : this(
         context, owner, surfaceProvider, analysisExecutor, evaluate, maxUnobservedNanos,
-        onState, onCapture, onTimeout, null, SystemClock::elapsedRealtimeNanos,
+        onState, onCapture, onTimeout, null, SystemClock::elapsedRealtimeNanos, onFailed, onOptics,
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -99,19 +102,26 @@ class CameraXLiveSession internal constructor(
         if (closed || running || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         session?.close()
         val analyze = gate.start()
-        session = if (providerRequest == null) {
-            CameraXSession(context, owner, surfaceProvider, analysisExecutor, analyze)
-        } else {
-            CameraXSession(context, owner, surfaceProvider, analysisExecutor, analyze, providerRequest, clock)
-        }
+        session = CameraXSession(
+            context, owner, surfaceProvider, analysisExecutor, analyze,
+            providerRequest ?: processCameraProviderRequest, clock, onOptics,
+        )
         running = true
         session?.start()
         handler.postDelayed(timer, 50)
     }
 
-    fun takePicture() {
+    /** False when the camera is not ready for a photo; onCapture is then not called. */
+    fun takePicture(): Boolean {
         checkMain()
-        if (session?.state?.value == CameraSessionState.Ready && gate.manual()) capture(manual = true)
+        if (session?.state?.value != CameraSessionState.Ready || !gate.manual()) return false
+        capture(manual = true)
+        return true
+    }
+
+    fun focus(xShare: Float, yShare: Float) {
+        checkMain()
+        session?.focus(xShare, yShare)
     }
 
     private fun capture(manual: Boolean) {

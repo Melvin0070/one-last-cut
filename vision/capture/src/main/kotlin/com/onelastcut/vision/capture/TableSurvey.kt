@@ -80,6 +80,9 @@ private const val MAX_RMS_MM = 1.0
 // Provisional conservative guard: averaging over all readings can hide a large individual discrepancy.
 private const val MAX_PEAK_MM = 1.0
 
+/** The largest residual an accepted survey can carry. The still audit must be able to live with it (decision 0028). */
+const val SURVEY_RESIDUAL_LIMIT_MM = MAX_RMS_MM
+
 fun solveSurvey(input: SurveyInput): SurveyResult {
     val readings = SurveyInput(snapshot(input.distances), snapshot(input.checkBars))
     fun refuse(cause: SurveyCause, action: SurveyAction) = SurveyResult.Refused(cause, action)

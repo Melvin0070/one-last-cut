@@ -155,7 +155,7 @@ internal class SurveyAnchorAcquisition(private val draft: SurveyResult.Solved) {
     }
 }
 
-private val blockingGates = Gate.entries.filterNot { it == Gate.TILT }.toSet()
+internal val blockingGates = Gate.entries.filterNot { it == Gate.TILT }.toSet()
 
 private fun GateReading.frozen(): GateReading {
     val advice = refusal ?: return this
