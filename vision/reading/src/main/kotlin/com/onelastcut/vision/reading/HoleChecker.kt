@@ -27,7 +27,10 @@ sealed interface HoleVerdict {
     /** Background shows through: ΔE to the background at or under 10. */
     data class Confirmed(override val deltaE: Double) : HoleVerdict
 
-    /** A dark motif, not a cut-out: ΔE at or over 25, or the decode disagreed. Filled back into the cloth. */
+    /**
+     * Probably a dark motif: ΔE at or over 25, or the decode disagreed. A proposal to fill, not a decision:
+     * a real cut-out over something other than the mat measures the same, so the tailor confirms it.
+     */
     data class Filled(override val deltaE: Double, val decodeIou: Double?) : HoleVerdict
 
     /** Accepted only through the point decode; shown with a "check" marker. */
@@ -45,7 +48,8 @@ data class HoleCandidate(
 )
 
 sealed interface HoleCheckResult {
-    data class Checked(val candidates: List<HoleCandidate>) : HoleCheckResult
+    /** [skipped] are openings under 4 cm². They are not checked, and the tailor must see them. */
+    data class Checked(val candidates: List<HoleCandidate>, val skipped: List<SkippedRegion>) : HoleCheckResult
 
     sealed interface Refusal : HoleCheckResult {
         val action: String
@@ -87,6 +91,7 @@ class HoleChecker(
         for (i in labels.indices) if (labels[i].toInt() == 0 && mask.onBoundary(i)) mask.flood(labels, i, 0, 2)
         val background = medianLab(crop.rgb, (0 until w * h).filter { labels[it].toInt() == 2 })
         val result = ArrayList<HoleCandidate>()
+        val skipped = ArrayList<SkippedRegion>()
         var decodes = 0
         var unavailable = 0
         fun log(untraceableHole: Boolean) = record(
@@ -101,7 +106,10 @@ class HoleChecker(
         for (seed in labels.indices) {
             if (labels[seed].toInt() != 0) continue
             val count = mask.flood(labels, seed, 0, 4)
-            if (count < HOLE_MIN_PIXELS) continue
+            if (count < HOLE_MIN_PIXELS) {
+                skipped += mask.skipped(count, SkippedKind.SMALL_HOLE)
+                continue
+            }
             val pixels = IntArray(count) { mask.queue[it] }
             val holeMask = BooleanArray(w * h)
             pixels.forEach { holeMask[it] = true }
@@ -147,7 +155,7 @@ class HoleChecker(
             result += HoleCandidate(outline, count * PIXEL_MM2, prompt, verdict)
         }
         log(untraceableHole = false)
-        return HoleCheckResult.Checked(result)
+        return HoleCheckResult.Checked(result, skipped)
     }
 
     private fun erode(mask: BooleanArray, w: Int, h: Int, r: Int): BooleanArray = BooleanArray(mask.size) { i ->
@@ -215,12 +223,10 @@ class HoleReview(val candidates: List<HoleCandidate>) {
     /** Holes that still need a tap before the record can be confirmed. */
     val pending: List<Int>
         get() = candidates.indices.filter { i ->
-            i !in decisions && candidates[i].verdict.let { it is HoleVerdict.ModelCheck || it is HoleVerdict.AskTailor }
+            i !in decisions && candidates[i].verdict !is HoleVerdict.Confirmed
         }
 
     // An undecided hole stays a hole: treating real cut-outs as cloth could produce a wrong fit.
     val kept: List<HoleCandidate>
-        get() = candidates.filterIndexed { i, c ->
-            decisions[i] ?: (c.verdict !is HoleVerdict.Filled)
-        }
+        get() = candidates.filterIndexed { i, _ -> decisions[i] ?: true }
 }
