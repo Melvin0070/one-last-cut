@@ -1,9 +1,7 @@
 package com.onelastcut.core.planning
 
-import com.onelastcut.core.geometry.OffsetResult
 import com.onelastcut.core.geometry.PolygonRegionUm
 import com.onelastcut.core.geometry.TransformUm
-import com.onelastcut.core.geometry.offset
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.ClothRecord
 import com.onelastcut.core.model.Mm
@@ -72,12 +70,8 @@ internal fun prepareRestrictedFlatStock(
         val ring = flaw.polygon.vertices.restrictedRing(transform) ?: return refuse("Invalid or inexact cloth flaw")
         PolygonRegionUm(ring)
     }
-    val flaws = rawFlaws.map { raw ->
-        val grown = (raw.offset(guard) as? OffsetResult.Offset)?.regions?.singleOrNull()
-            ?.takeIf { it.holes.isEmpty() && it.isSupportedRegion() }
-            ?: return refuse("Cannot represent guarded flaw using a single ring")
-        grown.outer
-    }
+    if (rawFlaws.any { !it.isSupportedRegion() }) return refuse("Invalid cloth flaw")
+    val flaws = rawFlaws.map { it.outer.grownAtLeast(guard.value) }
     return RestrictedFlatStock.Ready(
         Problem(outline, holes, guards, flaws, emptyList(), PrintRepeat.None, emptyList(), gap, grid, emptyList()),
         cloth.oneWay,
