@@ -105,10 +105,18 @@ private fun markSentence(english: String, hindi: String) =
     "{name}. {along} from the left edge. {across} from the top edge. Mark the $english{mark}." to
         "{name}। बाएँ किनारे से {along}। ऊपर के किनारे से {across}। $hindi{mark} मार्क कीजिए।"
 
+/** The same mark on a photographed cloth, whose own edges are not what the distances start from. */
+private fun chalkedSentence(english: String, hindi: String) =
+    "{name}. {along} from the left chalk line. {across} from the top chalk line. Mark the $english{mark}." to
+        "{name}। बाईं चॉक लाइन से {along}। ऊपर की चॉक लाइन से {across}। $hindi{mark} मार्क कीजिए।"
+
 internal val tapeSentences = mapOf(
     "tape.mark.centre" to markSentence("", ""),
     "tape.mark.upper" to markSentence("upper ", "ऊपर की तरफ़ "),
     "tape.mark.lower" to markSentence("lower ", "नीचे की तरफ़ "),
+    "tape.mark.chalked.centre" to chalkedSentence("", ""),
+    "tape.mark.chalked.upper" to chalkedSentence("upper ", "ऊपर की तरफ़ "),
+    "tape.mark.chalked.lower" to chalkedSentence("lower ", "नीचे की तरफ़ "),
     "tape.join.neck" to (
         "{name}. Join the two neck points through the centre neck with the neck curve. Touch both guide marks." to
             "{name}। दोनों नेक पॉइंट को सेंटर नेक से होते हुए नेक कर्व से जोड़िए। दोनों गाइड पॉइंट छूते हुए जाइए।"
@@ -141,7 +149,7 @@ internal val tapeSentences = mapOf(
         ),
 )
 
-private fun hindiTape(eighths: Int): String {
+internal fun hindiTape(eighths: Int): String {
     val whole = eighths / 8
     val words = when (eighths % 8) {
         0 -> "$whole"
