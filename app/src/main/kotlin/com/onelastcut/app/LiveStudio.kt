@@ -337,7 +337,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                                     Detail(row.adviceText())
                                     // The hints reason about a plain rectangle, which this cloth is not.
                                     if (input.photo == null) {
-                                        LiveHints(input, row)
+                                        LiveHints(input, row, ticket.options.filter { it.fit != null })
                                     } else {
                                         Detail(stringResource(R.string.live_hint_photo))
                                     }

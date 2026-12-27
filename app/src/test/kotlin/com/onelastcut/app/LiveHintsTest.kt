@@ -34,6 +34,20 @@ class LiveHintsTest {
     }
 
     @Test
+    fun `a verified option on the board is offered even when the search has no time`() = runBlocking<Unit> {
+        val input = refused.copy(alternate = "6")
+        val board = LivePlanning.solve(input)
+        assertNotNull(LivePlanning.replay(input, board.last()))
+        val spent = AdviceBudget(0, Budget(1, 1))
+        val hints = LivePlanning.hints(input, false, spent, board).toList()
+        assertEquals(LiveHint.Sleeve(board.last().sleeve, false), hints.first())
+        assertEquals(LiveHint.SleeveUndecided, LivePlanning.hints(input, false, spent).first())
+
+        val smaller = input.copy(length = "500")
+        assertEquals(LiveHint.SleeveUndecided, LivePlanning.hints(smaller, false, spent, board).first())
+    }
+
+    @Test
     fun `cloth too narrow for one piece names it and offers no sleeve or length`() = runBlocking<Unit> {
         val hints = LivePlanning.hints(refused.copy(width = "300"), false, patient).toList()
         assertIs<LiveHint.NoSleeve>(hints[0])

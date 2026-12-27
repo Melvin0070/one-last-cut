@@ -32,7 +32,7 @@ internal sealed interface LiveHint {
 
 /** The work belongs to this row: leaving the screen, stopping it or changing the order ends the search. */
 @Composable
-internal fun LiveHints(input: TapeInput, option: LiveOption) {
+internal fun LiveHints(input: TapeInput, option: LiveOption, board: List<LiveOption>) {
     if (option.fit != null || option.decision == LiveDecision.DRAFT) return
     val scope = rememberCoroutineScope()
     var work by remember(input, option) { mutableStateOf<Job?>(null) }
@@ -50,7 +50,7 @@ internal fun LiveHints(input: TapeInput, option: LiveOption) {
             SecondaryAction({
                 hints = emptyList()
                 work = scope.launch {
-                    LivePlanning.hints(input, option.shorter).collect { hints = hints.orEmpty() + it }
+                    LivePlanning.hints(input, option.shorter, board = board).collect { hints = hints.orEmpty() + it }
                     work = null
                 }
             }) { Text(stringResource(R.string.live_hint_ask)) }
