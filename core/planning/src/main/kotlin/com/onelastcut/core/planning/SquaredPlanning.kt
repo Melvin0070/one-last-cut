@@ -20,14 +20,16 @@ import com.onelastcut.core.model.Verdict
 /**
  * One order on a squared cloth, as problems in the squared frame.
  *
- * - [inner] is the cautious side: the inner rectangle, with holes and flaws grown. It may produce FITS, and nothing
+ * - [inner] is the cautious side: the inner rectangle, with holes, flaws and areas to avoid grown. It may produce FITS, and nothing
  *   else: a miss on it says only that the order does not fit the cloth left after squaring.
  * - [outer] is the generous side: the outer rectangle, with holes and flaws shrunk to a part certainly missing. It may
  *   produce NO FIT, and nothing else.
  * - [fold] is [inner] with every hole and flaw boxed square to the grain, which the fold search needs. It may produce a
  *   way of folding, never a verdict on the order.
  *
- * Edge uncertainty is already spent in the rectangles and obstacles, so every edge guard here is the base [guard].
+ * Edge uncertainty is already spent in the rectangles and obstacles, so every edge guard here is the base [guard]. On
+ * the cautious side [chalk] is added to it everywhere: how far a cut may land from its place because the rectangle was
+ * chalked from the cloth's own edges ([ChalkFrame.reserve], decision 0029).
  */
 class SquaredProblems internal constructor(
     val cloth: SquaredCloth,
@@ -35,11 +37,13 @@ class SquaredProblems internal constructor(
     val inner: Problem,
     val outer: Problem,
     val fold: Problem,
+    val chalk: Um = Um(0),
 )
 
 /**
  * Builds the problems for [pieces] prepared in the solver's piece frame with their final allowed turns. [guard] is the
- * base guard of decision 0007, without any edge uncertainty, and must not be negative.
+ * base guard of decision 0007, without any edge uncertainty, and must not be negative. [chalk] is charged to [inner]
+ * and never to [outer]: it is a cost of marking, and says nothing about whether the cloth is large enough.
  */
 fun squaredProblems(
     cloth: SquaredCloth,
@@ -48,26 +52,30 @@ fun squaredProblems(
     pieceGap: Um,
     grid: Um,
     links: List<Link> = emptyList(),
+    chalk: Um = Um(0),
 ): SquaredProblems {
     require(guard.value in 0..GEOMETRY_LIMIT) { "Base guard out of range" }
-    fun problem(outline: PolygonUm, obstacles: List<PolygonUm>) = Problem(
-        outline, emptyList(), List(4) { guard }, obstacles.foldFrozenList(), emptyList(), PrintRepeat.None,
+    require(chalk.value in 0..GEOMETRY_LIMIT) { "Chalk allowance out of range" }
+    val kept = Um(guard.value + chalk.value)
+    fun problem(outline: PolygonUm, obstacles: List<PolygonUm>, edge: Um) = Problem(
+        outline, emptyList(), List(4) { edge }, obstacles.foldFrozenList(), emptyList(), PrintRepeat.None,
         pieces.map { it.foldSnapshot() }.foldFrozenList(), pieceGap, grid, links.foldFrozenList(),
     )
     val holes = cloth.measured.holes
     val flaws = cloth.measured.flaws
-    val grown = holes.map { hole ->
-        cloth.frame.nearestSquared(hole.ring).grownAtLeast(guard.value + hole.uncertainty.maxOf { it.value })
-    } + flaws.map { cloth.frame.nearestSquared(it).grownAtLeast(guard.value) }
+    val grown = (holes + cloth.measured.avoid).map { hole ->
+        cloth.frame.nearestSquared(hole.ring).grownAtLeast(kept.value + hole.uncertainty.maxOf { it.value })
+    } + flaws.map { cloth.frame.nearestSquared(it).grownAtLeast(kept.value) }
     val certain = (holes + flaws.map { flaw -> MeasuredRing(flaw, List(flaw.vertices.size) { Um(0) }) })
         .mapNotNull { certainlyMissing(cloth.frame, it)?.grownAtMost(guard.value) }
-    val inner = problem(cloth.inner.ring(), grown)
+    val inner = problem(cloth.inner.ring(), grown, kept)
     return SquaredProblems(
         cloth,
         guard,
         inner,
-        problem(cloth.outer.ring(), certain),
+        problem(cloth.outer.ring(), certain, guard),
         inner.copy(flaws = grown.map { it.boundingBox().ring() }.foldFrozenList()),
+        chalk,
     )
 }
 
@@ -142,7 +150,7 @@ private fun SquaredProblems.verifies(layout: Layout): Boolean {
         if (placement.mirrored || placement.turn !in piece.turns) return false
         val whole = (if (piece.fold == null) piece.cutLine else piece.unfolded()) ?: return false
         val cut = TransformUm(placement.turn, VecUm(placement.at.x, placement.at.y)).apply(whole).valueOrNull()
-        if (cut == null || !cloth.clearsMeasuredCloth(cut, guard)) return false
+        if (cut == null || !cloth.clearsMeasuredCloth(cut, Um(guard.value + chalk.value))) return false
         val region = PolygonRegionUm(cut)
         if (placed.any { !it.isSeparatedFrom(region, inner.pieceGap) }) return false
         placed += region

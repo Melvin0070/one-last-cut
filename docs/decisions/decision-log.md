@@ -34,6 +34,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0026 | Studio orders enter the hash chain through a manual intake, stated as such | Accepted 27 Dec 2026 by Melvin |
 | 0027 | A nearly rectangular cloth is squared to its grain: an inner rectangle for FITS, an outer one for NO FIT | Accepted 27 Dec 2026 by Melvin |
 | 0028 | One still tolerance in millimetres on the table; an unchecked lens is measured and labelled | Accepted 27 Dec 2026 by Melvin |
+| 0029 | Chalk two lines on a photographed cloth, and charge their error to the plan | Proposed |
 
 ---
 
@@ -309,3 +310,19 @@ Accepted 27 Dec 2026 by Melvin.
 - **Consequences.** A careful survey is accepted at any height. A survey with 0.5 mm error per axis is still refused about four times in ten, and the action is to measure the table again. The live gate asks for all six markers and 30 mm of bare mat, where capture architecture 5.3 says five and 20 mm, because the still path accepts nothing less. No accuracy is claimed: all numbers here are synthetic.
 - **What sets the final numbers.** The steel-rule test (capture architecture section 8, test 2) with its worst marker centre column, after test 0 gives the real survey residuals. If the worst error is above 2.5 mm, the limits tighten or the guard grows under 0007. Test 1 (straight edge) moves a phone from `UNCHECKED` to cleared, or to refused.
 - **Revisit when.** Tests 0 to 2 have been run on the phone, or anchor photos give the table stored turns.
+
+## 0029 Chalk two lines on a photographed cloth, and charge their error to the plan
+
+Proposed 27 Dec 2026. Extends 0025 and 0027 and changes no `core:model` type.
+
+- **Context.** 0027 squares a photographed cloth, but the sides of the squared rectangle are not edges the tailor can touch. 0025 makes the tailor answer every opening the reading skipped, but says only where the box around it lies, not where the damage is.
+- **Decision.**
+  1. **Two chalk lines first.** Before any piece, the guide has the tailor chalk the top and left sides of the inner rectangle. Each line runs through two marks. A mark is a distance along the cloth's own edge from a corner, then a distance square to that edge, both in eighths of an inch. A 3-4-5 check of the two lines follows where the cloth is big enough.
+  2. **The error is charged when planning.** `ChalkFrame.reach` bounds how far a point measured from the two lines can be from its planned place: the edge's uncertainty, its shape within 10 mm† of where the tape should land, the rounding to eighths, and the lines ending up out of square. The inner problem keeps the base guard plus the reach plus the room to round a piece mark. The outer problem keeps the base guard only, so the charge can never cause NO FIT.
+  3. **Marking checks the measured cloth again.** The cuts that the rounded marks lead to must keep the base guard plus the reach on the outline as measured. If one does not, no guidance is given.
+  4. **Refusal.** When the reach would pass 15 mm†, or no two places on an edge can carry a line, the photo is refused and the tailor uses a tape.
+  5. **Damage is an area to avoid, not a missing area.** Its box, grown by the edge uncertainty, is kept clear for FITS. It is never evidence for NO FIT, because the cloth in the box may be sound. An opening without an answer counts as damage.
+  6. **Fewer outline points.** The traced outline is simplified by up to 0.5 mm, and those 0.5 mm are added to the uncertainty of every edge.
+- **Not covered.** A misread tape or a slip of the hand stays in the seam allowance (0007). So does the small change in a piece's shape when the lines are not quite square: the reach keeps the piece on the cloth, it does not keep its angles. The uncertainty of 2.5 mm is the segmenter's own geometry, not a measurement on cloth.
+- **Consequences.** In the drawn test scenes each side gives up about 18 mm (guard, reach and rounding), so an order that just fits by tape can read NOT DECIDED from a photo.
+- **Revisit when.** The chalked lines have been measured on real cloth, or the edge uncertainty has been measured.

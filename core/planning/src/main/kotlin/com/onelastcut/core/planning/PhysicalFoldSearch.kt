@@ -69,7 +69,7 @@ suspend fun searchPhysicalFold(
     val cuts = found.zones.flatMap { zone ->
         zone.placements.map { it.cut.unfoldedCutLine } + zone.pairs.flatMap { listOf(it.front.cut, it.back.cut) }
     }
-    return if (cuts.all { problems.cloth.clearsMeasuredCloth(it, problems.guard) }) {
+    return if (cuts.all { problems.cloth.clearsMeasuredCloth(it, Um(problems.guard.value + problems.chalk.value)) }) {
         found
     } else {
         PhysicalFoldSearch.Warning(LengthwiseFoldLayout.Reason.NO_WITNESS)
