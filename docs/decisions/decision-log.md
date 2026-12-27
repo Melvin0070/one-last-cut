@@ -34,7 +34,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0026 | Studio orders enter the hash chain through a manual intake, stated as such | Accepted 27 Dec 2026 by Melvin |
 | 0027 | A nearly rectangular cloth is squared to its grain: an inner rectangle for FITS, an outer one for NO FIT | Accepted 27 Dec 2026 by Melvin |
 | 0028 | One still tolerance in millimetres on the table; an unchecked lens is measured and labelled | Accepted 27 Dec 2026 by Melvin |
-| 0029 | Chalk two lines on a photographed cloth, and charge their error to the plan | Proposed |
+| 0029 | Chalk two lines on a photographed cloth, and charge their error to the plan | Accepted 27 Dec 2026 by Melvin |
 
 ---
 
@@ -313,7 +313,7 @@ Accepted 27 Dec 2026 by Melvin.
 
 ## 0029 Chalk two lines on a photographed cloth, and charge their error to the plan
 
-Proposed 27 Dec 2026. Extends 0025 and 0027 and changes no `core:model` type.
+Accepted 27 Dec 2026 by Melvin. Extends 0025 and 0027 and changes no `core:model` type.
 
 - **Context.** 0027 squares a photographed cloth, but the sides of the squared rectangle are not edges the tailor can touch. 0025 makes the tailor answer every opening the reading skipped, but says only where the box around it lies, not where the damage is.
 - **Decision.**

@@ -92,14 +92,14 @@ Wave 1 as merged on 27 Dec, and what each left open:
 | W2 | #314, decision 0026 | The database migration and the import of old orders have not run on a phone; approvals are unsigned until W9 |
 | W3 | #315 | Flat layouts only: folds, borders and joins are refused; no dart height on the front |
 | W4 | #317, decision 0028 | No audited size has been accepted on any device; the auto-shutter has not been seen firing; stock OpenCV crashes on the emulator |
-| W5 | #313, decision 0027 | Used by the studio for audited photos (decision 0029, proposed). Nobody has chalked a squared rectangle on real cloth; border and fold tolerances have no caller |
+| W5 | #313, decision 0027 | Used by the studio for audited photos (decision 0029). Nobody has chalked a squared rectangle on real cloth; border and fold tolerances have no caller |
 | W6 | #312, decision 0025 | Answers are asked for on the cloth screen. Openings from the live scan have not been checked on a phone |
 
 Wired after wave 1, for a photographed cloth in the studio:
 
 - An audited photo is planned on its measured outline, squared and checked as in decision 0027. An unaudited estimate stays a plain rectangle and is labelled "not audited" from the layouts to the receipt.
 - Every skipped opening is shown and must be answered before the cloth is used. Damage is kept clear and recorded.
-- Marking starts by chalking two lines (decision 0029, proposed).
+- Marking starts by chalking two lines (decision 0029).
 - Refused by name and logged: cloth too far from a rectangle, edges too uneven to chalk from, more than 24 openings, a typed size that differs from the audited outline, damage the photo cannot place until it is boxed in, and a scan saved by an earlier version. Suggestions for a refused order are not offered on sizes from a photo.
 - An unaudited estimate never reads "no fit". A hand-drawn box never causes one.
 
