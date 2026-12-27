@@ -10,6 +10,7 @@ import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.planning.AdviceBudget
+import com.onelastcut.core.planning.KnownSleeve
 import com.onelastcut.core.planning.OrderPlanner
 import com.onelastcut.core.planning.PlanCloth
 import com.onelastcut.core.planning.PlanOutcome
@@ -137,11 +138,20 @@ internal object LivePlanning {
         input.order(shorter)?.let { planner.problem(cloth(input), it) }
 
     /** What would make a refused row fit. Slow, so it runs only when asked and stops when its collector is cancelled. */
-    fun hints(input: TapeInput, shorter: Boolean, budget: AdviceBudget = AdviceBudget()): Flow<LiveHint> = flow {
+    fun hints(
+        input: TapeInput,
+        shorter: Boolean,
+        budget: AdviceBudget = AdviceBudget(),
+        board: List<LiveOption> = emptyList(),
+    ): Flow<LiveHint> = flow {
         val order = input.order(shorter) ?: return@flow
         val stock = cloth(input)
+        val known = board.mapNotNull { option ->
+            val fit = option.fit ?: return@mapNotNull null
+            quarterInput(option.sleeve)?.let { KnownSleeve(it.mm, fit) }
+        }
         emit(
-            when (val sleeve = planner.longestSleeveThatFits(stock, order, budget = budget)) {
+            when (val sleeve = planner.longestSleeveThatFits(stock, order, budget = budget, known = known)) {
                 is SleeveAdvice.Fits -> LiveHint.Sleeve(sleeve.order.sleeveText(), sleeve.nextStepRuledOut)
                 is SleeveAdvice.EvenShortestMisses -> LiveHint.NoSleeve(sleeve.order.sleeveText())
                 is SleeveAdvice.Unresolved -> LiveHint.SleeveUndecided

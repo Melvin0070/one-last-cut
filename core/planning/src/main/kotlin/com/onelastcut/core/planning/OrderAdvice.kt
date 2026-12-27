@@ -25,30 +25,37 @@ sealed interface SleeveAdvice {
     data class Unresolved(val reason: String) : SleeveAdvice
 }
 
+/** A layout already found for the same cloth and order with its sleeve cut to [length]. */
+data class KnownSleeve(val length: Mm, val fit: Verdict.Fits)
+
 /**
  * A shorter sleeve that fits, found by bisecting whole [step]s. Shorter cut lines lie inside longer ones only to about
  * a micrometre of drafting round-off, so bisection picks which steps to try and every claim rests on its own solve.
+ * The answer is never shorter than a [known] sleeve that passes the exact check again here; the rest are ignored.
  */
 suspend fun OrderPlanner.longestSleeveThatFits(
     cloth: PlanCloth,
     order: Order,
     step: Um = HALF_INCH,
     budget: AdviceBudget = AdviceBudget(),
+    known: List<KnownSleeve> = emptyList(),
 ): SleeveAdvice {
     require(step.value > 0) { "Expected a positive step" }
     val start = TimeSource.Monotonic.markNow()
     val ordered = order.options.sleeveLength.restrictedExactUm()
         ?: return SleeveAdvice.Unresolved("Sleeve length is not in whole micrometres")
+    val held = known.sortedByDescending { it.length.value }.firstNotNullOfOrNull { heldSleeve(cloth, order, it) }
+    val floor = held?.order?.options?.sleeveLength?.restrictedExactUm()?.value ?: 0
     val ladder = mutableListOf<Pair<Order, Problem>>()
     var length = (ordered.value - 1) / step.value * step.value
-    while (length > 0 && ladder.size < MAX_SLEEVE_STEPS) {
+    while (length > floor && ladder.size < MAX_SLEEVE_STEPS) {
         checkFlatCancellation()
         val shorter = order.withSleeve(Mm(length / 1_000.0))
         val problem = problem(cloth, shorter) ?: break
         ladder += shorter to problem
         length -= step.value
     }
-    if (ladder.isEmpty()) return SleeveAdvice.Unresolved("The pattern has no shorter sleeve")
+    if (ladder.isEmpty()) return held ?: SleeveAdvice.Unresolved("The pattern has no shorter sleeve")
 
     var low = 0
     var high = ladder.size
@@ -56,7 +63,7 @@ suspend fun OrderPlanner.longestSleeveThatFits(
     // The last miss is always the step just above the best fit, or the shortest step when nothing fits.
     var missProven = false
     fun stopped(reason: String) = best?.let { SleeveAdvice.Fits(ladder[high].first, it, false) }
-        ?: SleeveAdvice.Unresolved(reason)
+        ?: held ?: SleeveAdvice.Unresolved(reason)
     while (low < high) {
         val left = budget.totalMillis - start.elapsedNow().inWholeMilliseconds
         if (left <= 0) return stopped("Sleeve budget elapsed")
@@ -69,16 +76,27 @@ suspend fun OrderPlanner.longestSleeveThatFits(
                 high = mid
                 best = verdict
             }
-            is Verdict.NoFit, is Verdict.Tight -> {
+            // A length that ran out of time proves nothing, but a shorter one is easier and may still be decided.
+            else -> {
                 low = mid + 1
                 missProven = verdict.provesNoFit()
             }
-            else -> return stopped("A sleeve length was not decided")
         }
     }
     best?.let { return SleeveAdvice.Fits(ladder[high].first, it, missProven) }
+    if (held != null) {
+        val nextStep = ladder.last().first.options.sleeveLength.restrictedExactUm()?.value == floor + step.value
+        return held.copy(nextStepRuledOut = missProven && nextStep)
+    }
     if (missProven) return SleeveAdvice.EvenShortestMisses(ladder.last().first)
-    return SleeveAdvice.Unresolved("Too tight at the shortest sleeve")
+    return SleeveAdvice.Unresolved("The shortest sleeve was too tight or not decided")
+}
+
+private fun OrderPlanner.heldSleeve(cloth: PlanCloth, order: Order, known: KnownSleeve): SleeveAdvice.Fits? {
+    if (known.length.value >= order.options.sleeveLength.value) return null
+    val shorter = order.withSleeve(known.length)
+    val problem = problem(cloth, shorter) ?: return null
+    return if (replayFit(problem, known.fit) == null) null else SleeveAdvice.Fits(shorter, known.fit, false)
 }
 
 /** The shortest clean rectangle of this cloth's width that holds the order, on whole [step]s up to [longest]. */
