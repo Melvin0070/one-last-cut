@@ -175,6 +175,14 @@ joins is refused rather than guessing a split. This does not wire up box
 placement, user-facing instructions or verdicts. A packing miss with the larger
 box is not evidence that the shaped piece cannot fit.
 
+## Tape guide for the flat blouse (#296)
+
+`TemplateDrafter.tapeGuide(order, problem, fit)` turns a verified flat layout of the bundled blouse into a short
+`MarkingPlan`. It re-drafts the order and refuses if the layout does not place that draft. Each piece may slide by at
+most 2 mm (`TAPE_SLIDE_LIMIT_UM`) before its marks are rounded to the nearest eighth, at most 1587 µm per axis
+(`TAPE_ROUNDING_LIMIT_UM`). `markedCuts` are the outlines those rounded marks lead to, and they passed the exact guard
+and gap check. Folds, borders, joins, box mode, print repeats and cloth that is not a rectangle are refused.
+
 ## T-307 princess-cut blouse
 
 `templates/blouse.princess.v1.json` reuses the plain darted back and sleeve outlines and splits the half front along

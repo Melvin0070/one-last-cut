@@ -104,7 +104,7 @@ suspend fun diagnoseFlat(
         conflict
     }
     val dimensions = (conflict as? ShortfallDetection.SinglePiece)?.let { single ->
-        val bounds = original.pieces.single { it.id == single.piece }.cutLine.bounds()
+        val bounds = original.pieces.single { it.id == single.piece }.cutLine.box()
         val clear = if (run.start.elapsedNow() < run.timeLimit) original.largestClearGridRectangle() else null
         FlatSinglePieceDimensions(bounds, clear.takeIf { run.start.elapsedNow() < run.timeLimit })
     }
@@ -187,16 +187,10 @@ private fun Problem.materialAreaShortfall(): Shortfall.Area? {
     return Shortfall.Area(squareMm.toLong(), Um(length.toLong()))
 }
 
-private fun PolygonUm.twiceArea(): BigInteger = vertices.indices.fold(BigInteger.ZERO) { area, i ->
+internal fun PolygonUm.twiceArea(): BigInteger = vertices.indices.fold(BigInteger.ZERO) { area, i ->
     val a = vertices[i]
     val b = vertices[(i + 1) % vertices.size]
     area + a.x.value.big() * b.y.value.big() - a.y.value.big() * b.x.value.big()
 }.abs()
-
-private fun PolygonUm.bounds(): RectUm {
-    val x = vertices.minOf { it.x.value }
-    val y = vertices.minOf { it.y.value }
-    return RectUm(Um(x), Um(y), Um(vertices.maxOf { it.x.value } - x), Um(vertices.maxOf { it.y.value } - y))
-}
 
 private fun Long.big() = BigInteger.valueOf(this)

@@ -51,6 +51,28 @@ class TemplateDrafter private constructor(
         return renderVerifiedStraightMarking(problem, verdict, draft, references)
     }
 
+    /**
+     * The short list of tape steps for a flat layout of the bundled blouse. It re-drafts [order], so the marks, the
+     * allowances and the placed outlines cannot come from different orders. See [TapeGuideResult].
+     */
+    fun tapeGuide(order: Order, problem: Problem, fit: Verdict.Fits): TapeGuideResult {
+        val options = order.options
+        if (!bundledBlouse || options.boxMode || options.optionalPieces.isNotEmpty() || order.done.isNotEmpty() ||
+            options.borderEdges.any { it.value != "none" }
+        ) {
+            return TapeGuideResult.Refused(GuidanceRefusal.UNSUPPORTED)
+        }
+        val draft = draft(order) as? DraftResult.Drafted ?: return TapeGuideResult.Refused(GuidanceRefusal.GEOMETRY)
+        val widths = AllowanceClass.entries.associateWith {
+            if (it in zeroAllowances) Um(0) else Um(((order.allowances.byClass[it]?.value ?: 0.0) * 1000).roundToLong())
+        }
+        val shapes = draft.pieces.map { piece ->
+            val spec = template.pieces.getValue((piece.mirrorOf ?: piece.id).value)
+            TapeShape(piece, spec.fold, spec.edges.associate { it.id to it.allowanceClass })
+        }
+        return buildTapeGuide(shapes, widths, problem, fit)
+    }
+
     internal class StraightMarkingDraft private constructor(val pieces: List<Piece>) {
         companion object {
             fun from(drafter: TemplateDrafter, order: Order): StraightMarkingDraft? {

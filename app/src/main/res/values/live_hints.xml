@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_hint_ask">What would fit?</string>
+    <string name="live_hint_stop">Stop</string>
+    <string name="live_hint_sleeve">A %1$s in sleeve fits this cloth. Edit the order to offer it.</string>
+    <string name="live_hint_sleeve_most">A %1$s in sleeve fits this cloth. Half an inch longer cannot. Edit the order to offer it.</string>
+    <string name="live_hint_no_sleeve">Even a %1$s in sleeve cannot fit this cloth.</string>
+    <string name="live_hint_sleeve_open">No shorter sleeve was found. This is not proof that none fits.</string>
+    <string name="live_hint_length">A plain piece %1$d mm long at this width fits the order. A little less may also work.</string>
+    <string name="live_hint_length_least">A plain piece %1$d mm long at this width fits the order. 10 mm less cannot.</string>
+    <string name="live_hint_no_length">No plain piece up to %1$d mm long fits the order at this width.</string>
+    <string name="live_hint_length_open">The length that would fit is not decided.</string>
+    <string name="live_hint_alone">%1$s: too big for this cloth even alone.</string>
+    <string name="live_hint_clash">These pieces cannot fit together: %1$s.</string>
+    <string name="live_hint_front">Front</string>
+    <string name="live_hint_back">Back</string>
+    <string name="live_hint_left_sleeve">Left sleeve</string>
+    <string name="live_hint_right_sleeve">Right sleeve</string>
+</resources>

@@ -2,7 +2,9 @@ package com.onelastcut.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import com.onelastcut.core.model.Shortfall
 import com.onelastcut.core.model.Verdict
+import com.onelastcut.core.planning.PlanOutcome
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -13,6 +15,29 @@ internal fun gridDecision(result: Verdict): LiveDecision = when (OptionBoardPres
     VerdictTone.TIGHT -> LiveDecision.TIGHT
     else -> LiveDecision.UNKNOWN
 }
+
+/** The reason for a miss and, when size alone proves it, the least length or width in whole millimetres. */
+internal fun missDecision(miss: PlanOutcome.Decided): Pair<LiveDecision, Long> {
+    val verdict = miss.verdict
+    val decision = gridDecision(verdict)
+    if (decision != LiveDecision.NO_FIT || verdict !is Verdict.NoFit) return decision to 0L
+    val cloth = miss.problem.cloth.vertices
+    return when (val short = verdict.diagnostics.firstOrNull()) {
+        is Shortfall.PieceTooLarge -> {
+            val across = short.needs.height.value - short.largestClear.height.value
+            val along = short.needs.width.value - short.largestClear.width.value
+            if (across > 0) {
+                LiveDecision.NARROW to wholeMm(cloth.maxOf { it.y.value } + across)
+            } else {
+                LiveDecision.SHORT to wholeMm(cloth.maxOf { it.x.value } + along)
+            }
+        }
+        is Shortfall.Area -> LiveDecision.AREA to wholeMm(cloth.maxOf { it.x.value } + short.shortLength.value)
+        else -> decision to 0L
+    }
+}
+
+private fun wholeMm(um: Long) = (um + 999) / 1000
 
 @Composable
 internal fun LiveOption.statusText(): String = stringResource(
