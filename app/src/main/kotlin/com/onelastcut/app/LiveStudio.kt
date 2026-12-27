@@ -187,7 +187,8 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         val label = if (model.table == null) R.string.live_auto else R.string.live_settings
                         Text(stringResource(label))
                     }
-                    OrderCamera(model.table != null, model::capture)
+                    val table = model.table
+                    if (table == null) OrderCamera(false, model::capture) else GuidedCapture(table, model::capture)
                     if (ticket.photo == null && ticket.consentAt != null) {
                         SecondaryAction(model::switchToTape) { Text(stringResource(R.string.live_tape)) }
                     }
@@ -197,9 +198,14 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     ScanImage(model.preview, scan?.corners.orEmpty())
                     if (scan?.grain != null) {
                         Text(stringResource(R.string.live_estimate, scan.grain, scan.width.toString()))
+                        ScanBasisNote(scan)
                         Detail(stringResource(R.string.live_correct))
                     } else {
-                        Detail(scan?.let { scanMessage(it) } ?: stringResource(R.string.live_direction))
+                        Detail(
+                            scan?.let {
+                                refusedScan(it) ?: scanMessage(it)
+                            } ?: stringResource(R.string.live_direction),
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Dimension(stringResource(R.string.live_grain), input.length, Modifier.weight(1f)) {
@@ -581,12 +587,12 @@ private fun scanMessage(scan: ClothScan) = stringResource(
         "Possible edges · No scale. Set up markers or enter tape measurements." -> R.string.live_possible
         "Show all six markers clearly or enter tape measurements." -> R.string.live_missing_tags
         "Check marker positions and camera angle. Retake or use a tape." -> R.string.live_bad_angle
-        "Table outside scan range. Use a tape." -> R.string.live_range
+        SCAN_RANGE -> R.string.live_range
         SCAN_LOW_MEMORY -> R.string.live_memory
         SCAN_UNREADABLE -> R.string.live_photo_unreadable
-        "Edges unclear. Leave bare mat around all four sides." -> R.string.live_unclear
-        "Leave more bare mat around the cloth." -> R.string.live_bare
-        "Check for holes or uneven edges. Only plain rectangles are supported." -> R.string.live_holes
+        SCAN_UNCLEAR -> R.string.live_unclear
+        SCAN_BARE -> R.string.live_bare
+        SCAN_HOLES -> R.string.live_holes
         else -> R.string.live_failed
     },
 )

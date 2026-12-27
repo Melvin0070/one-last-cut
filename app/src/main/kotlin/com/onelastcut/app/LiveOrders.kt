@@ -34,7 +34,7 @@ internal enum class LiveStep(val title: Int) {
 }
 
 @Serializable
-internal data class OrderPhoto(val path: String, val rotation: Int, val hash: String)
+internal data class OrderPhoto(val path: String, val rotation: Int, val hash: String, val shot: ShotRecord? = null)
 
 @Serializable
 internal data class LiveTicket(
@@ -152,12 +152,12 @@ internal class TicketFiles(
         return image
     }
 
-    fun attach(ticket: LiveTicket, image: CameraJpeg): LiveTicket {
+    fun attach(ticket: LiveTicket, image: CameraJpeg, shot: ShotRecord? = null): LiveTicket {
         require(image.bytes.size in 4..24 * 1024 * 1024 && image.rotationDegrees in setOf(0, 90, 180, 270))
         val name = "${UUID.randomUUID()}.jpg"
         val hash = MessageDigest.getInstance("SHA-256").digest(image.bytes).toHexString()
         write(AtomicFile(File(folder(ticket.id), name)), image.bytes)
-        val photo = OrderPhoto(name, image.rotationDegrees, hash)
+        val photo = OrderPhoto(name, image.rotationDegrees, hash, shot)
         val cleared = ticket.input.copy(length = "", width = "", flaw = null)
         return ticket.revise(LiveStep.CLOTH).copy(photo = photo, input = cleared)
     }
@@ -234,8 +234,21 @@ internal class TicketFiles(
         }
     }
 
+    /** Audited wherever the camera gave the facts to audit with; otherwise [scan], with the reason on the result. */
+    suspend fun measure(ticket: LiveTicket, table: ScanTable?, audit: PhotoAudit = StillAudit): ClothScan {
+        val photo = checkNotNull(ticket.photo)
+        if (table == null) return scan(ticket, null)
+        val shot = photo.shot
+        if (shot?.meta == null || shot.notAudited != null) {
+            return scan(ticket, table).copy(estimated = shot?.notAudited ?: EstimateReason.NO_SHOT_DATA)
+        }
+        return AuditedScanner.read(folder(ticket.id), photo, shot, table, audit)
+    }
+
     fun removePrevious(ticket: LiveTicket) {
-        if (ticket.photo != null) original(ticket).delete()
+        val photo = ticket.photo ?: return
+        original(ticket).delete()
+        File(folder(ticket.id), rasterName(photo)).delete()
     }
 }
 
@@ -380,12 +393,12 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         save(ticket.revise(LiveStep.CLOTH).copy(tapeOnly = true))
     }
 
-    fun capture(image: CameraJpeg) {
+    fun capture(image: CameraJpeg, shot: ShotRecord? = null) {
         val old = active?.takeIf { it.step == LiveStep.PHOTO } ?: return
         runTask(R.string.live_photo_error) {
-            val next = withContext(Dispatchers.IO) { files.attach(old, image) }
+            val next = withContext(Dispatchers.IO) { files.attach(old, image, shot) }
             val (picture, result) = try {
-                withContext(Dispatchers.IO) { files.preview(next) } to files.scan(next, table)
+                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table)
             } catch (failure: Exception) {
                 if (failure !is CancellationException) withContext(Dispatchers.IO) { files.removePrevious(next) }
                 throw failure
@@ -400,7 +413,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     fun scanAgain() {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null } ?: return
         runTask(R.string.live_scan_error) {
-            val result = files.scan(item, table)
+            val result = files.measure(item, table)
             val input = draft ?: item.input
             val stale = item.scan?.grain != null && item.scan.applyTo(input) == input
             val revised = if (result.grain != null || stale) result.applyTo(input) else input

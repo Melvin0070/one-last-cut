@@ -1,0 +1,27 @@
+<resources>
+    <string name="guided_level">झुकाव %1$d°</string>
+    <string name="guided_level_unknown">लेवल सेंसर नहीं है</string>
+    <string name="guided_ready">तैयार। फ़ोन स्थिर रखें।</string>
+    <string name="guided_looking">मार्कर खोजे जा रहे हैं…</string>
+    <string name="guided_closer">फ़ोन पास लाएँ</string>
+    <string name="guided_higher">फ़ोन और ऊपर उठाएँ</string>
+    <string name="guided_no_gyro">इस फ़ोन में मोशन सेंसर नहीं है। बटन दबाकर फ़ोटो लें।</string>
+    <string name="guided_slow">यह फ़ोन तस्वीर धीरे जाँचता है। बटन दबाकर फ़ोटो लें।</string>
+    <string name="guided_auto">सब ठीक होते ही फ़ोटो अपने आप ली जाएगी।</string>
+    <string name="guided_focus">फ़ोकस के लिए तस्वीर छुएँ</string>
+    <string name="guided_marker">T%1$d</string>
+    <string name="guided_marker_seen">मार्कर T%1$d दिख रहा है</string>
+    <string name="guided_marker_hidden">मार्कर T%1$d नहीं दिख रहा</string>
+    <string name="guided_marker_moved">मार्कर T%1$d अपनी जगह पर नहीं है</string>
+    <string name="guided_no_lens">यह फ़ोन अपने लेंस की जानकारी नहीं देता, इसलिए फ़ोटो की जाँच नहीं हो सकती।</string>
+    <string name="guided_no_detector">इस फ़ोन पर मार्कर पहचान काम नहीं कर रही, इसलिए फ़ोटो की जाँच नहीं हो सकती।</string>
+    <string name="guided_plain">बिना जाँच वाली फ़ोटो लें</string>
+    <string name="guided_plain_note">इसके नाप पर “फ़ोटो से अनुमान, जाँचा नहीं गया” लिखा रहेगा।</string>
+    <string name="scan_basis_audited">जाँची गई फ़ोटो · लेंस की जाँच नहीं हुई</string>
+    <string name="scan_basis_checked">जाँची गई फ़ोटो</string>
+    <string name="scan_basis_estimate">फ़ोटो से अनुमान, जाँचा नहीं गया</string>
+    <string name="scan_why_lens">फ़ोन अपने लेंस की जानकारी नहीं देता।</string>
+    <string name="scan_why_detector">इस फ़ोन पर मार्कर पहचान काम नहीं कर रही।</string>
+    <string name="scan_why_shot">कैमरे ने नहीं बताया कि यह फ़ोटो कैसे ली गई।</string>
+    <string name="scan_audit">मार्कर की सबसे बड़ी चूक %1$.1f मिमी · कोण %2$.0f° · हर किनारे पर %3$.0f मिमी छोड़ें</string>
+</resources>

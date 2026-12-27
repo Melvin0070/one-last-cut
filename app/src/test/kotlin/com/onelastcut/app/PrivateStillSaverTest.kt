@@ -93,6 +93,20 @@ class PrivateStillSaverTest {
     }
 
     @Test
+    fun `publishing moves the staged file and never replaces a taken name`() {
+        val dir = temporary.newFolder().toPath()
+        val stage = Files.write(dir.resolve(".still.part"), byteArrayOf(1, 2, 3))
+        val target = dir.resolve("still.jpg")
+        assertTrue(publishWithoutReplacing(stage, target))
+        assertFalse(Files.exists(stage), "A rename leaves one name, a hard link would leave two")
+        assertContentEquals(byteArrayOf(1, 2, 3), Files.readAllBytes(target))
+        val second = Files.write(dir.resolve(".other.part"), byteArrayOf(9))
+        assertFalse(publishWithoutReplacing(second, target))
+        assertContentEquals(byteArrayOf(1, 2, 3), Files.readAllBytes(target))
+        assertTrue(Files.exists(second))
+    }
+
+    @Test
     fun `preexisting target symlink is never followed or replaced`() = runBlocking {
         val root = temporary.newFolder().toPath()
         val saver = PrivateStillSaver(root.toFile())
