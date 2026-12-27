@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_hint_ask">क्या फिट होगा?</string>
+    <string name="live_hint_stop">रोकें</string>
+    <string name="live_hint_sleeve">%1$s इंच की आस्तीन इस कपड़े में आ जाती है। देने के लिए ऑर्डर बदलें।</string>
+    <string name="live_hint_sleeve_most">%1$s इंच की आस्तीन इस कपड़े में आ जाती है। आधा इंच लंबी नहीं आ सकती। देने के लिए ऑर्डर बदलें।</string>
+    <string name="live_hint_no_sleeve">%1$s इंच की आस्तीन भी इस कपड़े में नहीं आ सकती।</string>
+    <string name="live_hint_sleeve_open">कोई छोटी आस्तीन नहीं मिली। इससे यह साबित नहीं होता कि कोई नहीं आएगी।</string>
+    <string name="live_hint_length">इसी चौड़ाई का %1$d मिमी लंबा सादा कपड़ा ऑर्डर के लिए काफ़ी है। थोड़ा कम भी चल सकता है।</string>
+    <string name="live_hint_length_least">इसी चौड़ाई का %1$d मिमी लंबा सादा कपड़ा ऑर्डर के लिए काफ़ी है। 10 मिमी कम में नहीं हो सकता।</string>
+    <string name="live_hint_no_length">इस चौड़ाई पर %1$d मिमी तक का कोई सादा कपड़ा काफ़ी नहीं है।</string>
+    <string name="live_hint_length_open">कितनी लंबाई चाहिए, यह तय नहीं हुआ।</string>
+    <string name="live_hint_alone">%1$s: अकेले भी इस कपड़े में नहीं आ सकता।</string>
+    <string name="live_hint_clash">ये हिस्से साथ नहीं आ सकते: %1$s।</string>
+    <string name="live_hint_front">आगे का हिस्सा</string>
+    <string name="live_hint_back">पीछे का हिस्सा</string>
+    <string name="live_hint_left_sleeve">बाईं बाँह</string>
+    <string name="live_hint_right_sleeve">दाईं बाँह</string>
+</resources>

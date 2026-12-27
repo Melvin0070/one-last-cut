@@ -29,11 +29,23 @@ class PlanningSelectionTest {
 
     @Test
     fun `remnant area is exact and offsets then input order settle ties`() {
-        val winner = fit(8, Long.MAX_VALUE, offsets = 1)
-        val smaller = fit(9, Long.MAX_VALUE - 1)
-        val moreOffsets = fit(5, Long.MAX_VALUE, offsets = 2)
-        val laterTie = fit(2, Long.MAX_VALUE, offsets = 1)
-        assertSame(winner, best(smaller, moreOffsets, winner, laterTie))
+        // Equal clearance on both sides of the target, so only the remnant and the offsets can decide.
+        for (clearance in listOf(8L, 10L)) {
+            val winner = fit(clearance, Long.MAX_VALUE, offsets = 1)
+            val smaller = fit(clearance, Long.MAX_VALUE - 1)
+            val moreOffsets = fit(clearance, Long.MAX_VALUE, offsets = 2)
+            val laterTie = fit(clearance, Long.MAX_VALUE, offsets = 1)
+            assertSame(winner, best(smaller, moreOffsets, winner, laterTie))
+        }
+    }
+
+    @Test
+    fun `below the target the larger clearance wins over any remnant`() {
+        val winner = fit(9, 1)
+        assertSame(winner, best(fit(0, Long.MAX_VALUE), winner, fit(8, 50)))
+        assertSame(winner, best(winner, fit(0, null)))
+        val larger = fit(9, 2)
+        assertSame(larger, best(winner, larger))
     }
 
     @Test
