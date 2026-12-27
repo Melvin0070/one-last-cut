@@ -30,6 +30,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0022 | Spoken steps from clips the team records; system text-to-speech as the fallback | Accepted; recording waits for the Hindi number words |
 | 0023 | Navigation 3 for screens; the CameraX Compose viewfinder for the live view | Accepted |
 | 0024 | QR codes drawn with OpenCV's encoder, not a QR library | Proposed until it round-trips on a phone |
+| 0025 | Every opening the reading skips or fills is answered by the tailor | Proposed |
 
 ---
 
@@ -236,3 +237,11 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 - **Why.** One fewer dependency to credit and to check for 16 KB alignment, and no second implementation of something we already ship.
 - **Consequences.** OpenCV does not run in JVM unit tests, so the check is an instrumented test: encode, decode the image with OpenCV's `QRCodeDetector` and a phone's camera app, and compare the text. If either fails, `com.google.zxing:core` (Apache-2.0, pure Java, no dependencies) is added instead.
 - **Revisit when.** The instrumented test fails, or the card needs a code type OpenCV cannot draw.
+
+## 0025 Every opening the reading skips or fills is answered by the tailor
+
+- **Context.** Classic mode fills gaps up to about 4 mm and skips openings up to 4 cm², and the hole check fills a region whose colour differs strongly from the background. None of these reached the tailor, so a piece could be laid over a real slit or cut-out.
+- **Decision (proposed).** The reading returns every such region. The tailor answers each one, "not a hole" or "damage", before the cloth is used. Until then a region proposed as filled counts as a hole, and `ClassicClothReader` refuses rather than issue a record. `ClothRecord` and `ReadEdit` do not change now. To let a reading session carry unanswered regions, a later contract change would add a pending list to the read result and an edit that answers one.
+- **Why.** Colour and size cannot tell a pinhole or motif from a cut. The tailor can, by looking.
+- **Consequences.** More taps on cloth with large dark motifs or pinholes. How many on real cloth is not measured. A classic reading with a small gap cannot become a `ClothRecord` until the contract carries it.
+- **Revisit when.** Scans of real cloth show how many regions ordinary weave and prints produce.

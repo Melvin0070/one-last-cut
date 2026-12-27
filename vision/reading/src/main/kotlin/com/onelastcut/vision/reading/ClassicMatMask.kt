@@ -1,6 +1,7 @@
 package com.onelastcut.vision.reading
 
 import com.onelastcut.core.model.Mm
+import kotlin.math.ceil
 
 internal class ClassicMatMask(private val width: Int, private val height: Int) {
     val size = width * height
@@ -40,7 +41,7 @@ internal class ClassicMatMask(private val width: Int, private val height: Int) {
     }
 
     // Mark on enqueue so even an adversarial mask cannot overflow the image-sized queue.
-    fun flood(mask: ByteArray, start: Int, from: Byte, to: Byte): Int {
+    fun flood(mask: ByteArray, start: Int, from: Byte, to: Byte, diagonal: Boolean = false): Int {
         var tail = 0
         fun offer(i: Int) {
             if (mask[i] == from) {
@@ -56,8 +57,48 @@ internal class ClassicMatMask(private val width: Int, private val height: Int) {
             if (i < size - width) offer(i + width)
             if (i % width != 0) offer(i - 1)
             if (i % width != width - 1) offer(i + 1)
+            if (diagonal) {
+                if (i >= width && i % width != 0) offer(i - width - 1)
+                if (i >= width && i % width != width - 1) offer(i - width + 1)
+                if (i < size - width && i % width != 0) offer(i + width - 1)
+                if (i < size - width && i % width != width - 1) offer(i + width + 1)
+            }
         }
         return tail
+    }
+
+    /** The region left in [queue] by the last [flood] of [count] pixels. */
+    fun skipped(count: Int, kind: SkippedKind): SkippedRegion {
+        var left = width
+        var top = height
+        var right = 0
+        var bottom = 0
+        for (j in 0 until count) {
+            val x = queue[j] % width
+            val y = queue[j] / width
+            left = minOf(left, x)
+            right = maxOf(right, x + 1)
+            top = minOf(top, y)
+            bottom = maxOf(bottom, y + 1)
+        }
+        fun point(x: Int, y: Int) = ClassicMatPoint(Mm(x * CLASSIC_MM_PER_PIXEL), Mm(y * CLASSIC_MM_PER_PIXEL))
+        val area = count * CLASSIC_MM_PER_PIXEL * CLASSIC_MM_PER_PIXEL
+        return SkippedRegion(point(left, top), point(right, bottom), area, kind)
+    }
+
+    /** Whether a pixel labelled [value] lies within [radiusPx] of pixel [i], centre to centre. */
+    fun near(mask: ByteArray, i: Int, value: Byte, radiusPx: Double): Boolean {
+        val x = i % width
+        val y = i / width
+        val reach = ceil(radiusPx).toInt()
+        for (ny in maxOf(0, y - reach)..minOf(height - 1, y + reach)) {
+            for (nx in maxOf(0, x - reach)..minOf(width - 1, x + reach)) {
+                val dx = nx - x
+                val dy = ny - y
+                if (mask[ny * width + nx] == value && dx * dx + dy * dy <= radiusPx * radiusPx) return true
+            }
+        }
+        return false
     }
 
     fun keepLargest(mask: ByteArray): Boolean {

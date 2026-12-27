@@ -9,8 +9,15 @@ internal const val CLASSIC_MM_PER_PIXEL = 0.5
 data class ClassicMatPoint(val x: Mm, val y: Mm)
 
 sealed interface ClassicMatResult {
-    /** A raw raster proposal with no edge uncertainty or solver validity guarantee. */
-    data class Outline(val outer: List<ClassicMatPoint>, val holes: List<List<ClassicMatPoint>>) : ClassicMatResult
+    /**
+     * A raw raster proposal with no edge uncertainty or solver validity guarantee. [skipped] is background
+     * the outline and [holes] claim as cloth; it needs the tailor's answer before the cloth is used.
+     */
+    data class Outline(
+        val outer: List<ClassicMatPoint>,
+        val holes: List<List<ClassicMatPoint>>,
+        val skipped: List<SkippedRegion> = emptyList(),
+    ) : ClassicMatResult
 
     sealed interface Refusal : ClassicMatResult {
         val action: String
@@ -41,6 +48,8 @@ object ClassicMatSegmenter {
     private const val MAX_PIXELS = 8_100_000
     private const val MAX_HOLES = 128
     private const val HOLE_MIN_PIXELS = 1600 // 4 cm² = 400 mm² at 0.25 mm²/px.
+    private const val OPEN: Byte = 2 // Outside the cloth, or inside a reported hole.
+    private const val SMALL: Byte = 3
     private const val MAX_MAT_SPREAD = 8.0
     private const val MIN_CLOTH_CONTRAST = 10.0
     private const val MIN_SEPARABILITY = 0.5
@@ -76,6 +85,7 @@ object ClassicMatSegmenter {
                 component[i] = 1
             }
         }
+        val gaps = component.copyOf()
         mask.close(component, CLOSE_RADIUS_PX)
         if (!mask.keepLargest(component)) return ClassicMatResult.UnsafeShape
         histogram.fill(0)
@@ -90,12 +100,15 @@ object ClassicMatSegmenter {
             return ClassicMatResult.AmbiguousColor
         }
         val outer = mask.trace(component, component.indexOf(1), hole = false) ?: return ClassicMatResult.UnsafeShape
-        mask.flood(component, 0, 0, 2)
+        mask.flood(component, 0, 0, OPEN)
         val holes = ArrayList<List<ClassicMatPoint>>()
         for (i in component.indices) {
             if (component[i].toInt() != 0) continue
-            val count = mask.flood(component, i, 0, 2)
-            if (count <= HOLE_MIN_PIXELS) continue
+            val count = mask.flood(component, i, 0, OPEN)
+            if (count <= HOLE_MIN_PIXELS) {
+                for (j in 0 until count) component[mask.queue[j]] = SMALL
+                continue
+            }
             var matPixels = 0
             for (j in 0 until count) {
                 if (delta[mask.queue[j]] <= MIN_CLOTH_CONTRAST) matPixels++
@@ -103,7 +116,29 @@ object ClassicMatSegmenter {
             if (matPixels <= count / 2 || holes.size == MAX_HOLES) return ClassicMatResult.UnsafeShape
             holes += mask.trace(component, i, hole = true) ?: return ClassicMatResult.UnsafeShape
         }
-        return ClassicMatResult.Outline(outer, holes)
+        return ClassicMatResult.Outline(outer, holes, skippedRegions(mask, component, gaps))
+    }
+
+    /** [component] holds the final labels; [gaps] is the cloth mask before closing and is overwritten. */
+    private fun skippedRegions(mask: ClassicMatMask, component: ByteArray, gaps: ByteArray): List<SkippedRegion> {
+        for (i in gaps.indices) {
+            val lost = component[i] == SMALL || (component[i].toInt() == 1 && gaps[i].toInt() == 0)
+            gaps[i] = if (lost) 1 else 0
+        }
+        val edgePx = ClassicClothReader.CLASSIC_UNREFINED_UNCERTAINTY.value / CLASSIC_MM_PER_PIXEL
+        val regions = ArrayList<SkippedRegion>()
+        for (i in gaps.indices) {
+            if (gaps[i].toInt() != 1) continue
+            val count = mask.flood(gaps, i, 1, 2, diagonal = true)
+            val pixels = 0 until count
+            if (pixels.any { component[mask.queue[it]] == SMALL }) {
+                regions += mask.skipped(count, SkippedKind.SMALL_HOLE)
+            } else if (!pixels.all { mask.near(component, mask.queue[it], OPEN, edgePx) }) {
+                // Shallower closing only smooths a reported edge, inside the uncertainty that edge carries.
+                regions += mask.skipped(count, SkippedKind.CLOSED_GAP)
+            }
+        }
+        return regions
     }
 
     private fun sampleMat(width: Int, height: Int, rgb: IntArray): DoubleArray? {
