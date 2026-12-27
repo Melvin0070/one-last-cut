@@ -57,6 +57,9 @@ private fun LogEntry.toRow(): RunLogRow = when (this) {
     )
     is LogEntry.StaleCheck -> RunLogRow(time, R.string.log_stale_check)
     is LogEntry.BackendSelfTest -> RunLogRow(time, R.string.log_backend_self_test)
+    is LogEntry.ClothSize -> RunLogRow(
+        time, R.string.log_cloth_size, details = listOfNotNull(outcome.name, source.name, cause),
+    )
     is LogEntry.Session -> RunLogRow(time, R.string.log_session, details = listOf(event.name))
 }
 

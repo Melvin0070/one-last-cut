@@ -3,6 +3,8 @@ package com.onelastcut.orders
 import android.database.sqlite.SQLiteDatabase
 import androidx.room3.Room
 import com.onelastcut.core.model.CaptureMode
+import com.onelastcut.core.model.ClothSizeOutcome
+import com.onelastcut.core.model.ClothSizeSource
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.RepeatKind
@@ -164,6 +166,30 @@ class RoomRunLogTest {
             assertEquals(emptyList(), reader.forOrder(OrderId("unknown")).first())
         } finally {
             reads.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `deleting an order's entries includes those still waiting to be written`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val gone = OrderId("order-one")
+        val kept = OrderId("order-two")
+        val entry = LogEntry.ClothSize(
+            Instant.fromEpochSeconds(1), gone, null, ClothSizeSource.PHOTO_ESTIMATE, ClothSizeOutcome.REFUSED,
+            "No scale",
+        )
+        val scope = SupervisorJob()
+        val log = openRunLog(context, CoroutineScope(scope + Dispatchers.IO)) { error("Unexpected failure: $it") }
+        try {
+            repeat(20) { log.record(entry) }
+            log.record(entry.copy(orderId = kept))
+            withTimeout(15_000) { log.delete(gone) }
+            assertEquals(emptyList(), log.forOrder(gone).first())
+            assertEquals(listOf(entry.copy(orderId = kept)), log.forOrder(kept).first { it.isNotEmpty() })
+            withTimeout(15_000) { log.deleteAll() }
+            assertEquals(emptyList(), log.forOrder(kept).first())
+        } finally {
+            scope.cancelAndJoin()
         }
     }
 }

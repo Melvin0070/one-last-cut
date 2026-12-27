@@ -1,5 +1,6 @@
 package com.onelastcut.orders
 
+import com.onelastcut.core.model.Bytes
 import com.onelastcut.core.model.Sha256
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -132,6 +133,12 @@ internal object Canon {
         }
         return x.size - y.size
     }
+}
+
+/** The canonical bytes (06 §5) of a JSON object, with the document version. Throws if it holds a decimal number. */
+fun canonicalDocument(json: String): Bytes {
+    val fields = Json.parseToJsonElement(json) as JsonObject
+    return Bytes(Canon.write(JsonObject(fields + ("v" to JsonPrimitive(1)))))
 }
 
 internal fun sha256(bytes: ByteArray): Sha256 =

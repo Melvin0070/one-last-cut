@@ -14,6 +14,7 @@ import com.onelastcut.core.model.CapturePhase
 import com.onelastcut.core.model.ChainFault
 import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.ChainWarning
+import com.onelastcut.core.model.ClothSizeSource
 import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.EnteredOptions
 import com.onelastcut.core.model.EntryReason
@@ -41,6 +42,7 @@ import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.VerdictKind
 import java.io.File
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -51,6 +53,10 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -400,6 +406,123 @@ class RoomOrderStoreTest {
     }
 
     @Test
+    fun `a taped order runs to marking, and a new cloth size needs a new approval`(): Unit = withStore { s ->
+        val id = s.open(consent)
+        suspend fun approve() {
+            val clothHash = s.append(id, manual).refs.getValue(BlobRole.CLOTH)
+            s.append(id, entry)
+            s.append(id, board(clothHash))
+            val layout = s.append(id, choice).refs.getValue(BlobRole.LAYOUT)
+            s.append(id, approved(s.append(id, shown(layout)), layout))
+        }
+        approve()
+        s.append(id, marking)
+        assertEquals(OrderState.CUTTING, s.order(id).first().state)
+        s.append(id, manual)
+        assertEquals(ResumeStep.ENTER_ORDER, s.resumeStep(id))
+        assertFailsWith<IllegalStateException> { s.append(id, marking) }
+        val changed = (entry.payload as Payload.OrderEntered).copy(revision = 2, reason = EntryReason.CHANGED)
+        s.append(id, entry.copy(payload = changed))
+        assertFailsWith<IllegalStateException> { s.append(id, marking) }
+        assertIs<ChainStatus.Ok>(s.verify(id, deep = true))
+        val history = s.history(id)!!
+        assertEquals(s.timeline(id).first(), history.map { it.event })
+        assertEquals(s.payload(id, 1), history[1].payload)
+    }
+
+    @Test
+    fun `a card for a taped order states the size and where it came from`(): Unit = withStore { s ->
+        val id = s.open(consent)
+        val clothHash = s.append(id, manual).refs.getValue(BlobRole.CLOTH)
+        s.append(id, entry)
+        s.append(id, board(clothHash))
+        val layout = s.append(id, choice).refs.getValue(BlobRole.LAYOUT)
+        val seq = s.append(id, shown(layout)).event.seq
+        val text = s.cardDoc(id, seq).canonical.value.decodeToString()
+        assertTrue("\"clothSizeSource\":\"TAPE\"" in text && "\"clothLengthUm\":1800000" in text, text)
+        val (photographed, walk) = s.openDecided()
+        val other = s.cardDoc(photographed, s.append(photographed, shown(walk.layout)).event.seq)
+        assertFalse("clothSizeSource" in other.canonical.value.decodeToString())
+    }
+
+    @Test
+    fun `an import keeps its id, opens once and records what the old file claimed`(): Unit = withStore { s ->
+        val id = OrderId("0b8f7a52-6a53-4c53-9d0e-0d8f5a1b2c3d")
+        s.openImported(id, imported)
+        assertFailsWith<IllegalStateException> { s.openImported(id, imported) }
+        assertFailsWith<IllegalStateException> { s.openImported(OrderId(UUID.randomUUID().toString()), consent) }
+        assertFailsWith<IllegalArgumentException> { s.openImported(OrderId("../x"), imported) }
+        assertFailsWith<IllegalStateException> { s.append(s.open(consent), imported) }
+        s.append(id, manual)
+        val opened = assertIs<Payload.OrderImported>(s.payload(id, 0))
+        assertEquals(listOf(1L, null, 3L), listOf(opened.createdMs, opened.consentMs, opened.approvedMs))
+        assertNull(s.history(id)!!.map { it.payload }.filterIsInstance<Payload.Approved>().firstOrNull())
+        assertIs<ChainStatus.Ok>(s.verify(id, deep = true))
+    }
+
+    @Test
+    fun `a draft survives reopening, is not an event and goes with its order`() {
+        val id = withStore { s -> s.open(consent).also { s.setDraft(it, "typed", t) } }
+        withStore { s ->
+            assertEquals("typed", s.draft(id))
+            assertEquals(1, s.timeline(id).first().size)
+            s.setDraft(id, "typed again", t)
+            assertEquals("typed again", s.draft(id))
+            s.delete(id)
+            assertNull(s.draft(id))
+            assertFailsWith<IllegalStateException> { s.setDraft(id, "late", t) }
+        }
+    }
+
+    @Test
+    fun `deleting every order leaves receipts that name no order or customer`() {
+        val ids = withStore { s ->
+            val ids = listOf(s.open(consent), s.open(consent))
+            s.append(ids[1], capture)
+            s.setLabel(ids[0], "Customer label")
+            s.deleteAll()
+            assertEquals(emptyList(), s.orders().first())
+            ids
+        }
+        assertFalse(filesDir.resolve("orders").exists())
+        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT scope, orderNo, eventCount FROM store_deletion ORDER BY orderNo", null).use {
+                val rows = buildList {
+                    while (it.moveToNext()) add(Triple(it.getString(0), it.getInt(1), it.getInt(2)))
+                }
+                assertEquals(listOf(Triple("ALL", 1, 1), Triple("ALL", 2, 2)), rows)
+            }
+        }
+        for (file in dbFile.parentFile!!.listFiles().orEmpty()) {
+            val bytes = file.readBytes().decodeToString()
+            for (id in ids) assertFalse(id.value in bytes, file.name)
+            assertFalse("Customer label" in bytes, file.name)
+        }
+        withStore { s -> assertEquals(3, s.order(s.open(consent)).first().orderNo) }
+    }
+
+    @Test
+    fun `an order written by database version 1 opens, verifies and takes new events`() {
+        val id = seeded()
+        val schema = File("schemas/com.onelastcut.orders.OrderStoreDatabase/1.json").readText()
+        val old = Json.parseToJsonElement(schema).jsonObject.getValue("database").jsonObject
+        // Rebuild the file as version 1 left it: no table or identity that version 2 added.
+        tamper("DROP TABLE store_draft")
+        tamper("DROP TABLE store_deletion")
+        for (query in old.getValue("setupQueries").jsonArray) tamper(query.jsonPrimitive.content)
+        tamper("PRAGMA user_version = 1")
+        withStore { s ->
+            assertIs<ChainStatus.Ok>(s.verify(id, deep = true))
+            s.setDraft(id, "typed", t)
+            s.append(id, manual)
+            assertEquals("typed", s.draft(id))
+            assertIs<ChainStatus.Ok>(s.verify(id, deep = true))
+        }
+        tamper(replace("payload", 2, "\"corrections\":0", "\"corrections\":1"))
+        assertBroken(id, 2, ChainFault.PAYLOAD_HASH)
+    }
+
+    @Test
     fun `recovery removes only what no committed step owns`() {
         val id = withStore { it.open(consent) }
         val orphanOrder = filesDir.resolve("orders/orphan").apply { mkdirs() }.resolve("x").apply { writeText("x") }
@@ -532,6 +655,15 @@ class RoomOrderStoreTest {
             BlobRole.CLOTH to BlobSource.InMemory(Bytes("cloth after".toByteArray())),
             BlobRole.LAYOUT to BlobSource.InMemory(Bytes("remainder".toByteArray())),
         ),
+    )
+
+    private val manual = EventDraft(
+        EventType.MANUAL_INTAKE, t,
+        Payload.ManualIntake(ClothSizeSource.TAPE, Um(1_800_000), Um(1_300_000)), docs(BlobRole.CLOTH),
+    )
+    private val marking = EventDraft(EventType.MARKING_PROGRESSED, t, Payload.MarkingProgressed(0, false))
+    private val imported = EventDraft(
+        EventType.ORDER_IMPORTED, t, Payload.OrderImported(1, null, 3, false), docs(BlobRole.IMPORTED),
     )
 
     private val completed =
