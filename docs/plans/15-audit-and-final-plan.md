@@ -88,14 +88,21 @@ Wave 1 as merged on 27 Dec, and what each left open:
 
 | ID | Merged | Still open |
 |---|---|---|
-| W1 | #316 | Joins (no blouse piece qualifies yet); photographed cloth is not mapped into the planner; results are not streamed to the screen |
+| W1 | #316 | Joins (no blouse piece qualifies yet); results are not streamed to the screen |
 | W2 | #314, decision 0026 | The database migration and the import of old orders have not run on a phone; approvals are unsigned until W9 |
-| W3 | #315 | Flat layouts only: folds, borders, joins, holes and squared cloth are refused; no dart height on the front |
+| W3 | #315 | Flat layouts only: folds, borders and joins are refused; no dart height on the front |
 | W4 | #317, decision 0028 | No audited size has been accepted on any device; the auto-shutter has not been seen firing; stock OpenCV crashes on the emulator |
-| W5 | #313, decision 0027 | Nothing calls it: the planner must use it, and marking must chalk the squared rectangle first |
-| W6 | #312, decision 0025 | The app is not wired, so the live scan still accepts a closed slit |
+| W5 | #313, decision 0027 | Used by the studio for audited photos (decision 0029, proposed). Nobody has chalked a squared rectangle on real cloth; border and fold tolerances have no caller |
+| W6 | #312, decision 0025 | Answers are asked for on the cloth screen. Openings from the live scan have not been checked on a phone |
 
-The wiring that makes a photographed cloth work end to end: squaring into the planner, skipped openings into the scan result and the studio, and a chalk-the-rectangle step in marking.
+Wired after wave 1, for a photographed cloth in the studio:
+
+- An audited photo is planned on its measured outline, squared and checked as in decision 0027. An unaudited estimate stays a plain rectangle and is labelled "not audited" from the layouts to the receipt.
+- Every skipped opening is shown and must be answered before the cloth is used. Damage is kept clear and recorded.
+- Marking starts by chalking two lines (decision 0029, proposed).
+- Refused by name and logged: cloth too far from a rectangle, edges too uneven to chalk from, more than 24 openings, and a scan saved by an earlier version. Suggestions for a refused order are not offered on a photographed cloth.
+
+All of this was tested on drawn scenes. None of it is phone evidence.
 
 ### Wave 2: AI and the phone
 

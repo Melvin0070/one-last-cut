@@ -191,7 +191,7 @@ internal class TicketFiles(
         val hash = MessageDigest.getInstance("SHA-256").digest(image.bytes).toHexString()
         write(AtomicFile(File(folder(ticket.id), name)), image.bytes)
         val photo = OrderPhoto(name, image.rotationDegrees, hash, shot)
-        val cleared = ticket.input.copy(length = "", width = "", flaw = null)
+        val cleared = ticket.input.copy(length = "", width = "", flaw = null, photo = null)
         return ticket.revise(LiveStep.CLOTH).copy(photo = photo, input = cleared)
     }
 
@@ -285,7 +285,11 @@ internal class TicketFiles(
     }
 }
 
-internal class LiveOrders(app: Application, private val studio: StudioStore) : AndroidViewModel(app) {
+internal class LiveOrders(
+    app: Application,
+    private val studio: StudioStore,
+    private val audit: PhotoAudit = StillAudit,
+) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, (app as OneLastCutApp).studio)
 
     private val setup = AtomicFile(File(app.noBackupFilesDir, "scan-table.json"))
@@ -452,7 +456,7 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
         runTask(R.string.live_photo_error) {
             val next = withContext(Dispatchers.IO) { files.attach(old, image, shot) }
             val (picture, result) = try {
-                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table)
+                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table, audit)
             } catch (failure: Exception) {
                 if (failure !is CancellationException) withContext(Dispatchers.IO) { files.removePrevious(next) }
                 throw failure
@@ -469,7 +473,7 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
     fun scanAgain() {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null } ?: return
         runTask(R.string.live_scan_error) {
-            val result = files.measure(item, table)
+            val result = files.measure(item, table, audit)
             val input = draft ?: item.input
             val stale = item.scan?.grain != null && item.scan.applyTo(input) == input
             val revised = if (result.grain != null || stale) result.applyTo(input) else input
@@ -479,10 +483,25 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
         }
     }
 
+    /** An answer to one opening of the photo. It stays with the scan, so a new scan asks again. */
+    fun answer(index: Int, answer: GapAnswer) {
+        val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
+        val scan = item.scan?.takeIf { index in it.skipped.indices } ?: return
+        val gaps = scan.skipped.mapIndexed { i, gap -> if (i == index) gap.copy(answer = answer) else gap }
+        save(item.copy(scan = scan.copy(skipped = gaps), input = draft ?: item.input))
+    }
+
     fun cloth(input: TapeInput) {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.hasSource && input.measured } ?: return
+        if (item.scan?.block(input) != null) return
         runTask(R.string.live_save_error) {
-            val confirmed = item.revise(LiveStep.SIZE).copy(input = input)
+            val sized = input.copy(photo = item.scan?.photoCloth(input))
+            if (withContext(Dispatchers.Default) { LivePlanning.sheet(sized) } == null) {
+                studio.logSize(item.copy(input = sized), ClothSizeOutcome.REFUSED, "Cloth not squared for planning")
+                error = R.string.live_square
+                return@runTask
+            }
+            val confirmed = item.revise(LiveStep.SIZE).copy(input = sized)
             commit(confirmed)
             studio.logSize(confirmed, ClothSizeOutcome.CONFIRMED)
         }

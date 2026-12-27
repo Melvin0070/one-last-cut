@@ -137,7 +137,10 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                 )
             } else {
                 when (step) {
-                    LiveStep.CLOTH -> PrimaryAction({ model.cloth(input) }, confirmed && input.measured) {
+                    LiveStep.CLOTH -> PrimaryAction(
+                        { model.cloth(input) },
+                        confirmed && input.measured && ticket.scan?.block(input) == null,
+                    ) {
                         Text(stringResource(R.string.live_enter))
                     }
                     LiveStep.SIZE -> PrimaryAction(
@@ -196,9 +199,10 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                 }
                 LiveStep.CLOTH -> {
                     val scan = ticket.scan
-                    ScanImage(model.preview, scan?.corners.orEmpty())
+                    ScanImage(model.preview, scan?.corners.orEmpty(), scan?.skipped.orEmpty())
                     if (scan?.grain != null) {
-                        Text(stringResource(R.string.live_estimate, scan.grain, scan.width.toString()))
+                        val size = if (scan.outline != null) R.string.live_audited else R.string.live_estimate
+                        Text(stringResource(size, scan.grain, scan.width.toString()))
                         ScanBasisNote(scan)
                         Detail(stringResource(R.string.live_correct))
                     } else {
@@ -207,6 +211,10 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                                 refusedScan(it) ?: scanMessage(it)
                             } ?: stringResource(R.string.live_direction),
                         )
+                    }
+                    ClothOpenings(scan?.skipped.orEmpty(), !blocked) { index, answer ->
+                        confirmed = false
+                        model.answer(index, answer)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Dimension(stringResource(R.string.live_grain), input.length, Modifier.weight(1f)) {
@@ -245,13 +253,15 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                             }
                         }
                         if (input.measured) {
-                            PlanDrawing(input, emptyList())
+                            PlanDrawing(input.copy(photo = null), emptyList())
                         } else {
                             Detail(stringResource(R.string.live_invalid_box))
                         }
                     }
+                    scan?.block(input)?.let { ClothBlockNote(it) }
+                    val photographed = scan?.outline != null && scan.applyTo(input) == input
                     ConfirmLine(
-                        stringResource(R.string.live_confirm),
+                        stringResource(if (photographed) R.string.live_confirm_photo else R.string.live_confirm),
                         confirmed,
                     ) {
                         confirmed = it
@@ -288,14 +298,17 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     Detail(stringResource(R.string.live_allowance))
                 }
                 LiveStep.LAYOUT -> {
-                    val scan = ticket.scan
-                    val source = when {
-                        scan?.grain == null -> stringResource(R.string.live_manual)
-                        scan.applyTo(input) == input -> stringResource(R.string.live_confirmed)
-                        else -> stringResource(R.string.live_corrected)
-                    }
+                    val source = stringResource(
+                        when (ticket.basis) {
+                            SizeBasis.TAPE -> R.string.live_manual
+                            SizeBasis.ESTIMATE -> R.string.live_confirmed
+                            SizeBasis.AUDITED -> R.string.live_audited_basis
+                            SizeBasis.CORRECTED -> R.string.live_corrected
+                        },
+                    )
                     Detail(stringResource(R.string.live_basis, source, input.length, input.width))
-                    if (scan?.grain != null) Detail(stringResource(R.string.live_accuracy))
+                    if (ticket.scan?.grain != null) Detail(stringResource(R.string.live_accuracy))
+                    SquaredNote(input)
                     val texture = previewTexture(ticket, model.preview)
                     val comparable = ticket.options.size == 2 && model.layouts.size == 2
                     var compare by remember { mutableStateOf(false) }
@@ -313,7 +326,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                                 Text(label, style = MaterialTheme.typography.titleLarge)
                                 val layout = model.layouts[index]
                                 if (layout != null) {
-                                    OlcPill(stringResource(R.string.live_verified), tone = OlcTone.Positive)
+                                    VerifiedPill(ticket.basis)
                                     PlanDrawing(input, layout, texture = texture)
                                     Detail(row.adviceText())
                                     PrimaryAction({ model.choose(index) }, !blocked) {
@@ -322,7 +335,12 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                                 } else {
                                     OlcPill(row.statusText(), tone = OlcTone.Warning)
                                     Detail(row.adviceText())
-                                    LiveHints(input, row)
+                                    // The hints reason about a plain rectangle, which this cloth is not.
+                                    if (input.photo == null) {
+                                        LiveHints(input, row)
+                                    } else {
+                                        Detail(stringResource(R.string.live_hint_photo))
+                                    }
                                 }
                             }
                         }
@@ -351,9 +369,21 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     val texture = if (step == LiveStep.CUSTOMER) previewTexture(ticket, model.preview) else null
                     PlanDrawing(input, shapes, texture = texture)
                     Detail(stringResource(R.string.live_layer, input.length, input.width))
+                    if (ticket.basis in setOf(SizeBasis.ESTIMATE, SizeBasis.AUDITED)) VerifiedPill(ticket.basis)
+                    SquaredNote(input)
                     if (step == LiveStep.CHECK) {
                         if (ticket.photo != null) OrderImage(model.preview)
-                        Text(stringResource(R.string.live_zero))
+                        Text(
+                            stringResource(
+                                if (input.photo?.outline ==
+                                    null
+                                ) {
+                                    R.string.live_zero
+                                } else {
+                                    R.string.live_zero_chalk
+                                },
+                            ),
+                        )
                         val check = if (ticket.practice) R.string.live_rehearse else R.string.live_recheck
                         ConfirmLine(stringResource(check), confirmed) {
                             confirmed = it
@@ -486,7 +516,7 @@ private fun LayoutComparison(
     blocked: Boolean,
     choose: (Int) -> Unit,
 ) {
-    OlcPill(stringResource(R.string.live_verified), tone = OlcTone.Positive)
+    VerifiedPill(ticket.basis)
     val columns = LocalDensity.current.fontScale <= 1.3f
 
     @Composable
@@ -511,6 +541,33 @@ private fun LayoutComparison(
     }
 }
 
+/** What the check behind a fit was made on. Only a tape size is "entered"; a photo's accuracy is not known yet. */
+@Composable
+private fun VerifiedPill(basis: SizeBasis) {
+    val (label, tone) = when (basis) {
+        SizeBasis.TAPE, SizeBasis.CORRECTED -> R.string.live_verified to OlcTone.Positive
+        SizeBasis.ESTIMATE -> R.string.live_verified_estimate to OlcTone.Warning
+        SizeBasis.AUDITED -> R.string.live_verified_audited to OlcTone.Info
+    }
+    OlcPill(stringResource(label), tone = tone)
+}
+
+/** The rectangle a photographed cloth is planned in, which is smaller than the cloth. */
+@Composable
+private fun SquaredNote(input: TapeInput) {
+    val sheet = planSheet(input)?.takeIf { it.chalked } ?: return
+    val (length, width, margin) = listOf(sheet.length, sheet.width, sheet.margin).map { it.value / 1000 }
+    Detail(stringResource(R.string.live_squared, length, width, margin))
+}
+
+@Composable
+private fun planSheet(input: TapeInput): PlanSheet? {
+    if (input.photo == null) return remember(input) { LivePlanning.sheet(input) }
+    return androidx.compose.runtime.produceState<PlanSheet?>(null, input) {
+        value = withContext(Dispatchers.Default) { LivePlanning.sheet(input) }
+    }.value
+}
+
 @Composable
 private fun PlanDrawing(
     input: TapeInput,
@@ -520,24 +577,45 @@ private fun PlanDrawing(
     texture: ImageBitmap? = null,
     compact: Boolean = false,
 ) {
-    val exclusion = input.flaw?.buffered(input.length, input.width)
+    val sheet = planSheet(input)
     val description = stringResource(R.string.live_diagram, input.length, input.width, shapes.size)
     val diagram = Modifier.fillMaxWidth().semantics { contentDescription = description }
     Canvas(diagram.height(192.dp).clip(OlcShapes.card).background(OlcColors.WashStrong)) {
-        val length = input.length.toInt().toFloat() * 1000
-        val width = input.width.toInt().toFloat() * 1000
-        val scale = minOf((size.width - 32.dp.toPx()) / length, (size.height - 32.dp.toPx()) / width)
+        if (sheet == null) return@Canvas
+        val length = sheet.length.value.toFloat()
+        val width = sheet.width.value.toFloat()
+        val cloth = sheet.cloth?.vertices.orEmpty()
+        val left = minOf(0f, cloth.minOfOrNull { it.x.value.toFloat() } ?: 0f)
+        val top = minOf(0f, cloth.minOfOrNull { it.y.value.toFloat() } ?: 0f)
+        val long = maxOf(length, cloth.maxOfOrNull { it.x.value.toFloat() } ?: 0f) - left
+        val wide = maxOf(width, cloth.maxOfOrNull { it.y.value.toFloat() } ?: 0f) - top
+        val scale = minOf((size.width - 32.dp.toPx()) / long, (size.height - 32.dp.toPx()) / wide)
         val area = Size(length * scale, width * scale)
-        val start = Offset((size.width - area.width) / 2, (size.height - area.height) / 2)
+        val start = Offset(
+            (size.width - long * scale) / 2 - left * scale,
+            (size.height - wide * scale) / 2 - top * scale,
+        )
         fun xy(p: PointUm) = start + Offset(p.x.value * scale, p.y.value * scale)
-        drawRect(Color.White, start, area)
+        fun ring(points: List<PointUm>) = Path().apply {
+            for ((i, p) in points.withIndex()) xy(p).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) }
+            close()
+        }
+        if (cloth.isEmpty()) {
+            drawRect(Color.White, start, area)
+        } else {
+            drawPath(ring(cloth), Color.White)
+            drawPath(ring(cloth), OlcColors.MutedInk, style = Stroke(1.dp.toPx()))
+        }
         drawRect(OlcColors.MutedInk, start, area, style = Stroke(1.dp.toPx()))
-        exclusion?.let { box ->
-            val (a, b, c, d) = box.vertices.map(::xy)
-            drawRect(OlcColors.NegativeWash, a, Size(c.x - a.x, c.y - a.y))
-            drawRect(OlcColors.Negative, a, Size(c.x - a.x, c.y - a.y), style = Stroke(1.dp.toPx()))
-            drawLine(OlcColors.Negative, a, c, 1.dp.toPx())
-            drawLine(OlcColors.Negative, b, d, 1.dp.toPx())
+        for (box in sheet.avoid) {
+            val path = ring(box.vertices)
+            drawPath(path, OlcColors.NegativeWash)
+            drawPath(path, OlcColors.Negative, style = Stroke(1.dp.toPx()))
+            val bounds = path.getBounds()
+            clipPath(path) {
+                drawLine(OlcColors.Negative, bounds.topLeft, bounds.bottomRight, 1.dp.toPx())
+                drawLine(OlcColors.Negative, bounds.topRight, bounds.bottomLeft, 1.dp.toPx())
+            }
         }
         shapes.forEachIndexed { i, piece ->
             val path = Path()
@@ -595,6 +673,9 @@ private fun scanMessage(scan: ClothScan) = stringResource(
         SCAN_UNCLEAR -> R.string.live_unclear
         SCAN_BARE -> R.string.live_bare
         SCAN_HOLES -> R.string.live_holes
+        SCAN_GAPS -> R.string.opening_too_many
+        SCAN_SQUARE -> R.string.live_square
+        SCAN_CHALK -> R.string.live_chalk
         else -> R.string.live_failed
     },
 )

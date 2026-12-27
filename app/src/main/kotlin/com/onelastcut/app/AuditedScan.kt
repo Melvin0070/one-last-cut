@@ -12,6 +12,7 @@ import com.onelastcut.core.model.IntrinsicsSource
 import com.onelastcut.core.model.MeasurementAudit
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.PointMm
+import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.Posture
 import com.onelastcut.core.model.RectifiedPlan
 import com.onelastcut.core.model.Refused
@@ -19,6 +20,7 @@ import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.Still
 import com.onelastcut.core.model.SurveyId
 import com.onelastcut.core.model.TableSurvey
+import com.onelastcut.core.model.Um
 import com.onelastcut.vision.capture.CameraJpeg
 import com.onelastcut.vision.capture.ClothRegion
 import com.onelastcut.vision.capture.SurveyResult
@@ -41,6 +43,7 @@ import java.io.IOException
 import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -181,7 +184,10 @@ internal object StillAudit : PhotoAudit {
     }
 }
 
-/** Sizes a plain rectangle from an audited photo. A refused audit is the answer: it is never estimated instead. */
+/**
+ * Reads a nearly rectangular cloth from an audited photo, for planning on its own outline. A refused audit is the
+ * answer: it is never estimated instead.
+ */
 internal object AuditedScanner {
     suspend fun read(
         folder: File,
@@ -233,21 +239,31 @@ internal object AuditedScanner {
         if (shape.outer.any { it.x.value !in bare..(wide - bare) || it.y.value !in bare..(high - bare) }) {
             return ClothScan(SCAN_BARE)
         }
-        val box = rectangularBounds(shape) ?: return ClothScan(SCAN_HOLES)
-        val corners = box.map {
-            ScanPoint(
-                raster.origin.x.value + x0 * raster.mmPerPx + it.x,
-                raster.origin.y.value - y0 * raster.mmPerPx - it.y,
-            )
-        }
+        fun onTable(p: ScanPoint) = ScanPoint(
+            raster.origin.x.value + x0 * raster.mmPerPx + p.x,
+            raster.origin.y.value - y0 * raster.mmPerPx - p.y,
+        )
         // Outside the markers' inner corners the transform is extrapolated, and nothing there was audited.
-        if (corners.any { !inside(photo.plan.tagHull.vertices, it) }) return ClothScan(SCAN_BARE)
-        val outline = photoPoints(photo.plan.imageToTable, corners) ?: return ClothScan(SCAN_RANGE)
+        if (shape.outer.any { !inside(photo.plan.tagHull.vertices, onTable(ScanPoint(it.x.value, it.y.value))) }) {
+            return ClothScan(SCAN_BARE)
+        }
+        if (shape.skipped.size > MAX_GAPS) return ClothScan(SCAN_GAPS)
+        fun onPhoto(points: List<ScanPoint>) = photoPoints(photo.plan.imageToTable, points.map(::onTable))
+            ?.map { ImageFraction((it.x + 0.5) / meta.widthPx, (it.y + 0.5) / meta.heightPx) }
+        val gaps = shape.gaps(::onPhoto)
+        val squared = when (val result = squarePhoto(shape, Um((photo.audit.guard.value * 1_000).roundToLong()))) {
+            is SquaredPhoto.Refused ->
+                return ClothScan(result.message, basis = ScanBasis.AUDITED, skipped = gaps, cause = result.cause)
+            is SquaredPhoto.Ready -> result
+        }
+        val size = nominalRectangle(shape, squared.cloth)
+        val plan = squared.cloth.planArea().ring().vertices.map { ScanPoint(it.x.value / 1e3, it.y.value / 1e3) }
         return ClothScan(
-            "Audited photo",
-            outline.map { ImageFraction((it.x + 0.5) / meta.widthPx, (it.y + 0.5) / meta.heightPx) },
-            (box[1].x - box[0].x).toInt(), (box[2].y - box[1].y).toInt(), table,
+            "Audited photo", onPhoto(plan) ?: return ClothScan(SCAN_RANGE),
+            ((size.right.value - size.left.value) / 1_000).toInt(),
+            ((size.bottom.value - size.top.value) / 1_000).toInt(), table,
             ScanPixels(meta.widthPx, meta.heightPx, 1), ScanBasis.AUDITED, audit = photo.audit,
+            skipped = gaps, origin = PointUm(size.left, size.top), outline = squared.outline,
         )
     }
 

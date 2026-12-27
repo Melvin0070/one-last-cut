@@ -81,7 +81,11 @@ internal class GuideControls {
 }
 
 internal fun StudioStep.heading(res: Resources, language: MarkingLanguage): String {
-    val key = if (mark != null) R.string.guide_heading else R.string.guide_line_heading
+    val key = when {
+        chalks -> R.string.guide_chalk_heading
+        mark != null -> R.string.guide_heading
+        else -> R.string.guide_line_heading
+    }
     return res.getString(key, name.said(language).replaceFirstChar(Char::uppercase), number, count)
 }
 
@@ -207,8 +211,8 @@ private fun StepGuide(
     LaunchedEffect(ticket.point) { readings.bringIntoView() }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StepCard(step, res, language, auto, Modifier.bringIntoViewRequester(readings))
-        PieceDiagram(marking, ticket.point, res, language)
+        StepCard(step, marking.chalked, res, language, auto, Modifier.bringIntoViewRequester(readings))
+        if (!step.chalks) PieceDiagram(marking, ticket.point, res, language)
         if (message != null) {
             Text(
                 res.getString(message),
@@ -228,8 +232,9 @@ private fun StepGuide(
             stringResource(if (hindi) R.string.marking_english else R.string.marking_hindi),
             { language = if (hindi) MarkingLanguage.EN else MarkingLanguage.HI },
         )
-        drawing(step.mark?.at, step.piece)
-        Text(res.getString(R.string.guide_direction), style = MaterialTheme.typography.bodyMedium)
+        drawing(step.mark?.at ?: step.chalkAt, step.piece)
+        val direction = if (marking.chalked) R.string.guide_direction_chalk else R.string.guide_direction
+        Text(res.getString(direction), style = MaterialTheme.typography.bodyMedium)
         Text(res.getString(R.string.guide_keys), style = MaterialTheme.typography.bodyMedium)
         Text(
             res.getString(R.string.guide_warning), style = MaterialTheme.typography.bodySmall,
@@ -241,6 +246,7 @@ private fun StepGuide(
 @Composable
 private fun StepCard(
     step: StudioStep,
+    chalked: Boolean,
     res: Resources,
     language: MarkingLanguage,
     auto: Boolean,
@@ -262,8 +268,10 @@ private fun StepCard(
             trackColor = OlcColors.MutedInk,
         )
         step.mark?.let {
-            EdgeReading(res.getString(R.string.guide_left_edge), figure(it.left))
-            EdgeReading(res.getString(R.string.guide_top_edge), figure(it.top))
+            val left = if (chalked) R.string.guide_left_line else R.string.guide_left_edge
+            val top = if (chalked) R.string.guide_top_line else R.string.guide_top_edge
+            EdgeReading(res.getString(left), figure(it.left))
+            EdgeReading(res.getString(top), figure(it.top))
         }
         val style = if (step.mark ==
             null

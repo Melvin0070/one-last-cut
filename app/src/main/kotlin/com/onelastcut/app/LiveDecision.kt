@@ -22,17 +22,20 @@ internal fun missDecision(miss: PlanOutcome.Decided): Pair<LiveDecision, Long> {
     val decision = gridDecision(verdict)
     if (decision != LiveDecision.NO_FIT || verdict !is Verdict.NoFit) return decision to 0L
     val cloth = miss.problem.cloth.vertices
+    // The outer rectangle of a photographed cloth does not start at zero.
+    val long = cloth.maxOf { it.x.value } - cloth.minOf { it.x.value }
+    val wide = cloth.maxOf { it.y.value } - cloth.minOf { it.y.value }
     return when (val short = verdict.diagnostics.firstOrNull()) {
         is Shortfall.PieceTooLarge -> {
             val across = short.needs.height.value - short.largestClear.height.value
             val along = short.needs.width.value - short.largestClear.width.value
             if (across > 0) {
-                LiveDecision.NARROW to wholeMm(cloth.maxOf { it.y.value } + across)
+                LiveDecision.NARROW to wholeMm(wide + across)
             } else {
-                LiveDecision.SHORT to wholeMm(cloth.maxOf { it.x.value } + along)
+                LiveDecision.SHORT to wholeMm(long + along)
             }
         }
-        is Shortfall.Area -> LiveDecision.AREA to wholeMm(cloth.maxOf { it.x.value } + short.shortLength.value)
+        is Shortfall.Area -> LiveDecision.AREA to wholeMm(long + short.shortLength.value)
         else -> decision to 0L
     }
 }

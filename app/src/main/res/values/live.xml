@@ -62,7 +62,7 @@
     <string name="live_alt">Alternative · %1$s in</string>
     <string name="live_allowance">Allowances · Side and hem 1½ in, shoulder 1 in, neck and armhole ½ in.</string>
     <string name="live_manual">Manual</string>
-    <string name="live_confirmed">Camera · confirmed</string>
+    <string name="live_confirmed">Photo estimate, not audited</string>
     <string name="live_corrected">Camera · corrected</string>
     <string name="live_basis">%1$s · %2$s × %3$s mm · 10 mm edge guard · 3 mm gap</string>
     <string name="live_accuracy">Accuracy not yet measured</string>
@@ -144,4 +144,24 @@
     <string name="live_review">Review</string>
     <string name="live_texture">Photo preview · Approximate colour and position. Use the measurements to mark.</string>
     <string name="live_voices">Show all %1$d voices</string>
+    <string name="live_audited">Audited photo · about %1$s × %2$s mm</string>
+    <string name="live_audited_basis">Audited photo</string>
+    <string name="live_verified_estimate">Checked on a photo estimate, not audited</string>
+    <string name="live_verified_audited">Checked on the photographed outline · accuracy not measured</string>
+    <string name="live_confirm_photo">I checked the outline on the photo. No borders, directional print or unmarked flaws.</string>
+    <string name="live_squared">Planned inside a %1$d × %2$d mm rectangle on this cloth, %3$d mm in from its sides. The guide starts by chalking it.</string>
+    <string name="live_square">This cloth is too far from a rectangle to plan from the photo. Use a tape.</string>
+    <string name="live_chalk">The edges are too uneven to chalk a rectangle from. Use a tape.</string>
+    <string name="live_zero_chalk">Lay the cloth as it was photographed: grain to the right, width down. Marking starts with two chalk lines.</string>
+    <string name="live_hint_photo">Suggestions are not available for a photographed cloth. Enter tape sizes to get them.</string>
+    <string name="opening_title">Check these openings</string>
+    <string name="opening_help">The photo reading skipped them. Look at each one on the cloth and choose.</string>
+    <string name="opening_slit">%1$d · Gap or slit, about %2$d × %3$d mm</string>
+    <string name="opening_hole">%1$d · Small hole, about %2$d × %3$d mm</string>
+    <string name="opening_sound">Not a hole</string>
+    <string name="opening_damage">Damage</string>
+    <string name="opening_unanswered">Answer every opening to go on.</string>
+    <string name="opening_not_placed">The photo cannot say where this damage is. Box it in under “Avoid a damaged area”.</string>
+    <string name="opening_too_many">Too many openings to check one by one. Use a tape.</string>
+    <string name="scan_outdated">This photo was read by an earlier version. Rescan it, or enter tape sizes.</string>
 </resources>

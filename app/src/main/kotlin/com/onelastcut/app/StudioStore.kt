@@ -193,13 +193,16 @@ internal class StudioStore(
     }
 
     /** Records where a cloth size came from, a scan that gave none, or a move to the tape. */
-    fun logSize(ticket: LiveTicket, outcome: ClothSizeOutcome) {
+    fun logSize(ticket: LiveTicket, outcome: ClothSizeOutcome, refusal: String? = null) {
         val sample = ticket.scan?.pixels?.sample ?: 1
         val cause = when (outcome) {
-            ClothSizeOutcome.REFUSED -> ticket.scan?.message
+            ClothSizeOutcome.REFUSED ->
+                refusal ?: ticket.scan?.run { listOfNotNull(message, cause, openings()).joinToString(". ") }
             ClothSizeOutcome.SWITCHED_TO_TAPE -> "Tape chosen at the camera"
-            ClothSizeOutcome.ESTIMATED -> if (sample > 1) "Photo read at 1/$sample size" else null
-            ClothSizeOutcome.CONFIRMED -> null
+            ClothSizeOutcome.ESTIMATED -> listOfNotNull(
+                if (sample > 1) "Photo read at 1/$sample size" else null, ticket.scan?.openings(),
+            ).joinToString(". ").ifEmpty { null }
+            ClothSizeOutcome.CONFIRMED -> ticket.planBasis()
         }
         val source = when (outcome) {
             // A refused scan is still an attempt to size from the photo.
@@ -280,6 +283,22 @@ internal class StudioStore(
                 ticket.sizeSource, millimetres(ticket.input.length), millimetres(ticket.input.width),
             )
             EventDraft(EventType.MANUAL_INTAKE, Clock.System.now(), intake, docs)
+        }
+        // Measured from the upper-left corner of the sized rectangle, like the tailor's own box below.
+        val corner = ticket.scan?.origin
+        for (gap in ticket.scan?.skipped.orEmpty()) {
+            if (corner == null || !gap.blocks) continue
+            add {
+                val area = gap.area
+                val outline = PhotoArea(
+                    Um(area.left.value - corner.x.value), Um(area.top.value - corner.y.value),
+                    Um(area.right.value - corner.x.value), Um(area.bottom.value - corner.y.value),
+                ).ring()
+                val flaw = Payload.FlawAdded(
+                    FlawId(UUID.randomUUID().toString()), FlawPhase.INTAKE, FlawSource.TAILOR, outline, null,
+                )
+                EventDraft(EventType.FLAW_ADDED, Clock.System.now(), flaw)
+            }
         }
         val box = ticket.input.flaw ?: return@buildList
         add {
@@ -553,6 +572,37 @@ internal val LiveTicket.sizeSource: ClothSizeSource
         scan.applyTo(input) == input -> ClothSizeSource.PHOTO_ESTIMATE
         else -> ClothSizeSource.PHOTO_CORRECTED
     }
+
+/** What the order's sizes rest on, for every label from the layouts to the receipt. */
+internal enum class SizeBasis { TAPE, ESTIMATE, CORRECTED, AUDITED }
+
+internal val LiveTicket.basis: SizeBasis
+    get() = when {
+        scan?.grain == null -> SizeBasis.TAPE
+        scan.applyTo(input) != input -> SizeBasis.CORRECTED
+        input.photo?.outline != null -> SizeBasis.AUDITED
+        else -> SizeBasis.ESTIMATE
+    }
+
+private fun ClothScan.openings(): String? {
+    if (skipped.isEmpty()) return null
+    val clear = skipped.count { it.answer == GapAnswer.NOT_A_HOLE }
+    val damage = skipped.count { it.answer == GapAnswer.DAMAGE }
+    return "Openings: ${skipped.size}, not a hole: $clear, damage: $damage"
+}
+
+private fun LiveTicket.planBasis(): String? {
+    val openings = scan?.openings()
+    val photo = input.photo ?: return openings
+    val sheet = checkNotNull(LivePlanning.sheet(input))
+    fun mm(size: Um) = size.value / 1000
+    val planned = if (photo.outline == null) {
+        "Planned on the entered rectangle"
+    } else {
+        "Planned on the audited outline, squared to ${mm(sheet.length)} x ${mm(sheet.width)} mm"
+    }
+    return listOfNotNull("$planned, ${mm(sheet.margin)} mm kept from edges", openings).joinToString(". ")
+}
 
 // Search effort differs between phones and runs, so it never goes into a hashed document.
 private fun LiveOption.hashable() = copy(fit = fit?.copy(basis = fit.basis.copy(nodes = 0, millis = 0)))

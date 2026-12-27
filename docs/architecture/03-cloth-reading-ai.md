@@ -85,7 +85,7 @@ For each candidate mask: `score = predictedIoU × stability`, where stability is
 
 - Not listed: closing that reaches no more than 2.5 mm in from a reported edge. That is the uncertainty an unrefined classic edge already carries.
 - Not detectable: a slit so thin that blur leaves no pixel nearer the mat colour than the cloth. The tailor's own check of the cloth stays necessary.
-- What the tailor must do: the studio marks each region on the cloth picture with a count ("2 small gaps closed. Check the cloth"). The tailor either says a region is not a hole or marks it as damage, and cannot go on until every one is answered. Nothing is accepted by default, and a new scan clears the answers. This screen is not wired yet: until it is, the live scan (`ClothScan.kt`) ignores the list and only its confirm line stands guard.
+- What the tailor must do: the studio marks and numbers each region on the cloth picture. The tailor either says a region is not a hole or marks it as damage, and cannot go on until every one is answered. Nothing is accepted by default, and a new scan clears the answers. Damage is kept clear by its box grown by 2.5 mm, and an unanswered region counts as damage (decision 0029).
 - `ClassicClothReader` refuses with `classic_read.unconfirmed_gaps` while any region is unanswered, because `ClothRecord` has no place to carry one (proposed decision 0025).
 
 ### 3.6 Border-band candidates and the one-tap confirmation
