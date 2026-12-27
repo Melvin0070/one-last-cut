@@ -1,69 +1,133 @@
 package com.onelastcut.app
 
+import android.os.Looper
+import android.view.InputEvent
+import android.view.KeyEvent
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
 import com.onelastcut.core.model.PointUm
-import com.onelastcut.core.model.PolygonUm
+import com.onelastcut.core.model.TapeDistance
+import com.onelastcut.core.model.TapeUnit
 import com.onelastcut.core.model.Um
 import com.onelastcut.speech.voice.TtsEngine
 import com.onelastcut.speech.voice.VoiceInfo
+import java.time.Duration
 import java.util.Locale
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LiveGuideTest {
-    private val polygon = PolygonUm(
-        listOf(PointUm(Um(100_003), Um(20_500)), PointUm(Um(500_000), Um(20_500)), PointUm(Um(500_000), Um(900_000))),
-    )
-    private val outlines = listOf("front", "back", "sleeve_r", "sleeve").map { Outline(it, polygon) }
     private val context = RuntimeEnvironment.getApplication()
     private val en = guideResources(context, MarkingLanguage.EN)
     private val hi = guideResources(context, MarkingLanguage.HI)
-
-    @Test
-    fun `guide tracks global position but resets numbering and closure at each piece`() {
-        assertNull(guidePoint(outlines, -1))
-        assertNull(guidePoint(outlines, 12))
-        val end = assertNotNull(guidePoint(outlines, 5))
-        assertTrue(end.closes)
-        assertEquals("Back · Point 3 of 3", end.heading(en))
-        val next = assertNotNull(guidePoint(outlines, 6))
-        assertFalse(next.closes)
-        assertEquals("Right sleeve · Point 1 of 3", next.heading(en))
-        assertTrue(next.heading(hi).contains("दाईं बाँह"))
-        assertTrue(assertNotNull(guidePoint(outlines, 9)).heading(hi).contains("बाईं बाँह"))
-        assertNull(guidePoint(listOf(Outline("unknown", polygon)), 0))
+    private val input = TapeInput("1800", "1300", sampleSizeM)
+    private val marking by lazy {
+        runBlocking {
+            val review = LiveTicket(
+                "A", tapeOnly = true, consentAt = 1, input = input,
+                options = LivePlanning.solve(input), step = LiveStep.LAYOUT,
+            ).select(0)
+            assertNotNull(review?.decide(true)).copy(step = LiveStep.MARK)
+        }
     }
 
     @Test
-    fun `upcoming points stay in sequence and stop at the piece boundary`() {
-        assertEquals(listOf(2, 3), upcomingPoints(outlines, 3).map { it.position })
-        assertEquals("back", upcomingPoints(outlines, 4).single().piece)
-        assertTrue(upcomingPoints(outlines, 5).isEmpty())
-        assertTrue(upcomingPoints(outlines, 12).isEmpty())
+    fun `a size M blouse takes at most 75 taps where its outline has 348 vertices`() {
+        val shapes = assertNotNull(LivePlanning.replay(input, assertNotNull(marking.chosen)))
+        assertEquals(348, shapes.sumOf { it.outline.vertices.size })
+        val steps = assertNotNull(markingStepCount(marking))
+        assertTrue(steps <= 75, "Steps: $steps")
     }
 
     @Test
-    fun `spoken instructions preserve both coordinates including leading fractional zeroes`() {
-        val first = assertNotNull(guidePoint(outlines, 0))
-        assertEquals("100.003", first.left)
-        assertEquals("20.5", first.top)
-        assertTrue(first.instruction(en).contains("100 point 0 0 3 millimetres from the left"))
-        assertTrue(first.instruction(hi).contains("ऊपर से 20 दशमलव 5 मिलीमीटर"))
-        val end = assertNotNull(guidePoint(outlines, 11))
-        assertTrue(end.instruction(en).contains("900 millimetres from the top"))
-        assertTrue(end.instruction(en).contains("first point"))
-        assertTrue(end.instruction(hi).contains("पहले निशान"))
+    fun `headings count marks and lines separately within each piece`() {
+        val steps = assertNotNull(StudioMarker.marking(marking)).steps
+        for ((piece, group) in steps.groupBy { it.piece }) {
+            val (marks, lines) = group.partition { it.mark != null }
+            for (part in listOf(marks, lines)) {
+                assertEquals(part.indices.map { it + 1 }, part.map { it.number }, piece)
+                assertTrue(part.all { it.count == part.size }, piece)
+            }
+        }
+        val front = steps.first { it.piece == "front" && it.number == 3 }
+        assertEquals("Front · Point 3 of 18", front.heading(en, MarkingLanguage.EN))
+        assertTrue(front.heading(hi, MarkingLanguage.HI).startsWith("फ़्रंट · कुल 18 में से निशान 3"))
+        val line = steps.first { it.piece == "sleeve" && it.mark == null }
+        assertEquals("Left sleeve · Line 1 of 4", line.heading(en, MarkingLanguage.EN))
+    }
+
+    @Test
+    fun `the figures on screen are the distances that are spoken`() {
+        fun eighths(count: Int) = TapeDistance(count, TapeUnit.EIGHTH_INCH)
+        assertEquals("12⅜", figure(eighths(99)))
+        assertEquals("½", figure(eighths(4)))
+        assertEquals("0", figure(eighths(0)))
+        for (step in assertNotNull(StudioMarker.marking(marking)).steps) {
+            val mark = step.mark ?: continue
+            assertEquals(mark.at, PointUm(Um(mark.left.count * 3175L), Um(mark.top.count * 3175L)))
+        }
+    }
+
+    @Test
+    fun `volume keys work without focus, a held key counts once and only the guide takes them`() {
+        val shapes = assertNotNull(LivePlanning.replay(input, assertNotNull(marking.chosen)))
+        assertNotNull(StudioMarker.marking(marking))
+        val controls = GuideControls()
+        val shown = mutableStateOf<LiveTicket?>(marking)
+        val asked = mutableListOf<Int>()
+        Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+            val activity = controller.setup().windowFocusChanged(true).get()
+            activity.setContent {
+                WorkwearTheme {
+                    shown.value?.let { LiveGuide(it, shapes, controls, asked::add) { _, _ -> } }
+                }
+            }
+            fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+
+            // The view root's input queue is where a real key arrives; Activity.dispatchKeyEvent skips its first stage.
+            fun press(code: Int, repeat: Int = 0) {
+                val root = View::class.java.getMethod("getViewRootImpl").invoke(activity.window.decorView)
+                val send = root.javaClass.getMethod("dispatchInputEvent", InputEvent::class.java)
+                send.invoke(root, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, repeat))
+                idle()
+            }
+            idle()
+            press(KeyEvent.KEYCODE_VOLUME_DOWN)
+            press(KeyEvent.KEYCODE_VOLUME_DOWN, repeat = 1)
+            assertEquals(listOf(1), asked)
+            press(KeyEvent.KEYCODE_VOLUME_UP)
+            assertEquals(1, controls.repeats)
+
+            shown.value = marking.copy(point = assertNotNull(markingStepCount(marking)) - 1)
+            idle()
+            press(KeyEvent.KEYCODE_VOLUME_DOWN)
+            assertEquals(listOf(1), asked, "The last step finishes by a tap, not by a key")
+
+            shown.value = null
+            idle()
+            press(KeyEvent.KEYCODE_VOLUME_DOWN)
+            press(KeyEvent.KEYCODE_VOLUME_UP)
+            assertEquals(listOf(1), asked)
+            assertEquals(1, controls.repeats)
+        }
+        // Compose shares one frame clock between tests, so its last frame must not be left waiting.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
     }
 
     @Test

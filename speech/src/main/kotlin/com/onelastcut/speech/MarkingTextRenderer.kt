@@ -7,6 +7,7 @@ import com.onelastcut.core.model.TapeUnit
 /** Renders authoritatively supplied text arguments, not a verification of the marking plan. */
 fun renderMarkingText(text: SpokenText): MarkingTextResult {
     val key = text.textKey
+    if (key.startsWith("tape.")) return renderTapeText(text)
     if (key in pendingGuidance) return MarkingTextResult.PendingGuidance(key)
     val fields = when (key) {
         "mark.reference.flat_square" -> emptyList()
@@ -211,6 +212,8 @@ private fun distance(eighths: Int, lang: Language): String {
         else -> "${englishInteger(whole)} and $fraction inches"
     }
 }
+
+internal fun englishTape(eighths: Int) = distance(eighths, Language.EN)
 
 private val smallNumbers = listOf(
     "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",

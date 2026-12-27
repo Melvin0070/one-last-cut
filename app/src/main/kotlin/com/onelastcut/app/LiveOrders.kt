@@ -362,11 +362,11 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         check(if (ticket.step == LiveStep.PHOTO) !ticket.tapeOnly else ticket.hasSource)
         if (ticket.step >= LiveStep.CUSTOMER) check(ticket.selection in verified.keys)
         if (ticket.step >= LiveStep.CHECK) check(ticket.approved != null)
-        val total = verified[ticket.selection]?.sumOf { it.outline.vertices.size } ?: 0
-        if (ticket.step >= LiveStep.CHECK) check(ticket.point in 0 until total)
+        val total = withContext(Dispatchers.Default) { markingStepCount(ticket) } ?: 0
         preview = image
         layouts = verified
-        active = ticket.resume()
+        // Older orders saved an outline vertex here, which can be past the end of the marking steps.
+        active = ticket.resume().let { if (it.point in 0 until total) it else it.copy(point = 0) }
     }
 
     private suspend fun verify(ticket: LiveTicket) = withContext(Dispatchers.Default) {
@@ -456,7 +456,7 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     }
     fun advance(delta: Int) {
         val item = active?.takeIf { it.step == LiveStep.MARK && it.approved != null } ?: return
-        val count = layouts[item.selection]?.sumOf { it.outline.vertices.size } ?: return
+        val count = markingStepCount(item) ?: return
         val to = item.point + delta
         if (delta !in setOf(-1, 1) || to !in 0..count) return
         save(if (to == count) item.copy(step = LiveStep.DONE) else item.copy(point = to))

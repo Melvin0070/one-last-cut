@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
+import java.time.Duration
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -51,5 +52,7 @@ class KeepScreenOnTest {
             assertTrue(show(marking))
             assertFalse(show(null), "Leaving the guide must release the screen")
         }
+        // Compose shares one frame clock between tests, so its last frame must not be left waiting.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
     }
 }

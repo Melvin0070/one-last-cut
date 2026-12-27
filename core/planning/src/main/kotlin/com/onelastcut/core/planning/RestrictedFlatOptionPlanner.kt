@@ -7,7 +7,6 @@ import com.onelastcut.core.drafting.TemplateLoadResult
 import com.onelastcut.core.drafting.TemplateLoader
 import com.onelastcut.core.geometry.PolygonRegionUm
 import com.onelastcut.core.geometry.TransformUm
-import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.geometry.isSeparatedFrom
 import com.onelastcut.core.model.Axis
 import com.onelastcut.core.model.Budget
@@ -22,7 +21,6 @@ import com.onelastcut.core.model.Order
 import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.SearchBasis
-import com.onelastcut.core.model.SolvePiece
 import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Variant
@@ -182,11 +180,8 @@ class RestrictedFlatOptionPlanner private constructor(
         return when {
             order.templateId != (template?.id ?: "blouse.plain_darted") ->
                 "Order does not match the configured template"
-            order.done.isNotEmpty() -> "Previously cut pieces are outside flat board scope"
-            options.foldSchemes != setOf(FoldScheme.FLAT) -> "Only explicitly flat orders are supported"
             options.allowedJoins.isNotEmpty() -> "Joined orders are outside flat board scope"
-            options.borderEdges.any { it.value != "none" } -> "Selected border placement is outside flat board scope"
-            options.boxMode -> "Box cut geometry is outside flat board scope"
+            flatOrderRefusal(order) != null -> flatOrderRefusal(order)
             template == null && options.curveMode != CurveMode.DRAWN -> "Flat blouse planning requires DRAWN curves"
             template == null && options.optionalPieces.isNotEmpty() ->
                 "Optional blouse pieces are outside flat board scope"
@@ -207,18 +202,12 @@ class RestrictedFlatOptionPlanner private constructor(
             return null
         }
         val drafted = drafter.draft(order) as? DraftResult.Drafted ?: return null
-        val transform = TransformUm(Turn.DEG_270)
         val pieces = drafted.pieces.map { piece ->
             val turns = if (stock.oneWay) piece.turns intersect setOf(Turn.DEG_0) else piece.turns
             if (turns.isEmpty() || piece.foldEdge != null || piece.mirrorOf != null || piece.matchGroup != null) {
                 return null
             }
-            val cut = piece.cutLine.vertices.restrictedRing(transform) ?: return null
-            val seam = piece.seamLine.vertices.restrictedRing(transform) ?: return null
-            val cutRegion = PolygonRegionUm(cut)
-            if (!cutRegion.isSupportedRegion() || !cutRegion.coversWithClearance(PolygonRegionUm(seam))) return null
-            // Border-capable edges are not active constraints on a borderless cloth with no border requested.
-            SolvePiece(piece.id, cut, turns, emptyList(), null, null)
+            straightSolvePiece(piece, turns) ?: return null
         }
         return stock.problem.copy(pieces = pieces)
     }

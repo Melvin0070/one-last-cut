@@ -1,37 +1,32 @@
 package com.onelastcut.app
 
 import com.onelastcut.core.drafting.TemplateDrafter
-import com.onelastcut.core.geometry.ClearanceResult
-import com.onelastcut.core.geometry.PolygonRegionUm
-import com.onelastcut.core.geometry.TransformResult
-import com.onelastcut.core.geometry.TransformUm
-import com.onelastcut.core.geometry.coversWithClearance
-import com.onelastcut.core.geometry.isSeparatedFrom
-import com.onelastcut.core.geometry.minimumLayoutClearance
-import com.onelastcut.core.model.Budget
 import com.onelastcut.core.model.CurveMode
-import com.onelastcut.core.model.DraftResult
 import com.onelastcut.core.model.FoldScheme
-import com.onelastcut.core.model.Layout
 import com.onelastcut.core.model.Order
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
-import com.onelastcut.core.model.PrintRepeat
 import com.onelastcut.core.model.Problem
-import com.onelastcut.core.model.Proof
-import com.onelastcut.core.model.SearchBasis
-import com.onelastcut.core.model.Turn
 import com.onelastcut.core.model.Um
-import com.onelastcut.core.model.VecUm
 import com.onelastcut.core.model.Verdict
-import com.onelastcut.core.planning.FoldInput
-import com.onelastcut.core.planning.draftFoldHalf
-import com.onelastcut.core.planning.draftFoldPair
-import com.onelastcut.core.planning.unfoldFlatFoldPieces
-import com.onelastcut.core.solver.BitLayoutSolver
+import com.onelastcut.core.planning.AdviceBudget
+import com.onelastcut.core.planning.OrderPlanner
+import com.onelastcut.core.planning.PlanCloth
+import com.onelastcut.core.planning.PlanOutcome
+import com.onelastcut.core.planning.PlanRoute
+import com.onelastcut.core.planning.PlanSettings
+import com.onelastcut.core.planning.ShortfallDetection
+import com.onelastcut.core.planning.SleeveAdvice
+import com.onelastcut.core.planning.YardageAdvice
+import com.onelastcut.core.planning.conflictingPieces
+import com.onelastcut.core.planning.longestSleeveThatFits
+import com.onelastcut.core.planning.replayFit
+import com.onelastcut.core.planning.shortestLengthThatFits
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
@@ -98,131 +93,79 @@ internal data class LiveOption(
 
 internal data class Outline(val id: String, val outline: PolygonUm)
 
+/** The studio's words for the planner in `core:planning`. No solver problem is built here. */
 internal object LivePlanning {
-    private val drafter by lazy { TemplateDrafter.bundledPlainDartedBlouse() }
-    private val gap = Um(3_000)
     private val guard = Um(10_000)
-    private val grid = Um(10_000)
+    private val planner by lazy {
+        val shop = PlanSettings(grid = Um(10_000), pieceGap = Um(3_000))
+        OrderPlanner(TemplateDrafter.bundledPlainDartedBlouse(), shop)
+    }
 
     suspend fun solve(input: TapeInput): List<LiveOption> = withContext(Dispatchers.Default) {
-        if (input.order(false) == null) return@withContext emptyList()
-        val choices = if (input.alternate.isBlank()) listOf(false) else listOf(false, true)
-        choices.map { shorter -> async { solveChoice(input, shorter) } }.awaitAll()
+        val order = input.order(false) ?: return@withContext emptyList()
+        val shorter = listOfNotNull(quarterInput(input.alternate)?.mm)
+        val asked = order.copy(options = order.options.copy(acceptableSleeveLengths = shorter))
+        planner.plan(cloth(input), asked).last().options.mapIndexed { index, planned ->
+            liveOption(input, index > 0, planned.outcome)
+        }
     }
 
-    private suspend fun solveChoice(input: TapeInput, shorter: Boolean): LiveOption {
+    private fun liveOption(input: TapeInput, shorter: Boolean, outcome: PlanOutcome): LiveOption {
         val size = if (shorter) input.alternate else input.values.getValue(OrderField.SLEEVE_LENGTH)
         val sleeve = checkNotNull(quarterInput(size)).text
-        fun refusal(reason: LiveDecision, minimum: Long = 0) =
-            LiveOption(shorter, sleeve, null, reason.name, reason, minimum)
-
-        val problem = problem(input, shorter) ?: return refusal(LiveDecision.DRAFT)
-        val start = System.nanoTime()
-        val rectangle = LiveRectangle(problem)
-        rectangle.shortfall()?.let { return refusal(it.first, it.second) }
-        val candidate = rectangle.columns()
-        if (candidate != null) {
-            val outlines = checkLayout(problem, candidate.layout) ?: return refusal(LiveDecision.UNKNOWN)
-            val regions = outlines.map { PolygonRegionUm(it.outline) }
-            val flaws = problem.flaws.map { PolygonRegionUm(it) }
-            val clearance = minimumLayoutClearance(regions, PolygonRegionUm(problem.cloth), flaws)
-                as? ClearanceResult.Measured ?: return refusal(LiveDecision.UNKNOWN)
-            val basis = SearchBasis(
-                grid, setOf(Turn.DEG_0), guard, gap, Proof.SAFE_LAYOUT, 0,
-                candidate.nodes, (System.nanoTime() - start) / 1_000_000L,
-            )
-            val slack = Um((clearance.distance.value - guard.value).coerceAtLeast(0))
-            val fit = Verdict.Fits(candidate.layout, FoldScheme.FLAT, slack, null, basis)
-            return success(input, shorter, sleeve, fit, outlines, LiveDecision.ROWS)
+        val decided = outcome as? PlanOutcome.Decided
+        val fit = decided?.verdict as? Verdict.Fits
+        if (fit == null) {
+            val (reason, minimum) = if (decided == null) LiveDecision.DRAFT to 0L else missDecision(decided)
+            return LiveOption(shorter, sleeve, null, reason.name, reason, minimum)
         }
-        val result = BitLayoutSolver().decide(problem, Budget(8000, 200_000))
-        if (result !is Verdict.Fits) return refusal(gridDecision(result))
-        val outlines = verified(problem, result) ?: return refusal(LiveDecision.UNKNOWN)
-        return success(input, shorter, sleeve, result, outlines, LiveDecision.GRID)
-    }
-
-    private fun success(
-        input: TapeInput,
-        shorter: Boolean,
-        sleeve: String,
-        fit: Verdict.Fits,
-        shapes: List<Outline>,
-        decision: LiveDecision,
-    ): LiveOption {
-        val right = shapes.maxOf { shape -> shape.outline.vertices.maxOf { it.x.value } }
+        val route = if (decided.route == PlanRoute.ROWS) LiveDecision.ROWS else LiveDecision.GRID
+        val right = checkNotNull(replayFit(decided.problem, fit)) { "The planner returned an unchecked fit" }
+            .maxOf { piece -> piece.cutLine.vertices.maxOf { it.x.value } }
         val remaining = (input.length.toLong() * 1000 - right - guard.value) / 1000
-        return LiveOption(shorter, sleeve, fit, "Fits", decision, remainingMm = remaining)
+        return LiveOption(shorter, sleeve, fit, "Fits", route, remainingMm = remaining)
     }
 
     fun replay(input: TapeInput, option: LiveOption): List<Outline>? {
         val problem = problem(input, option.shorter) ?: return null
         val size = if (option.shorter) input.alternate else input.values[OrderField.SLEEVE_LENGTH] ?: return null
         if (quarterInput(size)?.text != option.sleeve) return null
-        return verified(problem, option.fit ?: return null)
+        return replayFit(problem, option.fit ?: return null)?.map { Outline(it.id.value, it.cutLine) }
     }
 
-    internal fun problem(input: TapeInput, shorter: Boolean): Problem? {
-        val order = input.order(shorter) ?: return null
-        val draft = drafter.draft(order) as? DraftResult.Drafted ?: return null
-        val pieces = draft.pieces.associateBy { it.id.value }
-        if (pieces.size != 4 || draft.pieces.size != 4) return null
-        val halves = listOf("front", "back").map { id ->
-            val piece = pieces[id] ?: return null
-            (draftFoldHalf(piece, emptyList(), piece.turns, emptyList()) as? FoldInput.Ready)?.value ?: return null
-        }
-        val twin = pieces["sleeve_r"] ?: return null
-        val sleeve = pieces["sleeve"] ?: return null
-        val pair = draftFoldPair(twin, sleeve, twin.turns, sleeve.turns, emptyList(), emptyList())
-            as? FoldInput.Ready ?: return null
-        val x = Um(input.length.toLong() * 1000)
-        val y = Um(input.width.toLong() * 1000)
-        val zero = Um(0)
-        val cloth = PolygonUm(listOf(PointUm(zero, zero), PointUm(x, zero), PointUm(x, y), PointUm(zero, y)))
-        val stock = Problem(
-            cloth, emptyList(),
-            List(4) {
-                guard
+    internal fun problem(input: TapeInput, shorter: Boolean): Problem? =
+        input.order(shorter)?.let { planner.problem(cloth(input), it) }
+
+    /** What would make a refused row fit. Slow, so it runs only when asked and stops when its collector is cancelled. */
+    fun hints(input: TapeInput, shorter: Boolean, budget: AdviceBudget = AdviceBudget()): Flow<LiveHint> = flow {
+        val order = input.order(shorter) ?: return@flow
+        val stock = cloth(input)
+        emit(
+            when (val sleeve = planner.longestSleeveThatFits(stock, order, budget = budget)) {
+                is SleeveAdvice.Fits -> LiveHint.Sleeve(sleeve.order.sleeveText(), sleeve.nextStepRuledOut)
+                is SleeveAdvice.EvenShortestMisses -> LiveHint.NoSleeve(sleeve.order.sleeveText())
+                is SleeveAdvice.Unresolved -> LiveHint.SleeveUndecided
             },
-            listOfNotNull(input.flaw?.buffered(input.length, input.width)), emptyList(), PrintRepeat.None,
-            halves, gap, grid, emptyList(),
         )
-        val bodices = (unfoldFlatFoldPieces(stock) as? FoldInput.Ready)?.value ?: return null
-        // The pair marks stay, so the solver tries every sleeve turn but keeps the two sleeves on the same one.
-        return bodices.copy(pieces = bodices.pieces + pair.value)
-    }
-
-    private fun verified(problem: Problem, fit: Verdict.Fits): List<Outline>? {
-        if (fit.basis.proof != Proof.SAFE_LAYOUT || fit.scheme != FoldScheme.FLAT ||
-            fit.basis.guard != guard || fit.basis.pieceGap != gap || fit.basis.grid != grid
-        ) {
-            return null
+        emit(
+            when (val yardage = planner.shortestLengthThatFits(stock, order, budget = budget)) {
+                is YardageAdvice.Shortest -> LiveHint.Length(yardage.length.value / 1000, yardage.shorterRuledOut)
+                is YardageAdvice.NoneUpTo -> LiveHint.NoLength(yardage.longest.value / 1000)
+                is YardageAdvice.Unresolved ->
+                    yardage.fitsAt?.let { LiveHint.Length(it.value / 1000, false) } ?: LiveHint.LengthUndecided
+            },
+        )
+        when (val clash = planner.conflictingPieces(stock, order, budget)) {
+            is ShortfallDetection.SinglePiece -> emit(LiveHint.Clash(listOf(clash.piece.value)))
+            is ShortfallDetection.IrreducibleConflict -> emit(LiveHint.Clash(clash.pieces.map { it.value }.sorted()))
+            else -> Unit
         }
-        return checkLayout(problem, fit.layout)
-    }
+    }.flowOn(Dispatchers.Default)
 
-    private fun checkLayout(problem: Problem, layout: Layout): List<Outline>? {
-        if (layout.foldLines.isNotEmpty() || layout.stripDepth != null || layout.placements.size != 4) return null
-        val turns = layout.placements.associate { it.pieceId to it.turn }
-        if (problem.pieces.any { it.pairOf != null && turns[it.id] != turns[it.pairOf] }) return null
-        val stock = PolygonRegionUm(problem.cloth)
-        val flaws = problem.flaws.map { PolygonRegionUm(it) }
-        val placed = mutableListOf<PolygonRegionUm>()
-        return problem.pieces.map { piece ->
-            val pose = layout.placements.singleOrNull { it.pieceId == piece.id } ?: return null
-            if (pose.mirrored || pose.layers != 1 || pose.turn !in piece.turns) return null
-            if (pose.at.x.value % grid.value != 0L || pose.at.y.value % grid.value != 0L) return null
-            val transform = TransformUm(pose.turn, VecUm(pose.at.x, pose.at.y))
-            val ring = (transform.apply(piece.cutLine) as? TransformResult.Success)?.value ?: return null
-            val region = PolygonRegionUm(ring)
-            if (flaws.any { !it.isSeparatedFrom(region, Um(0)) }) return null
-            if (!stock.coversWithClearance(region, guard) || placed.any {
-                    !it.isSeparatedFrom(region, gap)
-                }
-            ) {
-                return null
-            }
-            placed += region
-            Outline(piece.id.value, ring)
-        }
-    }
+    private fun Order.sleeveText() = checkNotNull(quarterInput((options.sleeveLength.value / 25.4).toString())).text
+
+    private fun cloth(input: TapeInput) = PlanCloth.rectangle(
+        Um(input.length.toLong() * 1000), Um(input.width.toLong() * 1000), guard,
+        listOfNotNull(input.flaw?.buffered(input.length, input.width)),
+    )
 }

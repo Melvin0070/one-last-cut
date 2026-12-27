@@ -40,13 +40,10 @@ fun rankLayouts(candidates: List<LayoutCandidate>, target: Um, schemeOrder: List
     val preferred = fewestJoins.filter { schemeOrder.indexOf(it.scheme) == simplest }
     if (preferred.any { it.clearance.value < 0 }) return LayoutRanking.InsufficientEvidence
 
+    // Past the target extra clearance is not worth cloth. Below it every micrometre is, so the largest wins.
     val adequate = preferred.filter { it.clearance.value >= target.value }
-    val finalists = if (adequate.isEmpty()) {
-        preferred
-    } else {
-        val minimum = adequate.minOf { it.clearance.value }
-        adequate.filter { it.clearance.value == minimum }
-    }
+    val clearance = adequate.minOfOrNull { it.clearance.value } ?: preferred.maxOf { it.clearance.value }
+    val finalists = preferred.filter { it.clearance.value == clearance }
     if (finalists.size == 1) return LayoutRanking.Best(finalists.single().candidate)
 
     val areas = finalists.map { it.remnant?.area() ?: return LayoutRanking.InsufficientEvidence }

@@ -119,6 +119,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
         val shapes = model.layouts[ticket.selection].orEmpty()
         val step = ticket.step
         val blocked = model.busy
+        val guide = remember { GuideControls() }
         OlcPage(bottomBar = {
             if (ticket.practice) {
                 Text(stringResource(R.string.sample_banner), color = OlcColors.Warning)
@@ -156,16 +157,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         PrimaryAction(model::confirm, confirmed) { Text(stringResource(R.string.live_start)) }
                         SecondaryAction(model::edit) { Text(stringResource(R.string.live_change)) }
                     }
-                    LiveStep.MARK -> {
-                        val total = shapes.sumOf { it.outline.vertices.size }
-                        PrimaryAction({ model.advance(1) }, !blocked) {
-                            val last = ticket.point + 1 == total
-                            Text(stringResource(if (last) R.string.live_finish else R.string.live_next))
-                        }
-                        SecondaryAction({ model.advance(-1) }, !blocked && ticket.point > 0) {
-                            Text(stringResource(R.string.live_previous))
-                        }
-                    }
+                    LiveStep.MARK -> MarkingActions(ticket, guide, blocked, model::advance)
                     LiveStep.DONE -> PrimaryAction(model::home) { Text(stringResource(R.string.live_all)) }
                     else -> Unit
                 }
@@ -323,6 +315,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                                 } else {
                                     OlcPill(row.statusText(), tone = OlcTone.Warning)
                                     Detail(row.adviceText())
+                                    LiveHints(input, row)
                                 }
                             }
                         }
@@ -369,7 +362,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         LiveReceipt(ticket, shapes)
                     }
                 }
-                LiveStep.MARK -> LiveGuide(ticket, shapes) { point, pieceId ->
+                LiveStep.MARK -> LiveGuide(ticket, shapes, guide, model::advance) { point, pieceId ->
                     PlanDrawing(ticket.input, shapes, point, pieceId)
                 }
             }
