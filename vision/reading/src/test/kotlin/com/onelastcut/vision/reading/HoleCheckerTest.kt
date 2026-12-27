@@ -75,11 +75,43 @@ class HoleCheckerTest {
     @Test
     fun reviewKeepsUndecidedHolesAndHonoursTaps() {
         val review = HoleReview(HoleChecker({}).checked(crop()))
-        assertEquals(1, review.pending.size)
-        assertEquals(2, review.kept.size, "an unchecked hole is kept rather than read as cloth")
-        review.reject(review.pending.single())
+        assertEquals(2, review.pending.size, "the motif and the grey patch both need a tap")
+        assertEquals(3, review.kept.size, "an unchecked hole is kept rather than read as cloth")
+        val (motif, grey) = review.pending
+        assertIs<HoleVerdict.Filled>(review.candidates[motif].verdict)
+        review.reject(motif)
+        assertEquals(listOf(grey), review.pending)
+        review.reject(grey)
         assertEquals(1, review.kept.size)
         assertTrue(review.pending.isEmpty())
+    }
+
+    // A real cut-out over a bright floor tile or another cloth looks exactly like a printed motif.
+    @Test
+    fun aHoleOverADifferentBackgroundSurvivesWhenTheTailorConfirmsIt() {
+        val review = HoleReview(HoleChecker({}).checked(crop()))
+        val motif = review.pending.first()
+        review.confirm(motif)
+        assertTrue(review.candidates[motif] in review.kept)
+        assertTrue(motif !in review.pending)
+    }
+
+    @Test
+    fun aRegionTheDecodeFillsAlsoWaitsForTheTailor() {
+        val review = HoleReview(HoleChecker({}) { p -> BooleanArray(400 * 300) { p.x < 0 } }.checked(crop()))
+        val grey = review.candidates.indexOfFirst { it.prompt.x > 250 }
+        assertEquals(0.0, assertIs<HoleVerdict.Filled>(review.candidates[grey].verdict).decodeIou)
+        assertTrue(grey in review.pending)
+        assertTrue(review.candidates[grey] in review.kept)
+    }
+
+    @Test
+    fun regionsUnderFourSquareCentimetresAreReturnedNotDropped() {
+        val speck = assertIs<HoleCheckResult.Checked>(HoleChecker({}).check(crop())).skipped.single()
+        assertEquals(SkippedKind.SMALL_HOLE, speck.kind)
+        assertEquals(25.0, speck.areaMm2)
+        assertEquals(50.0 to 100.0, speck.topLeft.x.value to speck.topLeft.y.value)
+        assertEquals(55.0 to 105.0, speck.bottomRight.x.value to speck.bottomRight.y.value)
     }
 
     // Two cloth pixels touching only at a corner leave the hole's outline with no simple polygon there.
