@@ -70,7 +70,7 @@ Each item is one branch and one pull request. Items in the same wave do not touc
 |---|---|---|
 | W0.1 | Push and merge `feat/handset-flow` (bilingual studio, honest shortfall, spoken guide, PDF receipt) | #290 merged |
 | W0.2 | Merge the model-runtime stack: #286, then #288 | Both merged |
-| W0.3 | Stop the hole checker dropping holes it cannot trace | In progress |
+| W0.3 | Stop the hole checker dropping holes it cannot trace | #292 merged |
 | W0.4 | Delete the 44 merged branches and their worktrees | Needs the owner's yes |
 
 ### Wave 1: one honest path through the real modules
@@ -83,6 +83,19 @@ Each item is one branch and one pull request. Items in the same wave do not touc
 | W4 | Capture rewrite: live gate with level and height coach, auto-shutter, haptics; full-resolution audited rectification | `vision:capture`, `vision:rectify`, `app` | D4, D8 |
 | W5 | Cloth squaring with its error charged to the guard; border and fold tolerances | `core:planning`, `core:solver` | D7 |
 | W6 | Skipped holes and slits returned and shown | `vision:reading`, `app` | D5 |
+
+Wave 1 as merged on 27 Dec, and what each left open:
+
+| ID | Merged | Still open |
+|---|---|---|
+| W1 | #316 | Joins (no blouse piece qualifies yet); photographed cloth is not mapped into the planner; results are not streamed to the screen |
+| W2 | #314, decision 0026 | The database migration and the import of old orders have not run on a phone; approvals are unsigned until W9 |
+| W3 | #315 | Flat layouts only: folds, borders, joins, holes and squared cloth are refused; no dart height on the front |
+| W4 | #317, decision 0028 | No audited size has been accepted on any device; the auto-shutter has not been seen firing; stock OpenCV crashes on the emulator |
+| W5 | #313, decision 0027 | Nothing calls it: the planner must use it, and marking must chalk the squared rectangle first |
+| W6 | #312, decision 0025 | The app is not wired, so the live scan still accepts a closed slit |
+
+The wiring that makes a photographed cloth work end to end: squaring into the planner, skipped openings into the scan result and the studio, and a chalk-the-rectangle step in marking.
 
 ### Wave 2: AI and the phone
 
