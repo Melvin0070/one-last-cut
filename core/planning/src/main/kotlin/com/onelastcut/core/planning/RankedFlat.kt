@@ -55,7 +55,15 @@ suspend fun rankFlat(problem: Problem, budget: Budget): RankedFlat {
             checkFlatCancellation()
             val remnant = if (run.start.elapsedNow() < run.timeLimit) original.remnantFor(fit) else null
             checkFlatCancellation()
-            LayoutCandidate(fit.copy(remnant = remnant.takeIf { run.start.elapsedNow() < run.timeLimit }), null)
+            // The solver takes the largest margin off every distance, which scores neighbours at the piece gap as 0.
+            val clearance = original.placedCutLines(fit.layout)?.let { original.residualClearance(it) }
+            LayoutCandidate(
+                fit.copy(
+                    minClearance = clearance ?: fit.minClearance,
+                    remnant = remnant.takeIf { run.start.elapsedNow() < run.timeLimit },
+                ),
+                null,
+            )
         }.frozenList()
     // The kernel reports residual slack, so its target excludes the already-accounted-for guard.
     return RankedFlat.Checked(

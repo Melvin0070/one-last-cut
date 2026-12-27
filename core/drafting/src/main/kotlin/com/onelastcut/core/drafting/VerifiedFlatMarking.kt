@@ -274,15 +274,15 @@ private class FlatTape private constructor(
 ) {
     fun replay(ring: List<List<TapeDistance>>): List<PointUm>? = ring.map { distances ->
         point(
-            (anchor[0].count.toLong() + distances[0].count) * EIGHTH_UM,
-            (anchor[1].count.toLong() + distances[1].count) * EIGHTH_UM,
+            (anchor[0].count.toLong() + distances[0].count) * TAPE_EIGHTH_UM,
+            (anchor[1].count.toLong() + distances[1].count) * TAPE_EIGHTH_UM,
         ).takeIf(PointUm::inRange) ?: return null
     }
 
     companion object {
         fun from(anchor: PointUm, seam: List<PointUm>, cut: List<PointUm>, replay: FlatReplay): FlatTape? {
             // Integer eighths have no exact half tie; relative offsets must never be rounded.
-            fun nearest(value: Long) = (value + EIGHTH_UM / 2) / EIGHTH_UM * EIGHTH_UM
+            fun nearest(value: Long) = (value + TAPE_EIGHTH_UM / 2) / TAPE_EIGHTH_UM * TAPE_EIGHTH_UM
             val x = anchor.x.value
             val y = anchor.y.value
             val (along, across) = if (replay == FlatReplay.EXACT_RECTANGLE) x to y else nearest(x) to nearest(y)
@@ -330,7 +330,7 @@ private fun PolygonRegionUm.coversWorkArea(cutBounds: Rectangle, referenceBounds
 
 private val SIDES = listOf("minus_along", "minus_across", "plus_along", "plus_across")
 private const val COORDINATE_LIMIT = 100_000_000L
-private const val EIGHTH_UM = 3175L
+internal const val TAPE_EIGHTH_UM = 3175L
 private const val MAX_SHIFT_UM = 2000L
 
 private fun axes(distances: List<TapeDistance>) = mapOf(
@@ -361,8 +361,8 @@ private class MarkingSteps {
 }
 
 private fun tape(vararg values: Long): List<TapeDistance>? = values.map { value ->
-    if (value < 0 || value % EIGHTH_UM != 0L || value / EIGHTH_UM > Int.MAX_VALUE) return null
-    TapeDistance((value / EIGHTH_UM).toInt(), TapeUnit.EIGHTH_INCH)
+    if (value < 0 || value % TAPE_EIGHTH_UM != 0L || value / TAPE_EIGHTH_UM > Int.MAX_VALUE) return null
+    TapeDistance((value / TAPE_EIGHTH_UM).toInt(), TapeUnit.EIGHTH_INCH)
 }
 
 private fun ApprovedFlatReferences.extentOn(cloth: PolygonUm): PointUm? {
@@ -397,7 +397,7 @@ private fun Polygon.exactRing(): List<PointUm>? {
 private fun List<PointUm>.mapRing(transform: TransformUm): List<PointUm>? =
     map { it.map(transform)?.takeIf(PointUm::inRange) ?: return null }
 
-private fun List<PointUm>.sameCycle(expected: List<PointUm>): Boolean {
+internal fun List<PointUm>.sameCycle(expected: List<PointUm>): Boolean {
     if (size != expected.size) return false
     val start = indexOf(expected.first())
     if (start < 0) return false
@@ -428,9 +428,9 @@ private fun point(x: Long, y: Long) = PointUm(Um(x), Um(y))
 private fun PointUm.inRange() =
     x.value in -COORDINATE_LIMIT..COORDINATE_LIMIT && y.value in -COORDINATE_LIMIT..COORDINATE_LIMIT
 
-private fun PointUm.map(transform: TransformUm) = (transform.apply(this) as? TransformResult.Success)?.value
+internal fun PointUm.map(transform: TransformUm) = (transform.apply(this) as? TransformResult.Success)?.value
 
-private fun PointMm.exactUm(): PointUm? {
+internal fun PointMm.exactUm(): PointUm? {
     fun Mm.component(): Long? {
         val um = value * 1000.0
         if (!um.isFinite() || um !in -COORDINATE_LIMIT.toDouble()..COORDINATE_LIMIT.toDouble()) return null

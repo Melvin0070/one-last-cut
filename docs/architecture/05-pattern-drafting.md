@@ -332,6 +332,10 @@ A join turns one `Piece` into two, each with JOIN allowance on the new edge, the
 3. **Per piece, in cutting order:** the anchor corner (the cut-line bounding corner nearest the origin) as two distances in the cloth frame; then the drafting points in the piece frame from that corner, seam line first; then one allowance step per edge class ("add 1 1/2 in at the side"); then the cut.
 4. **Rounding.** Every distance is rounded to the nearest 1/8 in (half up, worst error 1.6 mm). The rounded layout is verified again by the solver's exact check; it cannot fail while minimum clearance ≥ guard ≥ 5 mm, but if it does, guidance is refused. The reported clearance is the post-rounding value. Marking error lives in the seam allowance (0007).
 
+**What is built for the flat blouse** (`TemplateDrafter.tapeGuide`, #296). Each mark has two distances, both from the edges of the cloth: along the grain from the left edge of the plan, and across from its top edge. The marks are the template's named points, the dart marks, and the deepest point of each curve; each curve is then one joining step. The allowances follow as distances outside the stitching line. Size M takes 74 steps; its cut outlines have 348 vertices.
+
+Solved layouts sit so close to the guard that rounding alone breached it in all 254 size M layouts tried. So a whole piece may first slide by at most 2 mm, keeping its shape, and then every mark is rounded to the nearest eighth (at most 1.587 mm on each axis). The cutting outline redrawn from the rounded marks must pass the exact check with the full guard and gap; if no slide passes, guidance is refused. This assumes the tailor draws the curve through the marks; how far a hand-drawn curve strays is not measured.
+
 ```kotlin
 data class MarkingStep(
     val index: Int, val pieceId: PieceId?, val kind: StepKind,        // FOLD, REFERENCE, ANCHOR, POINT, CURVE, DART, ALLOWANCE, CUT

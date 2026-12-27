@@ -18,7 +18,7 @@ Orders saved as JSON by earlier versions are imported on the next start. The JSO
 
 The run log records each cloth size: a camera estimate, a refused scan with its reason, a move to the tape, and the size the tailor confirmed. The studio has no screen for it yet; a refused scan is also shown on the cloth step.
 
-LivePlanning drafts the bundled plain darted blouse and unfolds four single-layer pieces. Each candidate must pass a placement check with a 10 mm edge guard and 3 mm gap. Reopening checks the photo digest and replays the geometry. A timeout gives no approval action.
+LivePlanning puts the order to `OrderPlanner` in `core:planning`, which drafts the bundled plain darted blouse and unfolds four single-layer pieces. Each candidate must pass a placement check with a 10 mm edge guard and 3 mm gap. On a refused row, **What would fit?** looks for a shorter sleeve, the shortest plain length at this width and the pieces that clash. It runs only when tapped and can be stopped. Reopening checks the photo digest and replays the geometry. A timeout gives no approval action.
 
 ## Camera measurement
 
