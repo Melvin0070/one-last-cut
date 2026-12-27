@@ -91,10 +91,9 @@ class ClassicClothReader(private val source: ClassicRasterSource) : ClothReader 
 
     internal companion object {
         /**
-         * Not measured. Closing moves an edge by up to its 2 mm radius and the pixel-edge trace adds 0.5 mm,
-         * so this covers the segmenter's own geometry until the section 4 refinement replaces it.
+         * Not measured. It stands until the section 4 refinement replaces it.
          */
-        val CLASSIC_UNREFINED_UNCERTAINTY = Mm(2.5)
+        val CLASSIC_UNREFINED_UNCERTAINTY = CLASSIC_EDGE_UNCERTAINTY
 
         fun refused(reason: String, action: String) =
             Refused(SpokenText("classic_read.$reason"), SpokenText("classic_read.$action"))
