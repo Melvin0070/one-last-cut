@@ -75,10 +75,18 @@ For each candidate mask: `score = predictedIoU × stability`, where stability is
 
 ### 3.5 Holes (existing cut-outs)
 
-1. Interior holes of the selected 0.5 mask with area ≥ 4 cm² (1600 mm², 6400 raster px) are candidates (US-202).
-2. Colour check: the median Lab of the hole interior (eroded by 2 mm) against the background sampled from the ring between the outline and the prompt box. ΔE ≤ 10 means background showing through: confirmed hole. ΔE ≥ 25 means a dark motif: filled back.
-3. Between the two, one decode with a positive point at the hole centroid. If the returned mask covers the hole with IoU ≥ 0.6 and lies outside the cloth mask, it is a hole; otherwise it is filled. Holes accepted this way are shown with a "check" marker for the tailor.
+1. Interior holes of the selected 0.5 mask with area ≥ 4 cm² (400 mm², 1600 raster px at 0.5 mm per px) are candidates (US-202). Smaller ones are returned as skipped regions (below), never dropped.
+2. Colour check: the median Lab of the hole interior (eroded by 2 mm) against the background sampled from the ring between the outline and the prompt box. ΔE ≤ 10 means background showing through: confirmed hole. ΔE ≥ 25 suggests a dark motif: proposed as filled.
+3. Between the two, one decode with a positive point at the hole centroid. If the returned mask covers the hole with IoU ≥ 0.6 and lies outside the cloth mask, it is a hole; otherwise it is proposed as filled. Holes accepted this way are shown with a "check" marker for the tailor.
 4. Each hole is edge-refined like the outline (section 4), with its uncertainty growing the hole outward.
+5. Only a hole confirmed by colour is settled without the tailor. Every other candidate, including one proposed as filled, waits for a tap, and stays a hole until then. The colour check cannot tell a printed motif from a real cut-out that shows a floor tile, another cloth or a shadow instead of the mat, and reading a real cut-out as cloth ruins the piece laid over it. The price is one tap per large dark motif.
+
+**Skipped regions (classic mode and the hole check).** Closing by 2 mm fills gaps up to about 4 mm wide, and openings up to 4 cm² are not reported as cut-outs. The segmenter returns each as a `SkippedRegion` in `ClassicMatResult.Outline.skipped`: pixel-edge bounds in the crop's metric frame, area, and whether it was a closed gap or a small hole. The hole check returns its own small openings the same way.
+
+- Not listed: closing that reaches no more than 2.5 mm in from a reported edge. That is the uncertainty an unrefined classic edge already carries.
+- Not detectable: a slit so thin that blur leaves no pixel nearer the mat colour than the cloth. The tailor's own check of the cloth stays necessary.
+- What the tailor must do: the studio marks each region on the cloth picture with a count ("2 small gaps closed. Check the cloth"). The tailor either says a region is not a hole or marks it as damage, and cannot go on until every one is answered. Nothing is accepted by default, and a new scan clears the answers. This screen is not wired yet: until it is, the live scan (`ClothScan.kt`) ignores the list and only its confirm line stands guard.
+- `ClassicClothReader` refuses with `classic_read.unconfirmed_gaps` while any region is unanswered, because `ClothRecord` has no place to carry one (proposed decision 0025).
 
 ### 3.6 Border-band candidates and the one-tap confirmation
 
@@ -122,7 +130,7 @@ If `u_seg` exceeds 10 mm on any segment over 50 mm long, the record is still pro
 1. Lab conversion of the raster crop. Mat colour = median Lab in a 30 mm ring just inside the prompt box.
 2. Mat check: if the ring's Lab spread (P90 ΔE from its median) exceeds 8, the background is not the mat; refuse: "classic mode needs the mat; lay it or switch mode".
 3. Distance map ΔE from the mat colour; Otsu threshold. Contrast check: if the cloth's median ΔE from the mat is under 10, or Otsu's separability η is under 0.5, refuse: "cloth too close to the mat colour; turn the mat over, or use AI or manual". This is the dark-cloth-on-dark-mat case (0018).
-4. Close by 2 mm; largest component is the cloth; interior holes over 4 cm² where the mat shows through are cut-outs (no colour ambiguity, because the background is known).
+4. Close by 2 mm; largest component is the cloth; interior holes over 4 cm² where the mat shows through are cut-outs (no colour ambiguity, because the background is known). Closed gaps and smaller holes are returned as skipped regions for the tailor (section 3.5).
 5. Edge refinement as in section 4, with the gradient taken on the ΔE map. Uncertainty per sample is the 10% to 90% transition width of the ΔE profile along the normal; the same P90, `dpOut` and rounding rules apply.
 6. Border: classic profile only (section 3.6 step 2). Repeat and flaws as in AI mode.
 
@@ -272,7 +280,8 @@ A tap encodes a 200 × 200 mm crop around it (flaws are smaller than a global ma
 |---|---|---|
 | Cloth colour close to table | Mask score < 0.6, or classic contrast check | Refuse with action: tap, mat, or switch mode |
 | Mask takes the table | Box-perimeter rule (3.4) | Discard candidate; next candidate or refuse |
-| Dark motif read as hole | Colour check plus point decode (3.5) | Filled, or marked "check" for the tailor |
+| Dark motif read as hole, or hole read as motif | Colour check plus point decode (3.5) | Stays a hole until the tailor answers |
+| Slit or small cut-out read as cloth | Skipped regions (3.5) | Shown with a count; the tailor answers each |
 | Lifted or fringed edge | Large 0.3–0.7 spread | Wider `u_seg`; > 10 mm asks for a tap |
 | Snap jumps to a print edge | Polarity, uniqueness and band rules | Sample rejected; position kept at 0.5 contour |
 | Border misread on busy prints | AI and classic disagree | Both lines shown; tailor picks or rejects |

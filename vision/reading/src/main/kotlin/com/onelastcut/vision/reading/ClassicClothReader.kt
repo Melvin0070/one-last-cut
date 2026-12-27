@@ -50,22 +50,29 @@ class ClassicClothReader(private val source: ClassicRasterSource) : ClothReader 
         if (!crop.left.value.isFinite() || !crop.top.value.isFinite()) return refusal(ClassicMatResult.InvalidCrop)
         return when (val result = ClassicMatSegmenter.segment(crop.width, crop.height, crop.rgb, matPresent = true)) {
             is ClassicMatResult.Refusal -> refusal(result)
-            is ClassicMatResult.Outline -> ClothRecord(
-                outline = toTable(result.outer, crop),
-                holes = frozen(result.holes.map { toTable(it, crop) }),
-                borders = emptyList(),
-                flaws = emptyList(),
-                // Irregular blocks phase rules until the tailor states the repeat; None would claim a plain cloth.
-                repeat = PrintRepeat.Irregular,
-                grainAxis = Axis.X,
-                oneWay = false,
-                tableToCloth = null,
-                captureMode = CaptureMode.CLASSIC,
-                corrections = 0,
-                partial = plan.partial,
-            )
+            is ClassicMatResult.Outline -> if (result.skipped.isEmpty()) {
+                record(result, crop, plan)
+            } else {
+                // ClothRecord cannot carry a region that awaits the tailor, so a record would hide it.
+                refused("unconfirmed_gaps", "use_manual_mode")
+            }
         }
     }
+
+    private fun record(shape: ClassicMatResult.Outline, crop: ClassicRasterCrop, plan: RectifiedPlan) = ClothRecord(
+        outline = toTable(shape.outer, crop),
+        holes = frozen(shape.holes.map { toTable(it, crop) }),
+        borders = emptyList(),
+        flaws = emptyList(),
+        // Irregular blocks phase rules until the tailor states the repeat; None would claim a plain cloth.
+        repeat = PrintRepeat.Irregular,
+        grainAxis = Axis.X,
+        oneWay = false,
+        tableToCloth = null,
+        captureMode = CaptureMode.CLASSIC,
+        corrections = 0,
+        partial = plan.partial,
+    )
 
     private fun toTable(ring: List<ClassicMatPoint>, crop: ClassicRasterCrop): UncertainPolygon {
         val vertices = ring.map { PointMm(Mm(crop.left.value + it.x.value), Mm(crop.top.value - it.y.value)) }
