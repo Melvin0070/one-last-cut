@@ -193,12 +193,12 @@ internal class StudioStore(
     }
 
     /** Records where a cloth size came from, a scan that gave none, or a move to the tape. */
-    fun logSize(ticket: LiveTicket, outcome: ClothSizeOutcome, refusal: String? = null) {
+    fun logSize(ticket: LiveTicket, outcome: ClothSizeOutcome, detail: String? = null) {
         val sample = ticket.scan?.pixels?.sample ?: 1
         val cause = when (outcome) {
             ClothSizeOutcome.REFUSED ->
-                refusal ?: ticket.scan?.run { listOfNotNull(message, cause, openings()).joinToString(". ") }
-            ClothSizeOutcome.SWITCHED_TO_TAPE -> "Tape chosen at the camera"
+                detail ?: ticket.scan?.run { listOfNotNull(message, cause, openings()).joinToString(". ") }
+            ClothSizeOutcome.SWITCHED_TO_TAPE -> detail ?: "Tape chosen at the camera"
             ClothSizeOutcome.ESTIMATED -> listOfNotNull(
                 if (sample > 1) "Photo read at 1/$sample size" else null, ticket.scan?.openings(),
             ).joinToString(". ").ifEmpty { null }
@@ -287,7 +287,8 @@ internal class StudioStore(
         // Measured from the upper-left corner of the sized rectangle, like the tailor's own box below.
         val corner = ticket.scan?.origin
         for (gap in ticket.scan?.skipped.orEmpty()) {
-            if (corner == null || !gap.blocks) continue
+            // Without a photographed plan the tailor's box below stands for the damage.
+            if (corner == null || ticket.input.photo == null || !gap.blocks) continue
             add {
                 val area = gap.area
                 val outline = PhotoArea(
@@ -611,7 +612,7 @@ private fun LiveDecision.kind() = when (this) {
     LiveDecision.ROWS, LiveDecision.GRID -> VerdictKind.FITS
     LiveDecision.SHORT, LiveDecision.NARROW, LiveDecision.AREA, LiveDecision.NO_FIT -> VerdictKind.NO_FIT
     LiveDecision.TIGHT -> VerdictKind.TIGHT
-    LiveDecision.DRAFT, LiveDecision.UNKNOWN -> VerdictKind.UNRESOLVED
+    LiveDecision.DRAFT, LiveDecision.UNKNOWN, LiveDecision.ESTIMATE, LiveDecision.BOXED -> VerdictKind.UNRESOLVED
 }
 
 private fun VerdictKind.proof() = when (this) {

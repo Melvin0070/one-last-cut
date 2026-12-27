@@ -24,12 +24,15 @@ import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.MeasurementAudit
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.OrderId
+import com.onelastcut.core.model.Payload
 import com.onelastcut.core.model.PointMm
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.Polygon
 import com.onelastcut.core.model.PolygonUm
+import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.RectifiedPlan
 import com.onelastcut.core.model.Um
+import com.onelastcut.core.model.VerdictKind
 import com.onelastcut.orders.openOrderStore
 import com.onelastcut.vision.capture.CameraJpeg
 import com.onelastcut.vision.capture.TagPair
@@ -41,7 +44,6 @@ import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.test.AfterTest
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -86,8 +88,8 @@ class PhotoClothOrderTest {
     /** Table points in mm, y up, in the order they are drawn. */
     private class Scene(val cloth: List<ScanPoint>, val cuts: List<List<ScanPoint>> = emptyList())
 
-    private fun turned(points: List<Pair<Double, Double>>) = points.map { (x, y) ->
-        val a = 0.6 * PI / 180
+    private fun turned(points: List<Pair<Double, Double>>, degrees: Double = 0.6) = points.map { (x, y) ->
+        val a = degrees * PI / 180
         ScanPoint(800 + (x - 800) * cos(a) - (y - 795) * sin(a), 795 + (x - 800) * sin(a) + (y - 795) * cos(a))
     }
 
@@ -289,23 +291,221 @@ class PhotoClothOrderTest {
         assertNull(model.scan().skipped.single().answer)
     }
 
+    /** Every cut on the board, on the drawn cloth and off [hurt], by the 10 mm guard. */
+    private fun LiveOrders.assertCutsAreSafe(cloth: List<ScanPoint>, hurt: List<ScanPoint>? = null) {
+        val input = assertNotNull(active).input
+        assertTrue(layouts.isNotEmpty(), "${active?.options?.map { it.message }}")
+        for (piece in layouts.values.flatten()) {
+            val cut = PolygonRegionUm(onTable(piece.outline, input))
+            assertTrue(PolygonRegionUm(drawn(cloth)).coversWithClearance(cut, Um(10_000)), piece.id)
+            if (hurt != null) assertTrue(cut.isSeparatedFrom(PolygonRegionUm(drawn(hurt)), Um(10_000)), piece.id)
+        }
+    }
+
     @Test
-    fun `a corrected size plans the typed rectangle and moves the damage by the correction`() {
-        val model = photographed(Scene(ragged, listOf(slit)))
-        model.run { answer(0, GapAnswer.DAMAGE) }
+    fun `a size typed over a photographed outline is refused, so a missing corner is never planned on`() {
+        val cut = turned(
+            listOf(120.0 to 240.0, 1440.0 to 240.0, 1480.0 to 280.0, 1480.0 to 1350.0, 120.0 to 1350.0),
+        )
+        val model = photographed(Scene(cut))
         val scan = model.scan()
-        val typed = assertNotNull(model.active).input.copy(length = "${assertNotNull(scan.grain) - 20}")
-        model.run { cloth(typed) }
+        val read = assertNotNull(model.active).input
+        for (typed in listOf(read.copy(length = "${read.length.toInt() + 1}"), read.copy(width = "1000"))) {
+            assertEquals(ClothBlock.SIZE_DIFFERS, scan.hold(typed))
+            model.update(typed)
+            model.run { cloth(typed) }
+            assertEquals(LiveStep.CLOTH, model.active?.step)
+        }
+        val causes = model.log(2).map { it.cause.orEmpty() }
+        assertEquals(1, causes.count { "differs from the photographed outline" in it }, "$causes")
+        model.update(read)
+        model.sized().planned().assertCutsAreSafe(cut)
+        assertEquals(SizeBasis.AUDITED, model.active?.basis)
+    }
+
+    @Test
+    fun `the tape can replace the photo, which then leaves the order`() {
+        val scene = Scene(ragged, listOf(slit))
+        val model = photographed(scene).run { dropPhoto() }
+        val dropped = assertNotNull(model.active)
+        assertTrue(dropped.tapeOnly && dropped.photo == null && dropped.scan == null && dropped.input == TapeInput())
+        assertEquals("Tape chosen over the photo", model.log(2).last().cause)
+        model.run { cloth(TapeInput("1300", "1050")) }
+        assertEquals(SizeBasis.TAPE, reopened(scene).active?.basis)
+    }
+
+    @Test
+    fun `a stain boxed from the real edges is cleared on a cloth lying one and a half degrees off`() {
+        val slant = 1.5
+        val cloth = turned(listOf(122.0 to 243.0, 1478.0 to 243.0, 1478.0 to 1347.0, 122.0 to 1347.0), slant)
+        val model = photographed(Scene(cloth))
+        val read = assertNotNull(model.active).input.copy(values = sampleSizeM)
+        val plain = read.copy(photo = model.scan().photoCloth(read))
+        val pieces = runBlocking { LivePlanning.solve(plain) }.single()
+        var planned = 0
+        for (piece in assertNotNull(LivePlanning.replay(plain, pieces))) {
+            // Back to the tailor's own distances, from the cloth's left and top edges.
+            val ring = onTable(piece.outline, plain).vertices.map { p ->
+                val (x, y) = p.x.value / 1e3 to 1590 - p.y.value / 1e3
+                val local = turned(listOf(x to y), -slant).single()
+                ScanPoint(local.x - 122, 1347 - local.y)
+            }
+            val right = ring.maxBy { it.x }
+            val low = ring.maxBy { it.y }
+            // Closer than the guard, so a plan that puts the box in the wrong place leaves the piece on the stain.
+            for (gap in listOf(2, 7)) {
+                for ((left, top) in listOf(right.x + gap to right.y - 20, low.x - 20 to low.y + gap)) {
+                    if (left + 41 > read.length.toInt() || top + 41 > read.width.toInt()) continue
+                    val box =
+                        FlawBox("${left.toInt()}", "${left.toInt() + 41}", "${top.toInt()}", "${top.toInt() + 41}")
+                    val sized = plain.copy(flaw = box)
+                    val option = runBlocking { LivePlanning.solve(sized) }.single()
+                    val cuts = LivePlanning.replay(sized, option) ?: continue
+                    planned++
+                    val (u, v) = box.left.toInt() + 122.0 to 1347.0 - box.top.toInt()
+                    val stain = turned(listOf(u to v - 41, u + 41 to v - 41, u + 41 to v, u to v), slant)
+                    for (cut in cuts) {
+                        val placed = PolygonRegionUm(onTable(cut.outline, sized))
+                        assertTrue(PolygonRegionUm(drawn(cloth)).coversWithClearance(placed, Um(10_000)), cut.id)
+                        assertTrue(placed.isSeparatedFrom(PolygonRegionUm(drawn(stain)), Um(10_000)), "${cut.id} $box")
+                    }
+                }
+            }
+        }
+        assertTrue(planned >= 6, "$planned")
+    }
+
+    private val estimate = ClothScan(
+        "Camera estimate", grain = 1800, width = 1300, origin = PointUm(Um(50_000), Um(40_000)),
+        skipped = listOf(200, 900).map { x ->
+            val area = PhotoArea(Um(x * 1000L), Um(300_000), Um(x * 1000L + 4_000), Um(400_000))
+            ScanGap(emptyList(), area, slit = true)
+        },
+    )
+
+    /** An order whose photo was read as [scan], as saved by this or an earlier version, opened in a new process. */
+    private fun restored(scan: ClothScan, step: LiveStep = LiveStep.CLOTH): LiveOrders {
+        val scene = Scene(ragged)
+        val taken = assertNotNull(photographed(scene).active)
+        val input = scan.applyTo(TapeInput(values = sampleSizeM, alternate = "6"))
+        val ticket = taken.copy(
+            scan = scan, input = input,
+            options = if (step > LiveStep.SIZE) runBlocking { LivePlanning.solve(input) } else emptyList(),
+        )
+        runBlocking {
+            for (next in LiveStep.entries.filter { it in LiveStep.CLOTH..step }) {
+                val chosen = if (next >= LiveStep.CUSTOMER) 0 else null
+                store.save(
+                    ticket.copy(
+                        step = next, selection = chosen,
+                        approved = if (next >=
+                            LiveStep.CHECK
+                        ) {
+                            9
+                        } else {
+                            null
+                        },
+                    ),
+                )
+            }
+        }
+        val model = studio(scene)
+        model.open(model.orders.single())
+        model.settle()
+        return model
+    }
+
+    @Test
+    fun `an order saved with an old scan goes back to the cloth, whatever step it had reached`() {
+        val old = ClothScan("Camera estimate", grain = 1800, width = 1300)
+        for (step in listOf(LiveStep.SIZE, LiveStep.LAYOUT, LiveStep.CUSTOMER, LiveStep.CHECK, LiveStep.MARK)) {
+            val model = restored(old, step)
+            val ticket = assertNotNull(model.active)
+            assertEquals(R.string.opening_sent_back, model.error, "$step")
+            assertEquals(LiveStep.CLOTH, ticket.step, "$step")
+            assertTrue(ticket.options.isEmpty() && ticket.approved == null && model.layouts.isEmpty(), "$step")
+            assertEquals(ClothBlock.SCAN_OUTDATED, ticket.hold())
+            assertTrue(model.log(2).any { "earlier version" in it.cause.orEmpty() }, "$step")
+            model.cloth(ticket.input)
+            model.settle()
+            assertEquals(LiveStep.CLOTH, model.active?.step, "$step")
+            val again = reopened(Scene(ragged))
+            assertEquals(LiveStep.CLOTH, again.active?.step, "$step, opened again")
+            // The way on: a new scan, planned on the outline.
+            again.run { configure(survey) {} }.run { scanAgain() }.sized().planned().assertCutsAreSafe(ragged)
+            again.run { home() }.run { delete(orders.single()) }
+        }
+    }
+
+    @Test
+    fun `a finished order with an old scan still opens`() {
+        val model = restored(ClothScan("Camera estimate", grain = 1800, width = 1300), LiveStep.DONE)
+        assertNull(model.error)
+        assertEquals(LiveStep.DONE, model.active?.step)
+    }
+
+    @Test
+    fun `two damaged openings need one box that the tailor confirms for both`() {
+        val model = restored(estimate)
+        model.run { answer(0, GapAnswer.DAMAGE) }.run { answer(1, GapAnswer.DAMAGE) }
+        // One box around the first slit only, on a size the photo did not give.
+        val first = assertNotNull(model.active).input.copy(length = "1795", flaw = FlawBox("140", "170", "250", "370"))
+        model.update(first)
+        model.run { cloth(first) }
+        assertEquals(LiveStep.CLOTH, model.active?.step)
+        val both = first.copy(flaw = FlawBox("140", "870", "250", "370"))
+        model.update(both)
+        model.run { confirmBox(true) }.run { cloth(both) }
+        assertEquals(LiveStep.SIZE, model.active?.step)
+        assertEquals(both.flaw, model.active?.input?.flaw)
+        model.planned()
+        val slits = estimate.skipped.map { gap ->
+            val (dx, dy) = 50_000L to 40_000L
+            val seen = gap.area
+            PhotoArea(
+                Um(seen.left.value - dx), Um(seen.top.value - dy),
+                Um(seen.right.value - dx), Um(seen.bottom.value - dy),
+            )
+        }
+        assertTrue(model.layouts.isNotEmpty())
+        for (piece in model.layouts.values.flatten()) {
+            for (slit in slits) {
+                val clear = PolygonRegionUm(piece.outline).isSeparatedFrom(PolygonRegionUm(slit.ring()), Um(10_000))
+                assertTrue(clear, piece.id)
+            }
+        }
+        // Answering again asks for the box again.
+        model.run { back() }.run { back() }.run { answer(0, GapAnswer.DAMAGE) }
+        assertEquals(ClothBlock.BOX_NOT_CONFIRMED, model.active?.hold())
+    }
+
+    @Test
+    fun `damage the photo cannot place is logged when it stops the order`() {
+        val model = restored(estimate.copy(grain = null, width = null, origin = null))
+        model.run { answer(0, GapAnswer.DAMAGE) }.run { answer(1, GapAnswer.NOT_A_HOLE) }
+        assertEquals(ClothBlock.DAMAGE_NOT_PLACED, model.active?.hold())
+        assertTrue(model.log(2).any { "box needed" in it.cause.orEmpty() })
+    }
+
+    @Test
+    fun `a miss by a few millimetres on an estimate is undecided, where a tape proves it`() {
+        val wanted = TapeInput("5000", "300", sampleSizeM)
+        val least = runBlocking { LivePlanning.solve(wanted) }.single().minimumMm
+        // The estimate may be inset by 5 mm on each side.
+        val fits = wanted.copy(width = "${least + 6}")
+        assertNotNull(runBlocking { LivePlanning.solve(fits) }.single().fit, "The real cloth is large enough")
+        val narrow = wanted.copy(width = "${least - 4}")
+        assertEquals(LiveDecision.NARROW, runBlocking { LivePlanning.solve(narrow) }.single().decision)
+
+        val model = restored(estimate.copy(grain = 5000, width = (least - 4).toInt(), skipped = emptyList()))
+        model.sized().run { plan(assertNotNull(active).input.copy(values = sampleSizeM, alternate = "")) }
         val ticket = assertNotNull(model.active)
-        assertEquals(SizeBasis.CORRECTED, ticket.basis)
-        val photo = assertNotNull(ticket.input.photo)
-        assertNull(photo.outline)
-        val area = photo.avoid.single()
-        val origin = assertNotNull(scan.origin)
-        val read = scan.skipped.single().area
-        assertEquals(read.left.value - origin.x.value - 22_500, area.left.value)
-        assertEquals(read.right.value - origin.x.value + 22_500, area.right.value)
-        assertFalse(assertNotNull(LivePlanning.sheet(ticket.input)).chalked)
+        assertEquals(SizeBasis.ESTIMATE, ticket.basis)
+        assertEquals(LiveDecision.ESTIMATE, ticket.options.single().decision)
+        val board = runBlocking {
+            openOrderStore(app, { null }, { "" }).use { assertNotNull(it.history(OrderId(ticket.id))) }
+        }.firstNotNullOf { it.payload as? Payload.BoardComputed }
+        assertEquals(VerdictKind.UNRESOLVED to Proof.INCOMPLETE, board.asOrdered to board.proof)
     }
 
     @Test

@@ -139,7 +139,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                 when (step) {
                     LiveStep.CLOTH -> PrimaryAction(
                         { model.cloth(input) },
-                        confirmed && input.measured && ticket.scan?.block(input) == null,
+                        confirmed && input.measured && ticket.scan?.hold(input) == null,
                     ) {
                         Text(stringResource(R.string.live_enter))
                     }
@@ -204,7 +204,8 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         val size = if (scan.outline != null) R.string.live_audited else R.string.live_estimate
                         Text(stringResource(size, scan.grain, scan.width.toString()))
                         ScanBasisNote(scan)
-                        Detail(stringResource(R.string.live_correct))
+                        val check = if (scan.outline != null) R.string.live_audited_check else R.string.live_correct
+                        Detail(stringResource(check))
                     } else {
                         Detail(
                             scan?.let {
@@ -258,7 +259,29 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                             Detail(stringResource(R.string.live_invalid_box))
                         }
                     }
-                    scan?.block(input)?.let { ClothBlockNote(it) }
+                    if (scan?.needsBox(input) == true && input.flaw != null && input.measured) {
+                        val numbers = scan.skipped.indices.filter {
+                            scan.skipped[it].blocks
+                        }.joinToString(", ") { "${it + 1}" }
+                        ConfirmLine(stringResource(R.string.opening_box_covers, numbers), scan.boxed == input.flaw) {
+                            confirmed = false
+                            model.confirmBox(it)
+                        }
+                    }
+                    scan?.hold(input)?.let { hold ->
+                        ClothBlockNote(
+                            hold,
+                            onPhotoSizes = {
+                                confirmed = false
+                                model.update(scan.applyTo(input))
+                            },
+                            onDropPhoto = {
+                                confirmed = false
+                                model.dropPhoto()
+                            },
+                            enabled = !blocked,
+                        )
+                    }
                     val photographed = scan?.outline != null && scan.applyTo(input) == input
                     ConfirmLine(
                         stringResource(if (photographed) R.string.live_confirm_photo else R.string.live_confirm),
@@ -335,11 +358,11 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                                 } else {
                                     OlcPill(row.statusText(), tone = OlcTone.Warning)
                                     Detail(row.adviceText())
-                                    // The hints reason about a plain rectangle, which this cloth is not.
-                                    if (input.photo == null) {
-                                        LiveHints(input, row, ticket.options.filter { it.fit != null })
-                                    } else {
+                                    // The hints take a plain rectangle as exact and a hand-drawn box as missing cloth.
+                                    if (input.photo != null || ticket.basis == SizeBasis.ESTIMATE) {
                                         Detail(stringResource(R.string.live_hint_photo))
+                                    } else if (row.decision != LiveDecision.BOXED) {
+                                        LiveHints(input, row, ticket.options.filter { it.fit != null })
                                     }
                                 }
                             }
@@ -399,8 +422,11 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         LiveReceipt(ticket, shapes)
                     }
                 }
-                LiveStep.MARK -> LiveGuide(ticket, shapes, guide, model::advance) { point, pieceId ->
-                    PlanDrawing(ticket.input, shapes, point, pieceId)
+                LiveStep.MARK -> {
+                    if (ticket.basis in setOf(SizeBasis.ESTIMATE, SizeBasis.AUDITED)) VerifiedPill(ticket.basis)
+                    LiveGuide(ticket, shapes, guide, model::advance) { point, pieceId ->
+                        PlanDrawing(ticket.input, shapes, point, pieceId)
+                    }
                 }
             }
         }

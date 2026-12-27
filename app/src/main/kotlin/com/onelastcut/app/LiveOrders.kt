@@ -320,7 +320,39 @@ internal class LiveOrders(
         private set
 
     fun update(input: TapeInput) {
-        if (!busy && active?.step in setOf(LiveStep.SIZE, LiveStep.CLOTH)) draft = input
+        val item = active ?: return
+        if (busy || item.step !in setOf(LiveStep.SIZE, LiveStep.CLOTH)) return
+        draft = input
+        if (item.step == LiveStep.CLOTH) noteHold(item, item.scan?.hold(input))
+    }
+
+    private var noted: Pair<ClothScan?, ClothBlock>? = null
+
+    /** Logged once for each scan and reason, not at every key press. */
+    private fun noteHold(item: LiveTicket, hold: ClothBlock?) {
+        val cause = when (hold) {
+            ClothBlock.SCAN_OUTDATED -> "Scan from an earlier version, cloth not used"
+            ClothBlock.SIZE_DIFFERS -> "Typed size differs from the photographed outline, cloth not used"
+            ClothBlock.DAMAGE_NOT_PLACED -> "Damage the photo cannot place, box needed"
+            ClothBlock.UNANSWERED, ClothBlock.BOX_NOT_CONFIRMED, null -> return
+        }
+        if (noted == item.scan to hold) return
+        noted = item.scan to hold
+        studio.logSize(item, ClothSizeOutcome.REFUSED, cause)
+    }
+
+    /** An order past the cloth step that its own photo does not allow goes back there, whatever it had reached. */
+    private suspend fun sendBack(item: LiveTicket, hold: ClothBlock) {
+        commit(item.revise(LiveStep.CLOTH).copy(input = item.input.copy(photo = null)))
+        layouts = emptyMap()
+        noteHold(item, hold)
+        error = R.string.opening_sent_back
+    }
+
+    private fun held(item: LiveTicket): Boolean {
+        val hold = item.hold() ?: return false
+        runTask(R.string.live_save_error) { sendBack(item, hold) }
+        return true
     }
 
     init {
@@ -426,6 +458,13 @@ internal class LiveOrders(
             return@runTask
         }
         val image = withContext(Dispatchers.IO) { if (ticket.photo != null) files.preview(ticket) else null }
+        val hold = ticket.hold()
+        if (hold != null && ticket.step > LiveStep.CLOTH) {
+            sendBack(ticket, hold)
+            preview = image
+            return@runTask
+        }
+        if (hold != null) noteHold(ticket, hold)
         val verified = verify(ticket)
         check(if (ticket.step == LiveStep.PHOTO) !ticket.tapeOnly else ticket.hasSource)
         if (ticket.step >= LiveStep.CUSTOMER) check(ticket.selection in verified.keys)
@@ -448,6 +487,18 @@ internal class LiveOrders(
         runTask(R.string.live_save_error) {
             commit(ticket.revise(LiveStep.CLOTH).copy(tapeOnly = true))
             studio.logSize(ticket, ClothSizeOutcome.SWITCHED_TO_TAPE)
+        }
+    }
+
+    /** The way on when the tailor trusts the tape over the photo. The photo and all it said leave the order. */
+    fun dropPhoto() {
+        val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null && it.consentAt != null } ?: return
+        runTask(R.string.live_save_error) {
+            val cleared = item.input.copy(length = "", width = "", flaw = null, photo = null)
+            commit(item.revise(LiveStep.CLOTH).copy(tapeOnly = true, photo = null, scan = null, input = cleared))
+            studio.logSize(item, ClothSizeOutcome.SWITCHED_TO_TAPE, "Tape chosen over the photo")
+            preview = null
+            withContext(Dispatchers.IO) { files.removePrevious(item) }
         }
     }
 
@@ -488,12 +539,23 @@ internal class LiveOrders(
         val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
         val scan = item.scan?.takeIf { index in it.skipped.indices } ?: return
         val gaps = scan.skipped.mapIndexed { i, gap -> if (i == index) gap.copy(answer = answer) else gap }
-        save(item.copy(scan = scan.copy(skipped = gaps), input = draft ?: item.input))
+        val next = item.copy(scan = scan.copy(skipped = gaps, boxed = null), input = draft ?: item.input)
+        save(next)
+        noteHold(next, next.scan?.hold(next.input))
+    }
+
+    /** The tailor's word that the box now on screen covers every damaged opening. */
+    fun confirmBox(covers: Boolean) {
+        val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
+        val scan = item.scan ?: return
+        val input = draft ?: item.input
+        if (covers && (!input.measured || !scan.needsBox(input))) return
+        save(item.copy(scan = scan.copy(boxed = if (covers) input.flaw else null), input = input))
     }
 
     fun cloth(input: TapeInput) {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.hasSource && input.measured } ?: return
-        if (item.scan?.block(input) != null) return
+        if (item.scan?.hold(input) != null) return
         runTask(R.string.live_save_error) {
             val sized = input.copy(photo = item.scan?.photoCloth(input))
             if (withContext(Dispatchers.Default) { LivePlanning.sheet(sized) } == null) {
@@ -510,10 +572,12 @@ internal class LiveOrders(
     fun plan(input: TapeInput) {
         val current = active?.takeIf { it.step == LiveStep.SIZE && it.hasSource } ?: return
         if (input.copy(values = current.input.values, alternate = current.input.alternate) != current.input) return
+        if (held(current)) return
         runTask(R.string.live_plan_error) {
             val draft = current.revise(LiveStep.SIZE).copy(input = input)
             commit(draft)
-            val options = LivePlanning.solve(input)
+            val solved = LivePlanning.solve(input)
+            val options = if (draft.basis == SizeBasis.ESTIMATE) solved.map { it.onEstimate() } else solved
             if (options.isEmpty()) {
                 error = R.string.live_sizes_error
                 return@runTask
@@ -536,17 +600,18 @@ internal class LiveOrders(
     private fun save(next: LiveTicket) = runTask(R.string.live_save_error) { commit(next) }
 
     fun choose(index: Int) {
-        if (index in layouts) active?.select(index)?.let(::save)
+        val item = active ?: return
+        if (index in layouts && !held(item)) item.select(index)?.let(::save)
     }
     fun respond(approved: Boolean) {
         val item = active ?: return
-        if (item.selection !in layouts) return
+        if (item.selection !in layouts || held(item)) return
         val next = item.decide(approved) ?: return
         runTask(R.string.live_save_error) { commit(next, refused = !approved) }
     }
     fun confirm() {
         val item = active ?: return
-        if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts) {
+        if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts && !held(item)) {
             runTask(R.string.live_save_error) {
                 commit(item.copy(step = LiveStep.MARK))
                 val photographed = item.input.photo != null
@@ -559,6 +624,7 @@ internal class LiveOrders(
     }
     fun advance(delta: Int) {
         val item = active?.takeIf { it.step == LiveStep.MARK && it.approved != null } ?: return
+        if (held(item)) return
         val count = markingStepCount(item) ?: return
         val to = item.point + delta
         if (delta !in setOf(-1, 1) || to !in 0..count) return

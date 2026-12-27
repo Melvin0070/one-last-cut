@@ -74,6 +74,8 @@ internal data class ClothScan(
     val outline: ScannedOutline? = null,
     /** The planner's reason behind a [message] that refuses the cloth. */
     val cause: String? = null,
+    /** The hand-drawn box the tailor confirmed as covering every damaged opening. */
+    val boxed: FlawBox? = null,
 ) {
     /** Turns corners found on the unrotated still to match the preview, which is rotated clockwise by [degrees]. */
     fun turned(degrees: Int) = copy(
@@ -211,6 +213,9 @@ internal object ClothScanner {
     }
 }
 
+/** How far the outer edges may lie outside the rectangle that sizes them. */
+internal const val MAX_INSET_MM = 5
+
 // The grain runs parallel to the marker rows. Take the inner limit of each edge, never an enclosing box.
 internal fun rectangularBounds(shape: ClassicMatResult.Outline): List<ScanPoint>? {
     val ring = shape.outer
@@ -230,7 +235,7 @@ internal fun rectangularBounds(shape: ClassicMatResult.Outline): List<ScanPoint>
         val my = (y + next.y.value) / 2
         inset = maxOf(inset, minOf(x - l, r - x, y - t, b - y), minOf(mx - l, r - mx, my - t, b - my))
     }
-    if (inset > 5) return null
+    if (inset > MAX_INSET_MM) return null
     return listOf(
         ScanPoint(l + inset, t + inset), ScanPoint(r - inset, t + inset),
         ScanPoint(r - inset, b - inset), ScanPoint(l + inset, b - inset),

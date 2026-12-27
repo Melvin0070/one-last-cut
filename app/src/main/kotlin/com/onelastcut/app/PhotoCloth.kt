@@ -19,7 +19,6 @@ import com.onelastcut.vision.reading.ClassicMatPoint
 import com.onelastcut.vision.reading.ClassicMatResult
 import com.onelastcut.vision.reading.SkippedKind
 import com.onelastcut.vision.reading.SkippedRegion
-import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlinx.serialization.Serializable
 
@@ -73,45 +72,59 @@ internal data class ScannedOutline(
 internal data class PhotoCloth(val outline: ScannedOutline?, val avoid: List<PhotoArea>)
 
 /** Why the cloth on screen cannot be confirmed yet. */
-internal enum class ClothBlock { UNANSWERED, DAMAGE_NOT_PLACED, SCAN_OUTDATED }
+internal enum class ClothBlock { UNANSWERED, DAMAGE_NOT_PLACED, BOX_NOT_CONFIRMED, SIZE_DIFFERS, SCAN_OUTDATED }
+
+/** True while the sizes are still the photo's own, so what it says about places on the cloth holds. */
+private fun ClothScan.placedOn(input: TapeInput) = origin != null && applyTo(input) == input
+
+private val ClothScan.damaged get() = skipped.any { it.blocks }
+
+/** Damage that only the tailor's own box can place, because the size is not the photo's. */
+internal fun ClothScan.needsBox(input: TapeInput) = damaged && !placedOn(input)
 
 internal fun ClothScan.block(input: TapeInput): ClothBlock? = when {
     // Scans saved before openings and outlines were kept would pass for a plain rectangle.
     grain != null && (origin == null || (basis == ScanBasis.AUDITED && outline == null)) -> ClothBlock.SCAN_OUTDATED
+    // A typed rectangle can reach over a missing corner that the outline shows.
+    outline != null && !placedOn(input) -> ClothBlock.SIZE_DIFFERS
     skipped.any { it.answer == null } -> ClothBlock.UNANSWERED
-    // Without a size from the photo nothing says where on the typed rectangle the damage lies.
-    origin == null && input.flaw == null && skipped.any { it.blocks } -> ClothBlock.DAMAGE_NOT_PLACED
+    needsBox(input) && input.flaw == null -> ClothBlock.DAMAGE_NOT_PLACED
     else -> null
 }
 
-/** Null when the photo adds nothing to the typed rectangle, which is then planned exactly as a taped one. */
+/** [block], and the tailor's word that the box covers every damaged opening. A changed box has to be confirmed again. */
+internal fun ClothScan.hold(input: TapeInput): ClothBlock? =
+    block(input) ?: ClothBlock.BOX_NOT_CONFIRMED.takeIf { needsBox(input) && boxed != input.flaw }
+
+/** Why an order past the cloth step may not go on, whichever version of the app saved it. */
+internal fun LiveTicket.hold(): ClothBlock? {
+    if (scan == null || step == LiveStep.DONE) return null
+    return scan.hold(input)
+        ?: ClothBlock.SCAN_OUTDATED.takeIf { step > LiveStep.CLOTH && input.photo != scan.photoCloth(input) }
+}
+
+/**
+ * Null when the photo adds nothing to the typed rectangle, which is then planned as a taped one. Once a size is
+ * corrected the photo no longer says how far its damage is from the real edges, so none of it is carried over.
+ */
 internal fun ClothScan.photoCloth(input: TapeInput): PhotoCloth? {
+    if (!placedOn(input)) return null
     val damage = skipped.filter { it.blocks }.map { it.area.grown(EDGE_UM, EDGE_UM) }
-    if (outline != null && applyTo(input) == input) return PhotoCloth(outline, damage)
-    val from = origin ?: return null
+    if (outline != null) return PhotoCloth(outline, damage)
+    val from = checkNotNull(origin)
     val length = input.length.toLong() * 1_000
     val width = input.width.toLong() * 1_000
-    // A corrected size moves an edge by as much as it differs, and nobody says which edge.
-    val alongDoubt = abs(length - checkNotNull(grain) * 1_000L)
-    val acrossDoubt = abs(width - checkNotNull(this.width) * 1_000L)
-    // A typed rectangle has no outline to carry the cut-outs, so they are kept clear like damage.
-    val cutOuts = outline?.let { read ->
-        read.holes.map { it.bounds().grown(read.uncertainty.value, read.uncertainty.value) }
-    }.orEmpty()
-    val areas = (damage + cutOuts).mapNotNull { area ->
-        val moved = area.grown(alongDoubt, acrossDoubt)
-        val left = (moved.left.value - from.x.value).coerceAtLeast(0)
-        val top = (moved.top.value - from.y.value).coerceAtLeast(0)
-        val right = (moved.right.value - from.x.value).coerceAtMost(length)
-        val bottom = (moved.bottom.value - from.y.value).coerceAtMost(width)
+    // The tailor measures from the real edge. That is up to the inset outside the rectangle, give or take the edge.
+    val outside = MAX_INSET_MM * 1_000L + EDGE_UM
+    val areas = damage.mapNotNull { area ->
+        val left = (area.left.value - from.x.value - EDGE_UM).coerceAtLeast(0)
+        val top = (area.top.value - from.y.value - EDGE_UM).coerceAtLeast(0)
+        val right = (area.right.value - from.x.value + outside).coerceAtMost(length)
+        val bottom = (area.bottom.value - from.y.value + outside).coerceAtMost(width)
         if (left < right && top < bottom) PhotoArea(Um(left), Um(top), Um(right), Um(bottom)) else null
     }
     return if (areas.isEmpty()) null else PhotoCloth(null, areas)
 }
-
-private fun List<PointUm>.bounds() = PhotoArea(
-    Um(minOf { it.x.value }), Um(minOf { it.y.value }), Um(maxOf { it.x.value }), Um(maxOf { it.y.value }),
-)
 
 /** A photographed cloth that can be planned on and marked, or the reason it cannot. */
 internal sealed interface SquaredPhoto {

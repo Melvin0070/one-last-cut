@@ -59,13 +59,23 @@ private fun Answer(label: Int, chosen: Boolean, enabled: Boolean, choose: () -> 
 
 /** What still stands between this cloth and its measurements being used. */
 @Composable
-internal fun ClothBlockNote(block: ClothBlock) {
+internal fun ClothBlockNote(block: ClothBlock, onPhotoSizes: () -> Unit, onDropPhoto: () -> Unit, enabled: Boolean) {
     val text = when (block) {
+        ClothBlock.BOX_NOT_CONFIRMED -> R.string.opening_box_unconfirmed
+        ClothBlock.SIZE_DIFFERS -> R.string.scan_size_differs
         ClothBlock.UNANSWERED -> R.string.opening_unanswered
         ClothBlock.DAMAGE_NOT_PLACED -> R.string.opening_not_placed
         ClothBlock.SCAN_OUTDATED -> R.string.scan_outdated
     }
-    Text(stringResource(text), color = OlcColors.Warning)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(text), color = OlcColors.Warning)
+        if (block == ClothBlock.SIZE_DIFFERS) {
+            SecondaryAction(onPhotoSizes, enabled) { Text(stringResource(R.string.scan_photo_sizes)) }
+        }
+        if (block == ClothBlock.SIZE_DIFFERS || block == ClothBlock.SCAN_OUTDATED) {
+            SecondaryAction(onDropPhoto, enabled) { Text(stringResource(R.string.scan_drop_photo)) }
+        }
+    }
 }
 
 private fun PhotoArea.wideMm() = (right.value - left.value + 500) / 1000

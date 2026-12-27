@@ -153,7 +153,7 @@
     <string name="live_square">This cloth is too far from a rectangle to plan from the photo. Use a tape.</string>
     <string name="live_chalk">The edges are too uneven to chalk a rectangle from. Use a tape.</string>
     <string name="live_zero_chalk">Lay the cloth as it was photographed: grain to the right, width down. Marking starts with two chalk lines.</string>
-    <string name="live_hint_photo">Suggestions are not available for a photographed cloth. Enter tape sizes to get them.</string>
+    <string name="live_hint_photo">Suggestions are not available for sizes from a photo. Use tape sizes to get them.</string>
     <string name="opening_title">Check these openings</string>
     <string name="opening_help">The photo reading skipped them. Look at each one on the cloth and choose.</string>
     <string name="opening_slit">%1$d · Gap or slit, about %2$d × %3$d mm</string>
@@ -161,7 +161,16 @@
     <string name="opening_sound">Not a hole</string>
     <string name="opening_damage">Damage</string>
     <string name="opening_unanswered">Answer every opening to go on.</string>
-    <string name="opening_not_placed">The photo cannot say where this damage is. Box it in under “Avoid a damaged area”.</string>
+    <string name="opening_not_placed">The photo cannot say how far this damage is from the edges. Measure it and box it in under “Avoid a damaged area”.</string>
     <string name="opening_too_many">Too many openings to check one by one. Use a tape.</string>
-    <string name="scan_outdated">This photo was read by an earlier version. Rescan it, or enter tape sizes.</string>
+    <string name="scan_outdated">This photo was read by an earlier version. Rescan it, or use tape only.</string>
+    <string name="live_audited_check">Check the outline on the photo. The plan uses the photographed edges, so keep these sizes.</string>
+    <string name="live_estimate_miss">No layout fits the photo estimate, but the cloth may be larger than that. Measure it with a tape to be sure.</string>
+    <string name="live_boxed_miss">No layout fits around the area you boxed in, but the cloth might do without it. Box in less if you can.</string>
+    <string name="opening_box_covers">My box covers every damaged opening (%1$s). I measured it from the real edges of the cloth.</string>
+    <string name="opening_box_unconfirmed">Check that your box covers every damaged opening, then tick it.</string>
+    <string name="opening_sent_back">This order\'s photo has to be checked again before it can go on. Any approval has to be given again.</string>
+    <string name="scan_size_differs">These sizes differ from the outline in the photo, so they cannot be used together.</string>
+    <string name="scan_photo_sizes">Use the photo’s sizes</string>
+    <string name="scan_drop_photo">Use tape only and remove this photo</string>
 </resources>

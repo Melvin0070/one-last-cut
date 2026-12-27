@@ -8,7 +8,7 @@ import com.onelastcut.core.planning.PlanOutcome
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal enum class LiveDecision { ROWS, GRID, SHORT, NARROW, AREA, DRAFT, NO_FIT, TIGHT, UNKNOWN }
+internal enum class LiveDecision { ROWS, GRID, SHORT, NARROW, AREA, DRAFT, NO_FIT, TIGHT, UNKNOWN, ESTIMATE, BOXED }
 
 internal fun gridDecision(result: Verdict): LiveDecision = when (OptionBoardPresenter.tone(result)) {
     VerdictTone.NO_FIT -> LiveDecision.NO_FIT
@@ -49,7 +49,7 @@ internal fun LiveOption.statusText(): String = stringResource(
         LiveDecision.SHORT, LiveDecision.NARROW, LiveDecision.AREA, LiveDecision.NO_FIT -> R.string.live_no_fit
         LiveDecision.TIGHT -> R.string.live_tight
         LiveDecision.DRAFT -> R.string.live_check_size
-        LiveDecision.UNKNOWN -> R.string.live_undecided
+        LiveDecision.UNKNOWN, LiveDecision.ESTIMATE, LiveDecision.BOXED -> R.string.live_undecided
     },
 )
 
@@ -66,4 +66,6 @@ internal fun LiveOption.adviceText(): String = when (decision) {
     LiveDecision.NO_FIT -> stringResource(R.string.live_none)
     LiveDecision.TIGHT -> stringResource(R.string.live_try_smaller)
     LiveDecision.UNKNOWN -> stringResource(R.string.live_retry)
+    LiveDecision.ESTIMATE -> stringResource(R.string.live_estimate_miss)
+    LiveDecision.BOXED -> stringResource(R.string.live_boxed_miss)
 }

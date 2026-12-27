@@ -33,6 +33,8 @@ import com.onelastcut.core.planning.longestSleeveThatFits
 import com.onelastcut.core.planning.replayFit
 import com.onelastcut.core.planning.shortestLengthThatFits
 import com.onelastcut.core.planning.squareCloth
+import kotlin.math.ceil
+import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -104,6 +106,20 @@ internal data class LiveOption(
     val remainingMm: Long = -1,
 )
 
+/** A miss that proves nothing about the real cloth. */
+internal fun LiveOption.undecided(reason: LiveDecision) =
+    copy(decision = reason, message = reason.name, minimumMm = 0)
+
+/**
+ * The size of an unaudited estimate is the inner limit of the edges, so a miss on it can be the estimate's fault. Only
+ * the fit counts.
+ */
+internal fun LiveOption.onEstimate() = when (decision) {
+    LiveDecision.SHORT, LiveDecision.NARROW, LiveDecision.AREA, LiveDecision.NO_FIT, LiveDecision.TIGHT ->
+        undecided(LiveDecision.ESTIMATE)
+    else -> this
+}
+
 internal data class Outline(val id: String, val outline: PolygonUm)
 
 /**
@@ -140,10 +156,21 @@ internal object LivePlanning {
             planner.plan(checkNotNull(stock(input)) { "Confirmed a cloth that cannot be squared" }, asked)
         }
         val sheet = checkNotNull(sheet(input))
-        plan.last().options.mapIndexed { index, planned ->
-            liveOption(input, sheet, index > 0, planned.outcome)
+        val options = plan.last().options.map { it.outcome }
+        val boxed = input.photo == null && input.flaw != null && options.any { it.isNoFit() }
+        // Cloth inside a hand-drawn box may be sound, so only a proof that ignores the box says no fit.
+        val open = if (boxed) planner.plan(cloth(input.copy(flaw = null)), asked).last().options else null
+        options.mapIndexed { index, outcome ->
+            val certain = open?.get(index)?.outcome
+            when {
+                certain == null || !outcome.isNoFit() -> liveOption(input, sheet, index > 0, outcome)
+                certain.isNoFit() -> liveOption(input, sheet, index > 0, certain)
+                else -> liveOption(input, sheet, index > 0, outcome).undecided(LiveDecision.BOXED)
+            }
         }
     }
+
+    private fun PlanOutcome.isNoFit() = this is PlanOutcome.Decided && gridDecision(verdict) == LiveDecision.NO_FIT
 
     private fun liveOption(input: TapeInput, sheet: PlanSheet, shorter: Boolean, outcome: PlanOutcome): LiveOption {
         val size = if (shorter) input.alternate else input.values.getValue(OrderField.SLEEVE_LENGTH)
@@ -218,8 +245,9 @@ internal object LivePlanning {
         if (outline == null) {
             val zero = Um(0)
             val edges = PhotoArea(zero, zero, Um(input.length.toLong() * 1000), Um(input.width.toLong() * 1000)).known()
+            val avoid = (photo.avoid + listOfNotNull(box)).map { it.known() }
             val exact = MeasuredCloth(
-                edges, emptyList(), listOfNotNull(box?.ring()), VecUm(Um(1), zero), photo.avoid.map { it.known() },
+                edges, emptyList(), emptyList(), VecUm(Um(1), zero), avoid,
             )
             return (squareCloth(exact) as? ClothSquaring.Squared)?.let { SquaredStock(it.cloth, guard, null) }
         }
@@ -229,15 +257,26 @@ internal object LivePlanning {
         } else {
             // The tailor measured from the cloth's own edges, which lie up to this far outside the rectangle.
             val from = plain.planArea()
+            val (alongSlant, acrossSlant) = plain.slant()
             val placed = PhotoArea(
                 Um(from.left.value + plain.outer.x.value + box.left.value),
                 Um(from.top.value + plain.outer.y.value + box.top.value),
-                Um(from.left.value + box.right.value), Um(from.top.value + box.bottom.value),
+                Um(from.left.value + box.right.value + alongSlant), Um(from.top.value + box.bottom.value + acrossSlant),
             )
             (squareCloth(outline.measured(photo.avoid + placed)) as? ClothSquaring.Squared)?.cloth ?: return null
         }
         val chalk = (chalkFrame(cloth) as? ChalkFraming.Ready)?.frame ?: return null
         return SquaredStock(cloth, Um(maxOf(guard.value, outline.guard.value)), chalk)
+    }
+
+    /**
+     * A distance taken square to a slanted edge covers a little more along the grain. The slant is at most what the
+     * edge gives up over its length, and 1/cos t - 1 is at most tan² t there.
+     */
+    private fun SquaredCloth.slant(): Pair<Long, Long> {
+        fun extra(lost: Um, edge: Um, reach: Um) =
+            ceil(reach.value * (lost.value.toDouble() / edge.value).pow(2)).toLong()
+        return extra(givenUp.startX, inner.height, inner.width) to extra(givenUp.startY, inner.width, inner.height)
     }
 
     private fun FlawBox.area(): PhotoArea {

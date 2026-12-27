@@ -100,7 +100,8 @@ Wired after wave 1, for a photographed cloth in the studio:
 - An audited photo is planned on its measured outline, squared and checked as in decision 0027. An unaudited estimate stays a plain rectangle and is labelled "not audited" from the layouts to the receipt.
 - Every skipped opening is shown and must be answered before the cloth is used. Damage is kept clear and recorded.
 - Marking starts by chalking two lines (decision 0029, proposed).
-- Refused by name and logged: cloth too far from a rectangle, edges too uneven to chalk from, more than 24 openings, and a scan saved by an earlier version. Suggestions for a refused order are not offered on a photographed cloth.
+- Refused by name and logged: cloth too far from a rectangle, edges too uneven to chalk from, more than 24 openings, a typed size that differs from the audited outline, damage the photo cannot place until it is boxed in, and a scan saved by an earlier version. Suggestions for a refused order are not offered on sizes from a photo.
+- An unaudited estimate never reads "no fit". A hand-drawn box never causes one.
 
 All of this was tested on drawn scenes. None of it is phone evidence.
 
