@@ -25,6 +25,8 @@ import com.onelastcut.core.model.RunLog
 import java.io.File
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -40,12 +42,18 @@ import kotlinx.serialization.json.Json
 /** No payload, identifier or exception text is sent to the app's error reporting. */
 enum class RunLogWriteFailure { QUEUE_FULL, STORAGE_UNAVAILABLE }
 
+/** A [RunLog] whose entries can die with their order. A delete waits for every entry recorded before it. */
+interface DurableRunLog : RunLog {
+    suspend fun delete(orderId: OrderId)
+    suspend fun deleteAll()
+}
+
 /**
  * Open one log per process, owned by the supplied application scope (which must have a Job).
  * [RunLog.record] queues the entry without waiting for disk. Queued but uncommitted entries may be lost on shutdown.
  * [onWriteFailure] can run on the caller or the IO dispatcher and must be thread-safe and non-throwing.
  */
-fun openRunLog(context: Context, scope: CoroutineScope, onWriteFailure: (RunLogWriteFailure) -> Unit): RunLog {
+fun openRunLog(context: Context, scope: CoroutineScope, onWriteFailure: (RunLogWriteFailure) -> Unit): DurableRunLog {
     requireNotNull(scope.coroutineContext[Job]) { "The run log requires an owning scope" }
     val file = File(context.applicationContext.noBackupFilesDir, "run-log.db")
     val database = Room.databaseBuilder<RunLogDatabase>(file.absolutePath).build()
@@ -104,8 +112,13 @@ internal class RoomRunLog(
     scope: CoroutineScope,
     private val onWriteFailure: (RunLogWriteFailure) -> Unit,
     close: () -> Unit,
-) : RunLog {
-    private val pending = Channel<LogEntry>(capacity = 256)
+) : DurableRunLog {
+    private sealed interface Work {
+        class Write(val entry: LogEntry) : Work
+        class Delete(val orderId: OrderId?, val done: CompletableDeferred<Unit>) : Work
+    }
+
+    private val pending = Channel<Work>(capacity = 256) { (it as? Work.Delete)?.done?.cancel() }
 
     init {
         // A single consumer preserves the enqueue order even when the database suspends a write.
@@ -114,7 +127,12 @@ internal class RoomRunLog(
         scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
             try {
                 ensureActive()
-                for (entry in pending) persist(entry)
+                for (work in pending) {
+                    when (work) {
+                        is Work.Write -> persist(work.entry)
+                        is Work.Delete -> remove(work)
+                    }
+                }
             } finally {
                 pending.cancel()
                 close()
@@ -123,8 +141,31 @@ internal class RoomRunLog(
     }
 
     override fun record(entry: LogEntry) {
-        val result = pending.trySend(entry)
+        val result = pending.trySend(Work.Write(entry))
         if (result.isFailure && !result.isClosed) onWriteFailure(RunLogWriteFailure.QUEUE_FULL)
+    }
+
+    override suspend fun delete(orderId: OrderId) = request(orderId)
+
+    override suspend fun deleteAll() = request(null)
+
+    private suspend fun request(orderId: OrderId?) {
+        val done = CompletableDeferred<Unit>()
+        pending.send(Work.Delete(orderId, done))
+        done.await()
+    }
+
+    private suspend fun remove(work: Work.Delete) {
+        try {
+            val id = work.orderId
+            if (id == null) dao.deleteAll() else dao.deleteForOrder(id.value)
+            work.done.complete(Unit)
+        } catch (failure: SQLiteException) {
+            work.done.completeExceptionally(failure)
+        } catch (cancelled: CancellationException) {
+            work.done.cancel(cancelled)
+            throw cancelled
+        }
     }
 
     override fun forOrder(orderId: OrderId): Flow<List<LogEntry>> = dao.forOrder(orderId.value)

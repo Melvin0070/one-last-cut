@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_retention">यह इसी फ़ोन पर रहता है, जब तक दुकान इसे न हटाए। दुकान को इसे %1$d महीनों के अंदर हटा देना चाहिए।</string>
+    <string name="studio_chain_broken">इस ऑर्डर का सहेजा गया इतिहास अपने जाँच कोड से मेल नहीं खाता, इसलिए इसे यहाँ आगे नहीं बढ़ाया जा सकता। कुछ बदला नहीं गया है। ऑर्डर फिर से लें या इसे हटाएँ।</string>
+    <string name="studio_unreadable">ऑर्डर %1$s पढ़ा नहीं जा सका। वह अब भी इस फ़ोन पर है।</string>
+    <string name="studio_unreadable_file">सहेजा गया ऑर्डर %1$s नए रिकॉर्ड में नहीं लाया जा सका। उसकी फ़ाइल रखी गई है।</string>
+    <string name="studio_log_failed">रन लॉग लिखा नहीं जा सका। ऑर्डर पर असर नहीं पड़ा है।</string>
+    <string name="log_cloth_size">कपड़े का नाप</string>
+    <string name="studio_imported">पुराने संस्करण से लाए गए अधूरे ऑर्डर: %1$d। हर ग्राहक से फिर से मंज़ूरी लें।</string>
+</resources>

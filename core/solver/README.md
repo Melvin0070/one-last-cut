@@ -17,11 +17,13 @@ Thus every feasible continuous placement produces an O witness, but an O witness
 
 ## Border reference subset
 
-The hem segment must be on the cut-line boundary. Its transformed segment must lie wholly inside or on the named band polygon, at exactly the specified perpendicular inward distance from the reference segment, in whole micrometres. This is a static anchor condition in C and the exact-grid mode, and is checked again on the final witness. An absent on-grid hem cannot by itself prove `NoFit`.
+The hem segment must be on the cut-line boundary. Its transformed segment must lie wholly inside or on the named band polygon, at exactly the specified perpendicular inward distance from the reference segment, in whole micrometres, unless the binding carries a tolerance (below). This is a static anchor condition in C and the exact-grid mode, and is checked again on the final witness. An absent on-grid hem cannot by itself prove `NoFit`.
 
 `ClothEdgeId` is opaque. The two-argument `LayoutSolver.decide` still requires a referenced band to share a positive-length boundary with exactly one outer cloth segment. Zero candidates or multiple candidates yield `Unresolved`.
 
 Call `BitLayoutSolver.decide(problem, budget, bandReferences)` to supply an intentional choice for a corner band. Each `BandReferenceSegment` binds an ID used by a piece border rule to the exact endpoints of one full outer-ring segment. Endpoint order is immaterial because the ring's winding determines inward. The chosen segment must share a positive-length boundary with the band, and the entire band must lie within its inward perpendicular strip. Duplicate, unused or invalid bindings yield `Unresolved` without falling back to a different segment. Unbound bands still use the legacy unique-overlap rule. No convention is inferred from the ID string or vertex index. Both entry points use the same witness checks and generous relaxation.
+
+`BandReferenceSegment.tolerance` (decision 0027) is for an edge read from a photo; use `borderTolerance(edgeUncertainty)`, which is the uncertainty up to `BORDER_TOLERANCE_CAP`, 3 mm. With tolerance `t` the whole hem may lie up to `t` either side of the stated depth, the band may reach up to `t` outside the reference segment's inward strip, and a band edge up to `t` off the reference segment counts as following it. In exchange the hem must stay at least `t` clear of every band edge, so it is on the border even if the reading was `t` out. All comparisons are exact. The default is zero, the exact rule. O still omits border rules, so a tolerance cannot change `NoFit`. The band must still lie inside the cloth outline.
 
 ## Search and normalization
 

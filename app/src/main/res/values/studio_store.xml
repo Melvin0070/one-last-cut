@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_retention">It stays on this phone until the shop deletes it. The shop should delete it within %1$d months.</string>
+    <string name="studio_chain_broken">This order\'s saved history does not match its check code, so it can\'t be continued here. Nothing was changed. Take the order again, or delete it.</string>
+    <string name="studio_unreadable">Order %1$s could not be read. It is still stored on this phone.</string>
+    <string name="studio_unreadable_file">Saved order %1$s could not be moved to the new record. Its file is kept.</string>
+    <string name="studio_log_failed">The run log could not be written. Orders are not affected.</string>
+    <string name="log_cloth_size">Cloth size</string>
+    <string name="studio_imported">Unfinished orders moved from the earlier version: %1$d. Ask each customer to approve again.</string>
+</resources>

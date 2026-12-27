@@ -3,10 +3,14 @@ package com.onelastcut.app
 import android.app.Application
 import android.os.Looper
 import java.io.File
+import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -14,12 +18,20 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
 class LiveMarkingTest {
     private val app = RuntimeEnvironment.getApplication()
+    private val scope = CoroutineScope(SupervisorJob())
     private val input = TapeInput("1800", "1300", sampleSizeM)
+
+    @AfterTest
+    fun close() = scope.cancel()
+
+    private fun studio() = StudioStore.open(app, scope)
 
     private fun approved() = runBlocking {
         val review = LiveTicket(
@@ -38,27 +50,60 @@ class LiveMarkingTest {
         assertFalse(busy)
     }
 
-    private fun reopened(ticket: LiveTicket): LiveOrders {
-        TicketFiles(File(app.noBackupFilesDir, "tape-orders")).save(ticket)
-        val model = LiveOrders(app)
+    private fun reopen(): LiveOrders {
+        val model = LiveOrders(app, studio())
         model.settle()
-        model.open(ticket)
+        model.open(model.orders.single())
         model.settle()
         return model
     }
 
+    /** Records the order step by step up to a mark at its [LiveTicket.point], then opens it in a new process. */
+    private fun reopened(ticket: LiveTicket): LiveOrders {
+        runBlocking {
+            val studio = studio()
+            val id = studio.create(ticket.revise(LiveStep.CLOTH)).id
+            studio.save(ticket.revise(LiveStep.SIZE).copy(id = id))
+            for (step in listOf(LiveStep.LAYOUT, LiveStep.CUSTOMER, LiveStep.CHECK, LiveStep.MARK)) {
+                studio.save(ticket.copy(id = id, step = step))
+            }
+        }
+        return reopen()
+    }
+
+    private fun LiveOrders.assertRestartsAndNeedsTheCheck() {
+        assertNull(error)
+        assertEquals(LiveStep.CHECK, active?.step)
+        assertEquals(0, active?.point)
+        advance(1)
+        settle()
+        assertEquals(0, active?.point, "Nothing advances before the cloth is checked again")
+        confirm()
+        settle()
+        assertEquals(LiveStep.MARK, active?.step)
+    }
+
     @Test
     fun `an old order saved at an outline vertex restarts its marks and still needs the check before marking`() {
-        val model = reopened(approved().copy(step = LiveStep.MARK, point = 347))
-        assertNull(model.error)
-        assertEquals(LiveStep.CHECK, model.active?.step)
-        assertEquals(0, model.active?.point)
-        model.advance(1)
-        model.settle()
-        assertEquals(0, model.active?.point, "Nothing advances before the cloth is checked again")
+        reopened(approved().copy(step = LiveStep.MARK, point = 347)).assertRestartsAndNeedsTheCheck()
+    }
+
+    @Test
+    fun `an old order file saved at an outline vertex also needs its approval again before the check`() {
+        val old = approved().copy(step = LiveStep.MARK, point = 347)
+        TicketFiles(File(app.noBackupFilesDir, "tape-orders")).save(old)
+        val model = reopen()
+        assertEquals(old.id, model.active?.id)
+        assertEquals(LiveStep.LAYOUT, model.active?.step)
+        assertNull(model.active?.approved)
         model.confirm()
         model.settle()
-        assertEquals(LiveStep.MARK, model.active?.step)
+        assertEquals(LiveStep.LAYOUT, model.active?.step)
+        model.choose(0)
+        model.settle()
+        model.respond(true)
+        model.settle()
+        model.assertRestartsAndNeedsTheCheck()
     }
 
     @Test

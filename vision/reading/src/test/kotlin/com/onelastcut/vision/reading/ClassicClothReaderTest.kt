@@ -73,6 +73,15 @@ class ClassicClothReaderTest {
         assertEquals(SpokenText("classic_read.unsafe_shape"), assertIs<Refused>(clipped).cause)
     }
 
+    // ClothRecord has no field for a region that awaits the tailor, so a record here would hide the slit.
+    @Test
+    fun aClosedSlitRefusesInsteadOfReadingAsCloth() {
+        val slit = ClassicClothReader {
+            crop { x, y -> if (x in 260 until 266 && y in 120 until 200) MAT else scene(x, y) }
+        }.read(Canned.plan, hints)
+        assertEquals(SpokenText("classic_read.unconfirmed_gaps"), assertIs<Refused>(slit).cause)
+    }
+
     @Test
     fun sessionAppliesNonGeometricEditsAndRefusesGeometryKeepingTheRecord() = runBlocking {
         val session = ClassicClothReader { crop() }.open(Canned.plan, hints)

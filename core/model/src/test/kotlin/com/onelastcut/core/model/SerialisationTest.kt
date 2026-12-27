@@ -221,6 +221,9 @@ class SerialisationTest {
             Payload.StalePlanRefused(Um(9000), Um(2500), hash, refs),
             Payload.OrderCompleted(setOf(piece), 125_000, KeyLevel.TRUSTED_ENVIRONMENT),
             Payload.OrderStopped(StopReason.NO_FIT, statedBasis, Um(41_275), KeyLevel.SOFTWARE),
+            Payload.ManualIntake(ClothSizeSource.TAPE, Um(1_800_000), Um(1_300_000), refs),
+            Payload.MarkingProgressed(3, finished = false),
+            Payload.OrderImported(1, 2, null, layoutsKept = true, refs),
         )
         everyCase(Payload::class, payloads)
         assertEquals(EventType.entries.size, payloads.size)
@@ -253,6 +256,9 @@ class SerialisationTest {
                 ),
                 LogEntry.StaleCheck(now, order, capture, StaleResult.Same(0.4), Mm(2.5)),
                 LogEntry.BackendSelfTest(now, null, null, Canned.backendReport),
+                LogEntry.ClothSize(
+                    now, order, null, ClothSizeSource.TAPE, ClothSizeOutcome.SWITCHED_TO_TAPE, "camera not used",
+                ),
                 LogEntry.Session(now, null, null, SessionEvent.START, "debug", 0),
             ),
         )

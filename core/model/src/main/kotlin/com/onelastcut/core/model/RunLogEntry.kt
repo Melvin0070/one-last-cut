@@ -118,6 +118,17 @@ sealed interface LogEntry {
         val report: BackendReport,
     ) : LogEntry
 
+    /** How a manual order got its cloth size (decision 0026). `cause` says why a photo gave none, or was degraded. */
+    @Serializable
+    data class ClothSize(
+        override val time: Instant,
+        override val orderId: OrderId?,
+        override val captureId: CaptureId?,
+        val source: ClothSizeSource,
+        val outcome: ClothSizeOutcome,
+        val cause: String?,
+    ) : LogEntry
+
     @Serializable
     data class Session(
         override val time: Instant,
@@ -141,6 +152,9 @@ data class DecodeFigures(
 
 @Serializable
 enum class InferenceStage { SELFTEST, ENCODE, DECODE, TILE_ENCODE }
+
+@Serializable
+enum class ClothSizeOutcome { ESTIMATED, REFUSED, SWITCHED_TO_TAPE, CONFIRMED }
 
 @Serializable
 enum class SessionEvent { START, STOP }

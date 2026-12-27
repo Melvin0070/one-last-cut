@@ -89,6 +89,8 @@ Primary key `(orderId, seq)`; `seq` starts at 0 and has no gaps. A trigger abort
 | `CHOSEN_LAYOUT` | canonical JSON | The chosen variant: its `Order`, pieces, `Layout`, verdict, basis | File bytes |
 | `APPROVAL_IMAGE` | JPEG q90 | The exact image the customer was shown | File bytes |
 | `CARD_DOC` | canonical JSON | The card's fields (section 7) | File bytes |
+| `SCAN` | JSON, opaque | A manual intake's photo details and the size estimate read from it, or why there was none (decision 0026) | File bytes |
+| `IMPORTED` | JSON, opaque | An order file from before the store, byte for byte (decision 0026) | File bytes |
 | `EVIDENCE` | JPEG, optional | Screenshot attached to a remote approval | File bytes |
 | `NOTICE` | UTF-8 text | The consent notice exactly as shown | File bytes |
 
@@ -120,7 +122,7 @@ Not blobs: the rendered card PNG and PDF, and previews. They are derived, regene
 
 ## 4. Event model
 
-Every transition in the state machine appends one event. Seq 0 is always `CONSENT_TICKED`; the order row is created in the same transaction. "Doc" means a blob named in `refs`. All payloads also carry `"v":1` and, where a document is referenced, `"refs":{"<role>":"<hash>"}`. The store checks the transition against the table and rejects an illegal one.
+Every transition in the state machine appends one event. Seq 0 is `CONSENT_TICKED`, or `ORDER_IMPORTED` for an order saved before the store held it (decision 0026, proposed); the order row is created in the same transaction. "Doc" means a blob named in `refs`. All payloads also carry `"v":1` and, where a document is referenced, `"refs":{"<role>":"<hash>"}`. The store checks the transition against the table and rejects an illegal one.
 
 | Type | State change | Payload (beyond `v`) | Signed |
 |---|---|---|---|
@@ -141,8 +143,13 @@ Every transition in the state machine appends one event. Seq 0 is always `CONSEN
 | `STALE_PLAN_REFUSED` | none (CUTTING stays, locked) | `residualUm`, `thresholdUm` (half guard), `plannedClothHash`; refs `cloth_now` | No |
 | `ORDER_COMPLETED` | CUTTING to DONE | `piecesDone`, `remnantAreaMm2` or absent, `keyLevel` | **Yes** |
 | `ORDER_STOPPED` | READ, ORDERED, DECIDED or CUTTING to STOPPED | `reason` (`NO_FIT`, `ALL_REFUSED`, `ABANDONED`, `TAILOR_STOPPED`), `basis{}` and `shortfallMm` summary when the reason is `NO_FIT`, `keyLevel` | **Yes** |
+| `MANUAL_INTAKE` | INTAKE to READ; READ, ORDERED, DECIDED or CUTTING back to READ | `source` (`TAPE`, `PHOTO_ESTIMATE`, `PHOTO_CORRECTED`), `length` and `width` in µm; refs `cloth`, and `still` with `scan` when there is a photo (required for the photo sources) | No |
+| `MARKING_PROGRESSED` | none (CUTTING) | `step` of the tape guide on screen (from 0), `finished` | No |
+| `ORDER_IMPORTED` | `[*]` to INTAKE | `createdMs`, `consentMs` and `approvedMs` as the old file claimed them, `layoutsKept`; refs `imported` | No |
 
 Notes.
+- The last three types are proposed in decision 0026. A `MANUAL_INTAKE` stands for both the photo and the cloth confirmation. A later one drops the board, the choice and the approval, and is rejected once a cut is recorded or while a stale-plan check or a new flaw is open. `MARKING_PROGRESSED` needs a standing approval and records no cut. `ORDER_IMPORTED` grants no approval.
+- For a studio order the `cloth` document holds the confirmed size and any excluded area as typed, `pieces` the placed outlines of each option that fits, `board` the options, `layout` the chosen `Layout`, and `image` a PNG drawn from the approved outlines.
 - `CUT_RECORDED` for a re-check includes a new `raster` and `cloth`; the new still is discarded after rectification (section 9).
 - A new photo after a cut that finds the shape changed appends `STALE_PLAN_REFUSED`. When the tailor retakes, the photo is an `INTAKE_CAPTURED` with `phase` `RECHECK` (state stays CUTTING), followed by `CUT_RECORDED` if the cloth now matches the plan, or `REPLANNED` with reason `CLOTH_CHANGED` (back to DECIDED, new approval needed) if it does not.
 - `basis{}` is `{gridUm, turns[], guardUm, pieceGapUm, proof, joinsTried, foldScheme, residualRmsUm, captureMode, partial, accuracyMeasured}`: the data for the stated-basis line (FR-04). Every field is required. `foldScheme` is the scheme of the layout for a fit and `FLAT` for TOO TIGHT, NO FIT and NOT DECIDED, which come only from the flat search (decision 0009). `core:planning` assembles it from the solver's `SearchBasis`, which has no fold scheme of its own, the scheme it solved under and the capture facts. Solver `millis` and `nodes` are deliberately not in it (section 5).
@@ -348,6 +355,7 @@ One row per record in `run_log_entry`, one JSON object per line when exported as
 | `SOLVE` | `variant_id`, `solver_version`, `basis{grid_um, turns[], guard_um, piece_gap_um, proof, joins_tried, fold_scheme}` (one entry per solve attempt, so `fold_scheme` is the scheme attempted), `nodes`, `millis`, `threads`, `verdict_kind` (`FITS`, `FITS_WITH_JOIN`, `TIGHT`, `NO_FIT`, `UNRESOLVED`), `min_clearance_um`, `join_kind`, `cancelled` |
 | `STALE_CHECK` | `result`, `slide_um{dx, dy}`, `rot_microdeg`, `residual_um`, `threshold_um` |
 | `BACKEND_SELFTEST` | `report_id`, `backends[]`, `chosen`, `reason` |
+| `CLOTH_SIZE` | `source`, `outcome` (`ESTIMATED`, `REFUSED`, `SWITCHED_TO_TAPE`, `CONFIRMED`), `cause`; a manual order only (decision 0026) |
 | `SESSION` | `event` (`START`, `STOP`), `build`, `report_id`, `thermal_status` |
 
 Example `SOLVE`:

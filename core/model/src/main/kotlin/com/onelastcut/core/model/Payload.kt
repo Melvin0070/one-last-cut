@@ -16,6 +16,12 @@ object BlobRole {
     const val IMAGE = "image"
     const val EVIDENCE = "evidence"
 
+    /** The app's own record of a size estimate from an unsurveyed photo. Opaque bytes, like a photo. */
+    const val SCAN = "scan"
+
+    /** An order exactly as it was saved before the store held it. */
+    const val IMPORTED = "imported"
+
     /** Added by the store, which builds the card document itself. */
     const val CARD = "card"
 }
@@ -226,7 +232,40 @@ sealed interface Payload {
         val shortfall: Um?,
         override val keyLevel: KeyLevel? = null,
     ) : Payload
+
+    /**
+     * `length` runs along the grain. The tailor confirmed both, so no [ClothConfirmed] follows. A later one replaces
+     * the cloth, and with it the board, the choice and any approval.
+     */
+    @Serializable
+    data class ManualIntake(
+        val source: ClothSizeSource,
+        val length: Um,
+        val width: Um,
+        override val refs: Map<String, Sha256> = emptyMap(),
+    ) : Payload
+
+    /**
+     * `step` is the tape-guide step on screen, from 0, or the last one when `finished`. Written on each start, resume
+     * and move.
+     */
+    @Serializable
+    data class MarkingProgressed(val step: Int, val finished: Boolean) : Payload
+
+    /** Times are what the old record claimed, in epoch milliseconds. An old approval is not carried over. */
+    @Serializable
+    data class OrderImported(
+        val createdMs: Long,
+        val consentMs: Long?,
+        val approvedMs: Long?,
+        val layoutsKept: Boolean,
+        override val refs: Map<String, Sha256> = emptyMap(),
+    ) : Payload
 }
+
+/** Where a manual cloth size came from. The photo sources are estimates with no survey behind them. */
+@Serializable
+enum class ClothSizeSource { TAPE, PHOTO_ESTIMATE, PHOTO_CORRECTED }
 
 /** A `RECHECK` is a retake while cutting, after a stale-plan refusal. It changes no state. */
 @Serializable

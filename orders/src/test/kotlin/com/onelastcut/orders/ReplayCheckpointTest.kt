@@ -215,6 +215,9 @@ class ReplayCheckpointTest {
             is Payload.StalePlanRefused -> STALE_PLAN_REFUSED
             is Payload.OrderCompleted -> ORDER_COMPLETED
             is Payload.OrderStopped -> ORDER_STOPPED
+            is Payload.ManualIntake -> EventType.MANUAL_INTAKE
+            is Payload.MarkingProgressed -> EventType.MARKING_PROGRESSED
+            is Payload.OrderImported -> EventType.ORDER_IMPORTED
         }
         // Test placeholders model opaque identifiers only. They are not canonical hashes or verified signatures.
         val event = OrderEvent(

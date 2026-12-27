@@ -27,8 +27,23 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.isActive
 
-/** Binds a band used by a piece border rule to one complete outer-ring segment, in either endpoint order. */
-data class BandReferenceSegment(val band: ClothEdgeId, val segment: LineUm)
+/**
+ * Binds a band used by a piece border rule to one complete outer-ring segment, in either endpoint order.
+ *
+ * [tolerance] is the hem depth error this border accepts; take it from [borderTolerance]. The default asks for the
+ * exact depth, which a photographed edge almost never meets. A tolerance never loosens "on the border": the hem must
+ * then also stay that far inside the band. It cannot affect NO FIT, which ignores border rules.
+ */
+data class BandReferenceSegment(val band: ClothEdgeId, val segment: LineUm, val tolerance: Um = Um(0))
+
+/** 3 mm, the print-match tolerance of the solver spec: past this a hem is visibly off the border whatever the reading. */
+val BORDER_TOLERANCE_CAP = Um(3_000)
+
+/**
+ * The hem depth error to accept for a cloth edge read to within [edgeUncertainty]. Depth is measured from that edge, so
+ * a tighter rule would refuse cloth over a difference nobody can measure. The base guard is not part of it.
+ */
+fun borderTolerance(edgeUncertainty: Um): Um = Um(edgeUncertainty.value.coerceIn(0, BORDER_TOLERANCE_CAP.value))
 
 /** Single-grid flat solver. Unsupported constraints are explicitly unresolved. */
 class BitLayoutSolver(private val push: Boolean = true) : LayoutSolver {
@@ -263,18 +278,20 @@ internal class Inputs(
             }
         }.toSet()
         requireSolver(bandReferences.size <= 64, "Explicit border reference count exceeds cap")
-        val explicitSegments = mutableMapOf<ClothEdgeId, LineUm>()
-        for ((id, segment) in bandReferences) {
+        val explicit = mutableMapOf<ClothEdgeId, BandReferenceSegment>()
+        for (reference in bandReferences) {
             limit.poll()
-            requireSolver(id in referenced, "Extraneous explicit border reference")
-            requireSolver(explicitSegments.put(id, segment) == null, "Duplicate explicit border reference")
+            requireSolver(reference.band in referenced, "Extraneous explicit border reference")
+            requireSolver(explicit.put(reference.band, reference) == null, "Duplicate explicit border reference")
+            requireSolver(reference.tolerance.value in 0..BORDER_TOLERANCE_CAP.value, "Invalid border tolerance")
         }
         motifs.validate(problem.pieces.map { it.id }.toSet())
         this.motifs = motifs.associateBy { rule -> problem.pieces.indexOfFirst { it.id == rule.piece } }
         bands = referenced.associateWith { id ->
             limit.poll()
             BorderBandGeometry(
-                problem.cloth, bandRegions[id] ?: throw Refusal("Unknown border band"), explicitSegments[id],
+                problem.cloth, bandRegions[id] ?: throw Refusal("Unknown border band"),
+                explicit[id]?.segment, explicit[id]?.tolerance?.value ?: 0,
             )
         }
     }

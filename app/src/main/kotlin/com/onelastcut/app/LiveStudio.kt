@@ -98,6 +98,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
             model.orders.forEach { item ->
                 key(item.id) { OrderRow(item, { model.open(item) }, { model.delete(item) }) }
             }
+            StudioRecords(model)
             androidx.compose.material3.HorizontalDivider()
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(onDemo, enabled = !model.busy) { Text(stringResource(R.string.live_four)) }
@@ -423,6 +424,7 @@ private fun NewOrder(busy: Boolean, error: Int?, create: (String, Boolean) -> Un
         Text(stringResource(R.string.live_plain))
         Detail(stringResource(R.string.live_privacy))
         ConfirmLine(stringResource(R.string.live_consent), consent) { consent = it }
+        Detail(stringResource(R.string.studio_retention, STUDIO_RETENTION_MONTHS))
         error?.let { Text(stringResource(it), color = OlcColors.Negative) }
     }
 }
