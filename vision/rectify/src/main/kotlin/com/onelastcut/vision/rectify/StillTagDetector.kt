@@ -6,8 +6,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import org.opencv.android.OpenCVLoader
-import org.opencv.core.Core
 import org.opencv.core.CvException
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -60,7 +58,6 @@ internal suspend fun detectStillTags(widthPx: Int, heightPx: Int, luma: ByteArra
 private val detectionInProgress = AtomicBoolean()
 private const val MAX_SIDE = 6144
 private const val MAX_PIXELS = 16_000_000L
-private const val EXPECTED_VERSION = "4.14.0"
 private fun validExtent(width: Int, height: Int, bytes: Int): Boolean {
     val area = width.toLong() * height
     return width in 1..MAX_SIDE && height in 1..MAX_SIDE && area <= MAX_PIXELS && area == bytes.toLong()
@@ -68,7 +65,7 @@ private fun validExtent(width: Int, height: Int, bytes: Int): Boolean {
 
 // Java bindings own the algorithm wrappers for their lifetime and offer no close(). Reuse one instance.
 private val stillDecoder: ArucoDetector? by lazy {
-    if (!OpenCVLoader.initLocal() || Core.getVersionString() != EXPECTED_VERSION) {
+    if (!nativeDetectorReady) {
         null
     } else {
         ArucoDetector(
@@ -113,7 +110,7 @@ private fun detect(decoder: ArucoDetector, width: Int, height: Int, luma: ByteAr
     }
 }
 
-private fun readCorners(quad: Mat, width: Int, height: Int): List<StillPixel>? {
+internal fun readCorners(quad: Mat, width: Int, height: Int): List<StillPixel>? {
     if (quad.total() != 4L || quad.type() != CvType.CV_32FC2) return null
     val xy = FloatArray(8)
     if (quad.get(0, 0, xy) != xy.size * Float.SIZE_BYTES) return null

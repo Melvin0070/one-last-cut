@@ -49,9 +49,12 @@ internal fun interface OriginalStillPipeline {
         originalJpeg: ByteArray,
         sensor: SensorStillEvidence,
         survey: TableSurvey,
-        rotationsRad: Map<TagId, Double>,
+        rotationsRad: Map<TagId, Double>?,
     ): StillRectification
 }
+
+/** What to do for a table that has no anchor photos, so no stored marker rotations. */
+enum class MissingRotations { REFUSE, READ_FROM_STILL }
 
 /**
  * The [Rectifier] contract over [rectifyOriginalStill]. Reads the original JPEG at [Still.imageRef] under [filesDir]
@@ -71,6 +74,7 @@ class AuditedStillRectifier internal constructor(
     private val evidence: SensorEvidenceSource,
     private val rotations: SurveyRotationsSource,
     private val rasters: MetricRasterSink,
+    private val missingRotations: MissingRotations = MissingRotations.REFUSE,
     private val pipeline: OriginalStillPipeline,
 ) : Rectifier {
     /**
@@ -84,16 +88,21 @@ class AuditedStillRectifier internal constructor(
         evidence: SensorEvidenceSource,
         rotations: SurveyRotationsSource,
         rasters: MetricRasterSink,
+        missingRotations: MissingRotations = MissingRotations.REFUSE,
+        tolerance: StillTolerance = StillTolerance.PROPOSED,
     ) : this(
-        filesDir, deviceModel, posture, evidence, rotations, rasters,
+        filesDir, deviceModel, posture, evidence, rotations, rasters, missingRotations,
         OriginalStillPipeline { still, jpeg, sensor, survey, rotationsRad ->
-            rectifyOriginalStill(still, jpeg, sensor, survey, rotationsRad)
+            rectifyOriginalStill(still, jpeg, sensor, survey, rotationsRad, tolerance)
         },
     )
 
     override fun rectify(still: Still, survey: TableSurvey): RectifyResult {
         val sensor = evidence.evidenceFor(still) ?: return RectifyRefusal.OPTICS_UNVERIFIED.refused()
-        val rotationsRad = rotations.rotationsRad(survey.id) ?: return RectifyRefusal.SURVEY_UNUSABLE.refused()
+        val rotationsRad = rotations.rotationsRad(survey.id)
+        if (rotationsRad == null && missingRotations == MissingRotations.REFUSE) {
+            return RectifyRefusal.SURVEY_UNUSABLE.refused()
+        }
         val guard = when (val profile = guardFor(survey, still.meta.cameraId)) {
             is ProfileGuard.Refuse -> return profile.refusal.refused()
             is ProfileGuard.Use -> profile

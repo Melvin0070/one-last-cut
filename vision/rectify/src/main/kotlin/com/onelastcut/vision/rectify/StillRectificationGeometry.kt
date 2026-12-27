@@ -14,29 +14,54 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-private val kitIds = (0..5).map(::TagId).toSet()
+internal val kitIds = (0..5).map(::TagId).toSet()
 private const val PAD_MM = 10.0
 
+/** Decoded corner order at zero rotation, relative to the centre. */
+private val cornerOffsets = (TAG_SIDE_MM / 2).let { listOf(-it to it, -it to -it, it to -it, it to it) }
+
+internal fun squareAt(centre: PointMm, angle: Double): List<PointMm> {
+    val c = cos(angle)
+    val s = sin(angle)
+    return cornerOffsets.map { (x, y) ->
+        PointMm(Mm(centre.x.value + c * x - s * y), Mm(centre.y.value + s * x + c * y))
+    }
+}
+
 internal fun surveyedCorners(survey: TableSurvey, rotations: Map<TagId, Double>): List<SurveyedTagCorners>? {
-    if (survey.id.value.isBlank() || survey.residualMm !in 0.0..1.0 ||
+    if (survey.id.value.isBlank() || survey.residualMm !in 0.0..STILL_SURVEY_TOLERANCE_MM ||
         survey.tagPositions.keys != kitIds || rotations.keys != kitIds
     ) {
         return null
     }
-    val half = TAG_SIDE_MM / 2
-    val offsets = listOf(-half to half, -half to -half, half to -half, half to half)
     return kitIds.map { id ->
         val centre = survey.tagPositions.getValue(id)
         val angle = rotations.getValue(id)
         if (!centre.x.value.isFinite() || !centre.y.value.isFinite() || !angle.isFinite()) return null
-        val c = cos(angle)
-        val s = sin(angle)
-        val corners = offsets.map { (x, y) ->
-            PointMm(Mm(centre.x.value + c * x - s * y), Mm(centre.y.value + s * x + c * y))
-        }
+        val corners = squareAt(centre, angle)
         if (!corners.map(PointMm::plane).winds(1)) return null
         SurveyedTagCorners(id, centre, corners)
     }.takeIf { validSurveyLayout(it.map { tag -> tag.centre.plane() }) }
+}
+
+/**
+ * Each marker's turn as this photo shows it, through the transform fitted to the six surveyed centres alone. Used when
+ * the table has no anchor photos (decision 0028). A marker's place, size and flatness are still audited. A marker turned
+ * on the spot since the survey goes unnoticed, which is harmless while its centre has not moved.
+ */
+internal fun rotationsFromStill(tags: List<DetectedTagCorners>, centres: Map<TagId, PointMm>): Map<TagId, Double>? {
+    if (tags.size != kitIds.size || tags.map { it.id }.toSet() != kitIds || centres.keys != kitIds) return null
+    val quads = tags.map { tag -> tag.corners.map { PlanePoint(it.x, it.y) } }
+    if (quads.any { !it.winds(-1) }) return null
+    val fit = fitTableToImage(
+        tags.map { centres.getValue(it.id).plane() }, quads.map { it.diagonalCentre() ?: return null },
+    ) ?: return null
+    return tags.zip(quads).associate { (tag, quad) ->
+        val mapped = quad.map { fit.imageToTable.map(it) ?: return null }
+        val middle = PlanePoint(mapped.map { it.x }.average(), mapped.map { it.y }.average())
+        val pairs = mapped.zip(cornerOffsets) { p, (x, y) -> PlanePoint(x, y) to p - middle }
+        tag.id to atan2(pairs.sumOf { (o, d) -> o.cross(d) }, pairs.sumOf { (o, d) -> o.x * d.x + o.y * d.y })
+    }.takeIf { it.values.all(Double::isFinite) }
 }
 
 internal fun innerTagHull(tags: List<SurveyedTagCorners>): List<PointMm>? {
@@ -104,7 +129,7 @@ internal fun maxStillIncidence(imageToTable: Homography, k: SensorIntrinsics, hu
     }
 }
 
-private fun PointMm.plane() = PlanePoint(x.value, y.value)
+internal fun PointMm.plane() = PlanePoint(x.value, y.value)
 
 private data class Ray(val x: Double, val y: Double, val z: Double) {
     fun cross(other: Ray) = Ray(y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x)

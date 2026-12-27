@@ -30,6 +30,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0022 | Spoken steps from clips the team records; system text-to-speech as the fallback | Accepted; recording waits for the Hindi number words |
 | 0023 | Navigation 3 for screens; the CameraX Compose viewfinder for the live view | Accepted |
 | 0024 | QR codes drawn with OpenCV's encoder, not a QR library | Proposed until it round-trips on a phone |
+| 0028 | One still tolerance in millimetres on the table; an unchecked lens is measured and labelled | Proposed 27 Dec 2026, awaiting team |
 
 ---
 
@@ -236,3 +237,28 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 - **Why.** One fewer dependency to credit and to check for 16 KB alignment, and no second implementation of something we already ship.
 - **Consequences.** OpenCV does not run in JVM unit tests, so the check is an instrumented test: encode, decode the image with OpenCV's `QRCodeDetector` and a phone's camera app, and compare the text. If either fails, `com.google.zxing:core` (Apache-2.0, pure Java, no dependencies) is added instead.
 - **Revisit when.** The instrumented test fails, or the card needs a code type OpenCV cannot draw.
+
+## 0028 One still tolerance, in millimetres on the table
+
+Proposed 27 Dec 2026, awaiting team.
+
+- **Context.** The table survey accepts tape readings that fit to 1.0 mm. The still audit then refused any marker corner more than 1.0 px from where the survey puts it. A pixel covers 0.3 to 0.6 mm at our heights, so the audit was two to three times stricter than the survey it relies on, and stricter for a sharper photo. In a synthetic simulation (six markers, Gaussian survey error per axis on each centre, 0.15 px corner noise, 400 tables per row; not phone evidence) the shares refused were:
+
+  | Survey error, 1 σ | Scale | Old rule, all-marker limits only | Old rule as built, with the held-out marker check | Proposed rule |
+  |---|---|---|---|---|
+  | 0.10 mm | 0.45 mm/px | 0 % | 61 % | 0 % |
+  | 0.25 mm | 0.45 mm/px | about a third | 98 % | 1 to 2 % |
+  | 0.50 mm | 0.45 mm/px | about nine tenths | 99 % | 40 to 47 % |
+  | 1.00 mm | 0.45 mm/px | not run | not run | 92 to 94 % |
+
+- **Decision.**
+  1. A marker's place is judged in millimetres on the table, through the photo's own transform: within 1.0 mm in the fit over all six markers, the same figure the survey may be out by, and within 2.0 mm of where the other five put it. A marker beyond that is named.
+  2. Pixels judge only the shape of each marker, after its own mean shift is taken out: 1.0 px for a corner and 0.7 px RMS. This is what the detector and a lifted sheet can cause; a survey error cannot.
+  3. The four numbers live in one place, `StillTolerance.PROPOSED` in `vision:rectify`, passed in as a parameter so that settings can offer it later. A test keeps the survey's limit and the still's in step.
+  4. An audited photo needs lens data from Camera2 (a calibration, or focal length and pixel pitch), a full-frame exposure report and all six markers. When these exist but nobody has run the straight-edge test, the photo is measured on the path `UNCHECKED`, labelled "lens not checked", under the 10 mm guard of decision 0007. When they do not exist, the photo is not audited. The studio says so and offers "Photo estimate, not audited".
+  5. A table set up with tape readings only has no stored marker turns. They are then read from the still itself and reported so. Each marker's place, size and flatness are still audited.
+  6. A photo the audit refuses is never estimated instead.
+- **Why.** Survey error and detector error are different things, and one pixel limit cannot serve both. In the simulation the worst table point between the markers, over 1608 accepted tables, was out by 2.42 mm. That stays inside 2.5 mm, half of 0007's smallest guard. A held-out limit looser than 2.0 mm would break that bound.
+- **Consequences.** A careful survey is accepted at any height. A survey with 0.5 mm error per axis is still refused about four times in ten, and the action is to measure the table again. The live gate asks for all six markers and 30 mm of bare mat, where capture architecture 5.3 says five and 20 mm, because the still path accepts nothing less. No accuracy is claimed: all numbers here are synthetic.
+- **What sets the final numbers.** The steel-rule test (capture architecture section 8, test 2) with its worst marker centre column, after test 0 gives the real survey residuals. If the worst error is above 2.5 mm, the limits tighten or the guard grows under 0007. Test 1 (straight edge) moves a phone from `UNCHECKED` to cleared, or to refused.
+- **Revisit when.** Tests 0 to 2 have been run on the phone, or anchor photos give the table stored turns.
