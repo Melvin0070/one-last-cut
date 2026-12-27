@@ -245,7 +245,10 @@ sealed interface Payload {
         override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
 
-    /** `step` is the marking step on screen, or the last one when `finished`. Written on each start, resume and move. */
+    /**
+     * `step` is the tape-guide step on screen, from 0, or the last one when `finished`. Written on each start, resume
+     * and move.
+     */
     @Serializable
     data class MarkingProgressed(val step: Int, val finished: Boolean) : Payload
 

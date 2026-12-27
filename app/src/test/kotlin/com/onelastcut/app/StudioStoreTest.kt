@@ -124,11 +124,16 @@ class StudioStoreTest {
         val planned =
             listOf(CONSENT_TICKED, MANUAL_INTAKE, ORDER_ENTERED, BOARD_COMPUTED, OPTION_CHOSEN, APPROVAL_SHOWN)
         assertEquals(planned + APPROVED + MARKING_PROGRESSED + MARKING_PROGRESSED, types(id))
-        val total = model.layouts.getValue(0).sumOf { it.outline.vertices.size }
-        repeat(total - 1) { model.run { advance(1) } }
+        // Progress counts the tape guide's steps, far fewer than the outline's vertices.
+        val total = assertNotNull(markingStepCount(model.active!!))
+        assertTrue(total < model.layouts.getValue(0).sumOf { it.outline.vertices.size })
+        repeat(total - 2) { model.run { advance(1) } }
+        assertEquals(LiveStep.MARK to total - 1, model.active?.let { it.step to it.point })
+        model.run { advance(1) }
         assertEquals(LiveStep.DONE, model.active?.step)
-        val last = assertIs<Payload.MarkingProgressed>(events(id).last().payload)
-        assertTrue(last.finished)
+        val marks = events(id).mapNotNull { it.payload as? Payload.MarkingProgressed }
+        assertEquals((0 until total).toList() + (total - 1), marks.map { it.step })
+        assertEquals(listOf(marks.last()), marks.filter { it.finished })
         assertFalse(legacy.resolve(id).resolve("order.json").exists())
         assertEquals(LiveStep.DONE, reopened().active?.step)
     }

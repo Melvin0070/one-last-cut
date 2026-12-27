@@ -144,7 +144,7 @@ Every transition in the state machine appends one event. Seq 0 is `CONSENT_TICKE
 | `ORDER_COMPLETED` | CUTTING to DONE | `piecesDone`, `remnantAreaMm2` or absent, `keyLevel` | **Yes** |
 | `ORDER_STOPPED` | READ, ORDERED, DECIDED or CUTTING to STOPPED | `reason` (`NO_FIT`, `ALL_REFUSED`, `ABANDONED`, `TAILOR_STOPPED`), `basis{}` and `shortfallMm` summary when the reason is `NO_FIT`, `keyLevel` | **Yes** |
 | `MANUAL_INTAKE` | INTAKE to READ; READ, ORDERED, DECIDED or CUTTING back to READ | `source` (`TAPE`, `PHOTO_ESTIMATE`, `PHOTO_CORRECTED`), `length` and `width` in µm; refs `cloth`, and `still` with `scan` when there is a photo (required for the photo sources) | No |
-| `MARKING_PROGRESSED` | none (CUTTING) | `step` on screen, `finished` | No |
+| `MARKING_PROGRESSED` | none (CUTTING) | `step` of the tape guide on screen (from 0), `finished` | No |
 | `ORDER_IMPORTED` | `[*]` to INTAKE | `createdMs`, `consentMs` and `approvedMs` as the old file claimed them, `layoutsKept`; refs `imported` | No |
 
 Notes.
