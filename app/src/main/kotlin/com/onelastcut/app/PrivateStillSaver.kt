@@ -13,6 +13,7 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
@@ -59,7 +60,7 @@ internal class PrivateStillSaver(private val filesDir: File) {
         val dir = orders.resolve(orderPart)
         val target = root.resolve(relative)
         var staging: Path? = null
-        var linked = false
+        var published = false
         var committed = false
         try {
             context.ensureActive()
@@ -81,15 +82,11 @@ internal class PrivateStillSaver(private val filesDir: File) {
             val actual = readDigest(stage, snapshot.size, context)
             if (!actual.contentEquals(expected)) return PrivateStillSave.Refused.STORAGE_UNAVAILABLE
             context.ensureActive()
-            try {
-                // A same-directory hard link publishes the synced inode atomically and never replaces a name.
-                Files.createLink(target, stage)
-            } catch (_: FileAlreadyExistsException) {
+            if (!publishWithoutReplacing(stage, target)) {
                 context.ensureActive()
                 return PrivateStillSave.Refused.DUPLICATE
             }
-            linked = true
-            Files.delete(stage)
+            published = true
             staging = null
             // Sync the new name and every possibly new ancestor, from child to parent.
             syncDirectory(dir)
@@ -113,7 +110,7 @@ internal class PrivateStillSaver(private val filesDir: File) {
         } finally {
             if (!committed) {
                 // Best effort only: a crash or broken storage can leave unacknowledged files for future recovery.
-                if (linked) cleanup(target)
+                if (published) cleanup(target)
                 staging?.let(::cleanup)
             }
         }
@@ -157,6 +154,19 @@ private fun cleanup(path: Path) {
     } catch (_: UnsupportedOperationException) {
         // Some providers do not support syncing directories.
     }
+}
+
+private val publishing = Any()
+
+/**
+ * Renames [stage] to [target] in the same directory, or returns false when that name is taken. Android's security
+ * policy denies apps hard links, and a rename silently replaces, so the check and the rename share one lock. The
+ * private directory has no other writer, and a crash leaves either the staged name or the whole file.
+ */
+internal fun publishWithoutReplacing(stage: Path, target: Path): Boolean = synchronized(publishing) {
+    if (Files.exists(target, NOFOLLOW_LINKS)) return false
+    Files.move(stage, target, ATOMIC_MOVE)
+    true
 }
 
 private fun sha256(): MessageDigest = MessageDigest.getInstance("SHA-256")

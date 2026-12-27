@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.TagId
 import com.onelastcut.vision.capture.SurveyInput
 import com.onelastcut.vision.capture.SurveyResult
@@ -22,14 +23,31 @@ internal data class ScanTable(val bars: List<Mm>, val distances: Map<TagPair, Mm
 }
 
 @Serializable
-internal data class ImageFraction(val x: Double, val y: Double)
+internal data class ImageFraction(val x: Double, val y: Double) {
+    /** The same point after the image is turned clockwise by [degrees]. */
+    fun turned(degrees: Int) = when (degrees) {
+        90 -> ImageFraction(1 - y, x)
+        180 -> ImageFraction(1 - x, 1 - y)
+        270 -> ImageFraction(y, 1 - x)
+        else -> this
+    }
+}
 
 /** The decode that was measured, in sensor orientation. [sample] above 1 means the still was over the memory bound. */
 @Serializable
 internal data class ScanPixels(val width: Int, val height: Int, val sample: Int)
 
 internal const val SCAN_LOW_MEMORY = "Low memory. Use a tape or restart the app."
+internal const val SCAN_REFUSED = "Photo refused by the marker audit."
+internal const val SCAN_RANGE = "Table outside scan range. Use a tape."
+internal const val SCAN_UNCLEAR = "Edges unclear. Leave bare mat around all four sides."
+internal const val SCAN_BARE = "Leave more bare mat around the cloth."
+internal const val SCAN_HOLES = "Check for holes or uneven edges. Only plain rectangles are supported."
 internal const val SCAN_UNREADABLE = "Full-size photo unreadable. Nothing was measured. Retake or use a tape."
+
+/** [ESTIMATE] comes from [ClothScanner], which audits nothing. Scans saved before the audit existed read as that. */
+@Serializable
+internal enum class ScanBasis { ESTIMATE, AUDITED }
 
 @Serializable
 internal data class ClothScan(
@@ -39,25 +57,22 @@ internal data class ClothScan(
     val width: Int? = null,
     val table: ScanTable? = null,
     val pixels: ScanPixels? = null,
+    val basis: ScanBasis = ScanBasis.ESTIMATE,
+    /** Set when the table is surveyed and this photo still could not be audited. */
+    val estimated: EstimateReason? = null,
+    val refusal: Refused? = null,
+    val audit: ScanAudit? = null,
 ) {
     /** Turns corners found on the unrotated still to match the preview, which is rotated clockwise by [degrees]. */
-    fun turned(degrees: Int) = copy(
-        corners = corners.map {
-            when (degrees) {
-                90 -> ImageFraction(1 - it.y, it.x)
-                180 -> ImageFraction(1 - it.x, 1 - it.y)
-                270 -> ImageFraction(it.y, 1 - it.x)
-                else -> it
-            }
-        },
-    )
+    fun turned(degrees: Int) = copy(corners = corners.map { it.turned(degrees) })
 
     fun applyTo(
         input: TapeInput,
     ) = input.copy(length = grain?.toString().orEmpty(), width = width?.toString().orEmpty())
 }
 
-// Proposals for the manual order only. Never issue a certified RectifiedPlan from an unprofiled camera.
+// The fallback where a photo cannot be audited (no lens data, no marker detector) or has no table. Always labelled
+// an estimate, and never used after an audit refused the photo (decision 0028).
 internal object ClothScanner {
     fun read(photo: Bitmap, table: ScanTable?): ClothScan = try {
         estimate(photo, table)
@@ -124,7 +139,7 @@ internal object ClothScanner {
         val w = ((right - left) * 2).toInt()
         val height = ((far - near) * 2).toInt()
         if (w !in 121..4096 || height !in 121..4096 || w * height > 8_100_000) {
-            return ClothScan("Table outside scan range. Use a tape.")
+            return ClothScan(SCAN_RANGE)
         }
         val region =
             listOf(ScanPoint(left, far), ScanPoint(right, far), ScanPoint(right, near), ScanPoint(left, near))
@@ -149,12 +164,12 @@ internal object ClothScanner {
             crop.recycle()
         }
         val shape = ClassicMatSegmenter.segment(w, height, rgb, matPresent = true)
-            as? ClassicMatResult.Outline ?: return ClothScan("Edges unclear. Leave bare mat around all four sides.")
+            as? ClassicMatResult.Outline ?: return ClothScan(SCAN_UNCLEAR)
         if (shape.outer.any { it.x.value !in 30.0..(w * 0.5 - 30) || it.y.value !in 30.0..(height * 0.5 - 30) }) {
-            return ClothScan("Leave more bare mat around the cloth.")
+            return ClothScan(SCAN_BARE)
         }
         val box = rectangularBounds(shape)
-            ?: return ClothScan("Check for holes or uneven edges. Only plain rectangles are supported.")
+            ?: return ClothScan(SCAN_HOLES)
         val outline = project(box.map { ScanPoint(left + it.x, far - it.y) }, inverse)
         return ClothScan(
             "Camera estimate", outline.map { ImageFraction(it.x / photo.width, it.y / photo.height) },

@@ -31,6 +31,7 @@ internal fun interface CameraBinder<T> {
 
 internal interface CameraBinding<T> {
     fun takePicture(callback: (CameraOutcome<T>) -> Unit)
+    fun focus(xShare: Float, yShare: Float) = Unit
     fun unbind()
 }
 
@@ -70,6 +71,10 @@ internal class CameraSession<T>(private val backend: CameraBackend<T>) {
                 }
             }
         }
+    }
+
+    fun focus(xShare: Float, yShare: Float) {
+        if (state.value == CameraSessionState.Ready) binding?.focus(xShare, yShare)
     }
 
     fun stop() = finish(CameraOutcome.Failed(CameraFailure.CANCELLED), CameraSessionState.Idle)

@@ -52,9 +52,6 @@ internal sealed interface StillCornerAudit {
 internal const val TAG_SIDE_MM = 120.0
 private const val MAX_SCALE_ERROR = 0.005
 private const val MAX_EDGE_ERROR_MM = 0.6
-private const val MAX_CENTRE_ERROR_MM = 1.0
-private const val MAX_RMS_PX = 0.7
-private const val MAX_CORNER_ERROR_PX = 1.0
 private val tableIds = (0..5).map(::TagId)
 
 /**
@@ -64,6 +61,7 @@ private val tableIds = (0..5).map(::TagId)
 internal fun auditStillCorners(
     detections: List<DetectedTagCorners>,
     survey: List<SurveyedTagCorners>,
+    tolerance: StillTolerance = StillTolerance.PROPOSED,
 ): StillCornerAudit {
     fun refuse(reason: CornerRefusal) = StillCornerAudit.Refused(reason)
     val detected = detections.filter { it.id in tableIds }
@@ -100,15 +98,15 @@ internal fun auditStillCorners(
 
     // A suspect tag must not be able to drag the all-corner fit enough to mask its own outlier.
     // A five-tag fit is only evidence for naming a refusal, never a transform returned to the caller.
-    tagOutlier(tags, tableCorners, imageCorners)?.let { return refuse(it) }
+    tagOutlier(tags, tableCorners, imageCorners, tolerance)?.let { return refuse(it) }
     val fullFit = fitTableToImage(tableCorners, imageCorners)
         ?.takeIf { it.supports(tableCorners, imageCorners) }
         ?: return refuse(CornerRefusal.UnreliableTransform)
     // Refinement may improve an accepted transform, never rescue a failed linear audit.
-    val linearAudit = auditFit(tags, scales, fullFit, FitRefinement.LINEAR_FALLBACK)
+    val linearAudit = auditFit(tags, scales, fullFit, FitRefinement.LINEAR_FALLBACK, tolerance)
     if (linearAudit is StillCornerAudit.Refused) return linearAudit
     val refined = refineTableToImage(tableCorners, imageCorners, fullFit)
-    val refinedAudit = auditFit(tags, scales, refined.fit, refined.path)
+    val refinedAudit = auditFit(tags, scales, refined.fit, refined.path, tolerance)
     return if (refinedAudit is StillCornerAudit.Consistent) refinedAudit else linearAudit
 }
 
@@ -117,8 +115,14 @@ private fun auditFit(
     scales: Map<TagId, Double>,
     fullFit: Projective.ProjectivePair,
     refinement: FitRefinement,
+    tolerance: StillTolerance,
 ): StillCornerAudit {
     fun refuse(reason: CornerRefusal) = StillCornerAudit.Refused(reason)
+    val errors = tags.map { cornerErrors(fullFit.tableToImage, it) ?: return refuse(CornerRefusal.UnreliableTransform) }
+    for ((index, error) in errors.withIndex()) {
+        val peak = error.shape.max()
+        if (peak > tolerance.cornerPx) return refuse(CornerRefusal.TagOutlier(tags[index].id, peak))
+    }
     val perTag = tags.map { tag ->
         val edges = edgeLengths(fullFit.imageToTable, tag.image) ?: return refuse(CornerRefusal.UnreliableTransform)
         val edgeErrors = edges.map { Mm(it - TAG_SIDE_MM) }
@@ -127,16 +131,16 @@ private fun auditFit(
         if (!centreError.isFinite()) return refuse(CornerRefusal.UnreliableTransform)
         val edge = edgeErrors.indexOfFirst { abs(it.value) > MAX_EDGE_ERROR_MM }
         if (edge >= 0) return refuse(CornerRefusal.TagSize(tag.id, edge, edgeErrors[edge]))
-        if (centreError > MAX_CENTRE_ERROR_MM) return refuse(CornerRefusal.TagPosition(tag.id, Mm(centreError)))
+        if (centreError >
+            tolerance.markerPosition.value
+        ) {
+            return refuse(CornerRefusal.TagPosition(tag.id, Mm(centreError)))
+        }
         StillTagGeometry(tag.id, scales.getValue(tag.id), Collections.unmodifiableList(edgeErrors), Mm(centreError))
     }
-    val errors = tags.map { pixelErrors(fullFit.tableToImage, it) ?: return refuse(CornerRefusal.UnreliableTransform) }
-    for ((index, px) in errors.withIndex()) {
-        val peak = px.max()
-        if (peak > MAX_CORNER_ERROR_PX) return refuse(CornerRefusal.TagOutlier(tags[index].id, peak))
-    }
-    val rms = sqrt(errors.flatten().sumOf { it * it } / tags.sumOf { it.image.size })
-    if (rms > MAX_RMS_PX) return refuse(CornerRefusal.Reprojection(rms))
+    val shapeRms = rms(errors.flatMap { it.shape })
+    if (shapeRms > tolerance.cornerRmsPx) return refuse(CornerRefusal.Reprojection(shapeRms))
+    val rms = rms(errors.flatMap { it.raw })
     return StillCornerAudit.Consistent(
         Homography(Collections.unmodifiableList(fullFit.imageToTable.rowMajor())),
         rms,
@@ -152,8 +156,6 @@ private data class TagPairing(
     val table: List<PlanePoint>,
     val image: List<PlanePoint>,
 )
-
-private fun PointMm.plane() = PlanePoint(x.value, y.value)
 
 private fun markerSetError(ids: List<TagId>): CornerRefusal.MarkerSet? {
     val missing = tableIds.toSet() - ids.toSet()
@@ -176,15 +178,26 @@ private fun edgeLengths(transform: Projective, image: List<PlanePoint>): List<Do
         .takeIf { lengths -> lengths.all(Double::isFinite) }
 }
 
-private fun pixelErrors(transform: Projective, tag: TagPairing): List<Double>? = tag.table.indices.map { i ->
-    val point = transform.map(tag.table[i]) ?: return null
-    (point - tag.image[i]).norm().takeIf(Double::isFinite) ?: return null
+/** [shape] is what is left of [raw] once the marker's own mean shift, which a survey error causes, is removed. */
+private class CornerErrors(val raw: List<Double>, val shape: List<Double>)
+
+private fun cornerErrors(transform: Projective, tag: TagPairing): CornerErrors? {
+    val offsets = tag.table.indices.map { i -> (transform.map(tag.table[i]) ?: return null) - tag.image[i] }
+    if (offsets.any { !it.isFinite() }) return null
+    val shift = PlanePoint(offsets.map { it.x }.average(), offsets.map { it.y }.average())
+    return CornerErrors(offsets.map { it.norm() }, offsets.map { (it - shift).norm() })
 }
+
+private fun rms(errors: List<Double>) = sqrt(errors.sumOf { it * it } / errors.size)
+
+private fun centreErrorMm(fit: Projective.ProjectivePair, tag: TagPairing): Double? =
+    fit.imageToTable.map(tag.imageCentre)?.let { (it - tag.tableCentre).norm() }?.takeIf(Double::isFinite)
 
 private fun tagOutlier(
     tags: List<TagPairing>,
     tableCorners: List<PlanePoint>,
     imageCorners: List<PlanePoint>,
+    tolerance: StillTolerance,
 ): CornerRefusal.TagOutlier? {
     val suspects = tags.mapNotNull { omitted ->
         val rest = tags.filter { it.id != omitted.id }
@@ -192,10 +205,18 @@ private fun tagOutlier(
             ?.takeIf { it.supports(tableCorners, imageCorners) }
             ?: return@mapNotNull null
         val good = rest.all { tag ->
-            pixelErrors(fit.tableToImage, tag)?.all { it <= MAX_CORNER_ERROR_PX } == true
+            val shape = cornerErrors(fit.tableToImage, tag)?.shape ?: return@all false
+            val shift = centreErrorMm(fit, tag) ?: return@all false
+            shape.all { it <= tolerance.cornerPx } && shift <= tolerance.markerPosition.value
         }
-        val heldOut = pixelErrors(fit.tableToImage, omitted)?.max() ?: return@mapNotNull null
-        if (good && heldOut > MAX_CORNER_ERROR_PX) CornerRefusal.TagOutlier(omitted.id, heldOut) else null
+        val heldOut = cornerErrors(fit.tableToImage, omitted)?.raw?.max() ?: return@mapNotNull null
+        val shift = centreErrorMm(fit, omitted) ?: return@mapNotNull null
+        // Below a pixel the detector cannot tell a moved marker from noise; the position limit still applies to it.
+        if (good && heldOut > tolerance.cornerPx && shift > tolerance.heldOutMarker.value) {
+            CornerRefusal.TagOutlier(omitted.id, heldOut)
+        } else {
+            null
+        }
     }
     return suspects.maxByOrNull { it.errorPx }
 }

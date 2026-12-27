@@ -59,6 +59,17 @@ The camera runs only while a screen is attached, the controller is started and t
 
 `start(config)` begins an attempt and `gates` follows its live gate (empty and not ready when evidence is unavailable or nothing is bound). The next `capture()` returns that attempt's outcome: a `Still` from the automatic or manual shutter carrying the gates at shutter, the partial declaration and `manualShutter`, or a `Refused` for a camera failure (`CameraFailure.refusal()`, keys resolved by `captureTextResource`), a storage refusal or the gate timeout. A consumed attempt is replaced on the next `capture()`. `stop()` unbinds inside the call and cancels a waiting capture; a later capture refuses as not ready instead of suspending. Cancelling `capture()` releases the binding.
 
-Metadata the transport does not read is reported as unknown: camera id `"unreported"`, distortion correction `UNAVAILABLE`, intrinsics `ASSUMED`, and null exposure, ISO, focus, focal length and stabilisation. Reading the bound camera id and capture results needs Camera2 interop that is not wired yet.
+Metadata the camera does not report is given as unknown: camera id `"unreported"`, distortion correction `UNAVAILABLE`, intrinsics `ASSUMED`, and null exposure, ISO, focus, focal length and stabilisation. `CameraJpeg.optics` holds what Camera2 did report (see Guided capture).
 
 The Robolectric regressions drive the real `CameraXLiveSession` through a fake CameraX bridge with synthetic frames and stills. Nothing here has run against a real camera; release latency on a handset remains unmeasured.
+
+# Guided capture (#297)
+
+`GuidedGateSource` judges each live frame of a surveyed table and returns one reading per gate it could measure. A gate it could not measure has no reading, which blocks the automatic shutter. Marker detection comes in through `TagLocator`, because it lives in `vision:rectify`; the app joins the two.
+
+- `FramePixels.kt` measures the cloth on a 5 mm table grid (margin, brightness, shine) and the width of the marker borders' black-to-white step (sharpness). `ClothRegion` is the rectangle where cloth can be measured. The still's crop uses the same one.
+- `GuidedGates.kt` holds the thresholds of architecture 5.3 in `GateLimits`, the refusals, the height hint, the manual shutter's check and the "ready" cue. The button skips the half second of steadiness, not the gates.
+- `CaptureMotion` gives the level (rotation vector, else accelerometer) and the turn rate (gyroscope). Nothing listens after `stop()`. Without a gyroscope the stillness gate has no reading, so only the button works.
+- `CameraOptics.kt` reads lens data and the still's own capture result through Camera2 interop. `CameraOptics.intrinsics` returns null when the phone reports neither a calibration nor a focal length and pixel pitch. It never assumes a lens. High-quality distortion correction is requested where the phone lists it.
+
+The tests use made-up sensor values, made-up camera descriptions and the synthetic scenes in `testdata/scenes`. No threshold, sensor, camera description or timing has been checked on a phone.

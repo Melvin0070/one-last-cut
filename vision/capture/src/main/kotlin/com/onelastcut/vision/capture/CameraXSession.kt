@@ -4,17 +4,27 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.ImageFormat
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Size
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.AspectRatio
+import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
+import androidx.camera.core.ExtendableBuilder
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.UseCase
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -25,6 +35,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import com.google.common.util.concurrent.ListenableFuture
+import com.onelastcut.core.model.DistortionCorrection
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
@@ -38,7 +49,11 @@ class CameraJpeg internal constructor(
     val rotationDegrees: Int,
     /** Raw proxy ImageInfo timestamp, which need not preserve exposure time or support sensor correlation. */
     val proxyTimestampNanos: Long,
-)
+) {
+    /** What Camera2 reported for the camera and this exposure. Null when the transport could not read it. */
+    var optics: StillOptics? = null
+        internal set
+}
 
 /**
  * Unintegrated camera transport. Create and call on the main thread. The screen owner requests CAMERA permission,
@@ -59,6 +74,8 @@ class CameraXSession internal constructor(
     analyze: (ImageProxy) -> Unit,
     providerRequest: CameraXProviderRequest,
     clock: () -> Long = SystemClock::elapsedRealtimeNanos,
+    /** On main, before each bind's first frame. Null when the device does not describe its camera. */
+    onOptics: (CameraOptics?) -> Unit = {},
 ) : AutoCloseable {
     constructor(
         context: Context,
@@ -78,6 +95,7 @@ class CameraXSession internal constructor(
                 analyze,
                 providerRequest,
                 clock,
+                onOptics,
             ),
         )
     private var closed = false
@@ -106,6 +124,12 @@ class CameraXSession internal constructor(
         session.takePicture(callback)
     }
 
+    /** Focuses and meters at a point given as a share of the analysis frame, before rotation. */
+    fun focus(xShare: Float, yShare: Float) {
+        checkMainThread()
+        session.focus(xShare, yShare)
+    }
+
     fun stop() {
         checkMainThread()
         session.stop()
@@ -125,6 +149,8 @@ internal interface CameraXBridge {
     fun bind(owner: LifecycleOwner, selector: CameraSelector, vararg useCases: UseCase): LiveData<CameraState>
     fun unbind(vararg useCases: UseCase)
     fun takePicture(still: ImageCapture, executor: Executor, callback: ImageCapture.OnImageCapturedCallback)
+    fun optics(selector: CameraSelector): CameraOptics? = null
+    fun focus(point: MeteringPoint) = Unit
 }
 
 internal fun interface CameraXProviderRequest {
@@ -149,18 +175,35 @@ internal fun <P> cameraXProviderRequest(
     }, executor)
 }
 
-private val processCameraProviderRequest =
+internal val processCameraProviderRequest =
     cameraXProviderRequest(ProcessCameraProvider::getInstance, ::ProcessCameraBridge)
 
 private class ProcessCameraBridge(private val provider: ProcessCameraProvider) : CameraXBridge {
+    private var control: CameraControl? = null
+
     override val isConcurrentCameraModeOn get() = provider.isConcurrentCameraModeOn
+
+    override fun optics(selector: CameraSelector): CameraOptics? = try {
+        readOptics(provider.getCameraInfo(selector))
+    } catch (_: IllegalArgumentException) {
+        // No such camera. Binding reports that; the optics are only unknown.
+        null
+    }
+
+    override fun focus(point: MeteringPoint) {
+        control?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+    }
 
     @Suppress("MissingPermission") // The backend checks permission immediately before calling this.
     override fun bind(
         owner: LifecycleOwner,
         selector: CameraSelector,
         vararg useCases: UseCase,
-    ): LiveData<CameraState> = provider.bindToLifecycle(owner, selector, *useCases).cameraInfo.cameraState
+    ): LiveData<CameraState> {
+        val camera = provider.bindToLifecycle(owner, selector, *useCases)
+        control = camera.cameraControl
+        return camera.cameraInfo.cameraState
+    }
 
     override fun unbind(vararg useCases: UseCase) = provider.unbind(*useCases)
 
@@ -176,6 +219,7 @@ private class CameraXBackend(
     private val analyze: (ImageProxy) -> Unit,
     private val providerRequest: CameraXProviderRequest,
     private val clock: () -> Long,
+    private val onOptics: (CameraOptics?) -> Unit,
 ) : CameraBackend<CameraJpeg> {
     private val main = context.mainExecutor
 
@@ -206,7 +250,11 @@ private class CameraXBackend(
     ): CameraOutcome<CameraBinding<CameraJpeg>> {
         inactiveReason()?.let { return CameraOutcome.Failed(it) }
         if (provider.isConcurrentCameraModeOn) return CameraOutcome.Failed(CameraFailure.BIND)
-        val preview = Preview.Builder().setResolutionSelector(fourByThree().build()).build()
+        val optics = provider.optics(CameraSelector.DEFAULT_BACK_CAMERA)
+        onOptics(optics)
+        val facts = optics?.let(::ShotFactsCollector)
+        val preview = Preview.Builder().setResolutionSelector(fourByThree().build())
+            .correctingDistortion(optics).build()
         val analysis = ImageAnalysis.Builder()
             .setResolutionSelector(
                 fourByThree().setResolutionFilter { sizes, _ ->
@@ -215,17 +263,21 @@ private class CameraXBackend(
             )
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+            .correctingDistortion(optics)
             .build()
         val still = ImageCapture.Builder()
             .setResolutionSelector(
                 fourByThree()
                     .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
+                    .setResolutionFilter { sizes, _ -> measurableSizes(sizes) }
                     .build(),
             )
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG)
             .setJpegQuality(95)
             .setFlashMode(ImageCapture.FLASH_MODE_OFF)
+            .correctingDistortion(optics)
+            .reportingTo(facts)
             .build()
         val active = AtomicBoolean(true)
         var lastFrameNanos: Long? = null
@@ -299,7 +351,14 @@ private class CameraXBackend(
                                     )
                                 }
                             }
-                            callback(result)
+                            if (result !is CameraOutcome.Available || optics == null || facts == null) {
+                                callback(result)
+                                return
+                            }
+                            facts.await { shot ->
+                                result.value.optics = StillOptics(optics, shot)
+                                callback(result)
+                            }
                         }
 
                         override fun onError(exception: ImageCaptureException) {
@@ -308,6 +367,9 @@ private class CameraXBackend(
                     },
                 )
             }
+
+            override fun focus(xShare: Float, yShare: Float) =
+                provider.focus(SurfaceOrientedMeteringPointFactory(1f, 1f, analysis).createPoint(xShare, yShare))
 
             override fun unbind() {
                 cameraState.removeObserver(observer)
@@ -327,6 +389,31 @@ private class CameraXBackend(
         // Bound the main-thread copy independently of later structural or provenance admission.
         const val MAX_JPEG_TRANSPORT_BYTES = 24 * 1024 * 1024
     }
+}
+
+private const val MAX_STILL_SIDE = 6144
+private const val MAX_STILL_PIXELS = 16_000_000L
+
+/** The still audit refuses a larger photo, so do not ask for one while the camera offers a size it accepts. */
+internal fun measurableSizes(sizes: List<Size>): List<Size> = sizes.filter {
+    maxOf(it.width, it.height) <= MAX_STILL_SIDE && it.width.toLong() * it.height <= MAX_STILL_PIXELS
+}.ifEmpty { sizes }
+
+/** FAST may be the same as OFF on some phones (section 4), so only HIGH_QUALITY is worth asking for. */
+@OptIn(ExperimentalCamera2Interop::class)
+private fun <T : ExtendableBuilder<*>> T.correctingDistortion(optics: CameraOptics?): T {
+    if (optics != null && DistortionCorrection.HIGH_QUALITY in optics.correctionModes) {
+        Camera2Interop.Extender(this).setCaptureRequestOption(
+            CaptureRequest.DISTORTION_CORRECTION_MODE, CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY,
+        )
+    }
+    return this
+}
+
+@OptIn(ExperimentalCamera2Interop::class)
+private fun ImageCapture.Builder.reportingTo(facts: ShotFactsCollector?): ImageCapture.Builder {
+    if (facts != null) Camera2Interop.Extender(this).setSessionCaptureCallback(facts)
+    return this
 }
 
 private fun checkMainThread() = check(Looper.myLooper() == Looper.getMainLooper()) {

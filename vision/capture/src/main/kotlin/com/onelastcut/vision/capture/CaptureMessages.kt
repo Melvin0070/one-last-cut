@@ -2,7 +2,9 @@ package com.onelastcut.vision.capture
 
 import com.onelastcut.core.model.Gate
 import com.onelastcut.core.model.Refused
+import com.onelastcut.core.model.SpokenArg
 import com.onelastcut.core.model.SpokenText
+import com.onelastcut.core.model.TagId
 import java.util.Locale
 
 /** Separate lines for the refusal panel. TILT is coaching, never a blocking refusal. */
@@ -16,6 +18,10 @@ enum class CaptureMessage(val causeRes: Int, val actionRes: Int, val advisoryOnl
     GATE_GLARE(R.string.capture_glare_cause, R.string.capture_glare_action),
     GATE_STILLNESS(R.string.capture_stillness_cause, R.string.capture_stillness_action),
     GATE_SHARPNESS(R.string.capture_sharpness_cause, R.string.capture_sharpness_action),
+    MARKERS_NONE(R.string.capture_markers_none_cause, R.string.capture_markers_none_action),
+    MARKERS_SMALL(R.string.capture_markers_small_cause, R.string.capture_markers_small_action),
+    MARKER_MOVED(R.string.capture_marker_moved_cause, R.string.capture_marker_moved_action),
+    CLOTH_NOT_SEEN(R.string.capture_cloth_not_seen_cause, R.string.capture_cloth_not_seen_action),
     CAMERA_NOT_READY(R.string.capture_camera_not_ready_cause, R.string.capture_camera_not_ready_action),
     CAMERA_BUSY(R.string.capture_camera_busy_cause, R.string.capture_camera_busy_action),
     CAMERA_CANCELLED(R.string.capture_camera_cancelled_cause, R.string.capture_camera_cancelled_action),
@@ -51,15 +57,19 @@ fun CameraFailure.captureMessage(): CaptureMessage = when (this) {
 }
 
 /** Template keys mirror the resource names so [captureTextResource] can resolve them in any language. */
-fun CameraFailure.refusal(): Refused {
-    val stem = "capture.camera_${name.lowercase(Locale.ROOT)}"
-    return Refused(SpokenText("${stem}_cause"), SpokenText("${stem}_action"))
+fun CaptureMessage.refusal(tag: TagId? = null): Refused {
+    if (this == CaptureMessage.TIMEOUT) {
+        return Refused(SpokenText("capture.gate_timeout"), SpokenText("capture.check_lighting_and_six_markers"))
+    }
+    val stem = "capture.${name.removePrefix("GATE_").lowercase(Locale.ROOT)}"
+    val args = if (tag == null) emptyMap() else mapOf("tag" to SpokenArg.Count(tag.value))
+    return Refused(SpokenText("${stem}_cause", args), SpokenText("${stem}_action", args))
 }
 
+fun CameraFailure.refusal(): Refused = captureMessage().refusal()
+
 /** Resolve existing temporal-gate templates without changing their persisted/spoken keys. */
-fun captureTextResource(textKey: String): Int? = cameraFailureTextResource(textKey) ?: when (textKey) {
-    "capture.gate_timeout" -> CaptureMessage.TIMEOUT.causeRes
-    "capture.check_lighting_and_six_markers" -> CaptureMessage.TIMEOUT.actionRes
+fun captureTextResource(textKey: String): Int? = messageTextResource(textKey) ?: when (textKey) {
     "survey.anchor.invalid_still_identity" -> R.string.survey_anchor_invalid_still_identity
     "survey.anchor.invalid_still_raster" -> R.string.survey_anchor_invalid_still_raster
     "survey.anchor.invalid_shutter_gates" -> R.string.survey_anchor_invalid_shutter_gates
@@ -70,11 +80,11 @@ fun captureTextResource(textKey: String): Int? = cameraFailureTextResource(textK
     else -> null
 }
 
-private fun cameraFailureTextResource(textKey: String): Int? = CameraFailure.entries.firstNotNullOfOrNull { failure ->
-    val refusal = failure.refusal()
+private fun messageTextResource(textKey: String): Int? = CaptureMessage.entries.firstNotNullOfOrNull { message ->
+    val refusal = message.refusal()
     when (textKey) {
-        refusal.cause.textKey -> failure.captureMessage().causeRes
-        refusal.action.textKey -> failure.captureMessage().actionRes
+        refusal.cause.textKey -> message.causeRes
+        refusal.action.textKey -> message.actionRes
         else -> null
     }
 }

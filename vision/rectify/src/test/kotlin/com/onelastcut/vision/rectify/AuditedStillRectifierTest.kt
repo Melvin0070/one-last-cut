@@ -203,6 +203,48 @@ class AuditedStillRectifierTest {
     }
 
     @Test
+    fun `an unchecked lens is measured only under that name`() {
+        val scene = Scene()
+        var stored: StillRectification.Audited? = null
+        val unchecked = scene.rectifier(
+            evidence = { scene.evidence().copy(lensPath = StillLensPath.UNCHECKED) },
+            rasters = { audited -> FileRef("rasters/plan.jpg").also { stored = audited } },
+        )
+        val plan = assertIs<RectifiedPlan>(unchecked.rectify(scene.still, scene.survey))
+        assertFalse(plan.accuracyMeasured)
+        assertEquals(StillLensPath.UNCHECKED, assertNotNull(stored).lensPath)
+        assertEquals(RotationBasis.SURVEY, assertNotNull(stored).rotationBasis)
+    }
+
+    @Test
+    fun `a table without anchor photos reads the marker turns from the still and says so`() {
+        val scene = Scene()
+        var stored: StillRectification.Audited? = null
+        val reading = scene.rectifier(
+            rotations = { null },
+            rasters = { audited -> FileRef("rasters/plan.jpg").also { stored = audited } },
+            missingRotations = MissingRotations.READ_FROM_STILL,
+        )
+        val plan = assertIs<RectifiedPlan>(reading.rectify(scene.still, scene.survey))
+        assertEquals(RotationBasis.THIS_STILL, assertNotNull(stored).rotationBasis)
+        val h = plan.imageToTable.rowMajor
+        for ((x, y) in listOf(300.0 to 180.0, 1040.0 to 700.0, 120.0 to 650.0)) {
+            val (u, v) = scene.camera.project(x, y, 0.0)
+            val w = h[6] * u + h[7] * v + h[8]
+            val error = hypot((h[0] * u + h[1] * v + h[2]) / w - x, (h[3] * u + h[4] * v + h[5]) / w - y)
+            assertTrue(error <= 0.5, "($x, $y) recovered $error mm away")
+        }
+        val positions = scene.survey.tagPositions
+        val moved = positions + (TagId(2) to positions.getValue(TagId(2)).let { PointMm(Mm(it.x.value + 6), it.y) })
+        assertIs<Refused>(reading.rectify(scene.still, scene.survey.copy(tagPositions = moved)))
+        val lifted = Scene(liftedTag = TagId(5))
+        val liftedReader = lifted.rectifier(
+            rotations = { null }, missingRotations = MissingRotations.READ_FROM_STILL,
+        )
+        assertIs<Refused>(liftedReader.rectify(lifted.still, lifted.survey))
+    }
+
+    @Test
     fun `steep incidence, partial stills and an unsaved raster are refused`() {
         val scene = Scene()
         // Short focal length makes the same corners imply a camera much closer and at a steeper view.
@@ -305,8 +347,9 @@ class AuditedStillRectifierTest {
             detect: suspend (Int, Int, ByteArray) -> StillTagDetection = { w, h, _ ->
                 StillTagDetection.Detected(w, h, detected)
             },
+            missingRotations: MissingRotations = MissingRotations.REFUSE,
         ) = AuditedStillRectifier(
-            filesDir, DEVICE, POSTURE, evidence, rotations, rasters,
+            filesDir, DEVICE, POSTURE, evidence, rotations, rasters, missingRotations,
         ) { s, j, e, t, r ->
             rectifyOriginalStill(s, j, e, t, r, decode, detect)
         }

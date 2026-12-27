@@ -1,0 +1,27 @@
+<resources>
+    <string name="guided_level">Level %1$d°</string>
+    <string name="guided_level_unknown">No level sensor</string>
+    <string name="guided_ready">Ready. Hold still.</string>
+    <string name="guided_looking">Looking for the markers…</string>
+    <string name="guided_closer">Bring the phone closer</string>
+    <string name="guided_higher">Lift the phone higher</string>
+    <string name="guided_no_gyro">This phone has no motion sensor. Use the button to take the photo.</string>
+    <string name="guided_slow">This phone checks the picture slowly. Use the button to take the photo.</string>
+    <string name="guided_auto">The photo is taken by itself when everything is right.</string>
+    <string name="guided_focus">Tap the picture to focus</string>
+    <string name="guided_marker">T%1$d</string>
+    <string name="guided_marker_seen">Marker T%1$d seen</string>
+    <string name="guided_marker_hidden">Marker T%1$d not seen</string>
+    <string name="guided_marker_moved">Marker T%1$d out of place</string>
+    <string name="guided_no_lens">This phone does not describe its lens, so the photo cannot be audited.</string>
+    <string name="guided_no_detector">Marker detection is not working on this phone, so the photo cannot be audited.</string>
+    <string name="guided_plain">Take an unaudited photo</string>
+    <string name="guided_plain_note">Its size will be marked “Photo estimate, not audited”.</string>
+    <string name="scan_basis_audited">Audited photo · lens not checked</string>
+    <string name="scan_basis_checked">Audited photo</string>
+    <string name="scan_basis_estimate">Photo estimate, not audited</string>
+    <string name="scan_why_lens">The phone does not describe its lens.</string>
+    <string name="scan_why_detector">Marker detection is not working on this phone.</string>
+    <string name="scan_why_shot">The camera did not report how this photo was taken.</string>
+    <string name="scan_audit">Worst marker error %1$.1f mm · angle %2$.0f° · allow %3$.0f mm at every edge</string>
+</resources>

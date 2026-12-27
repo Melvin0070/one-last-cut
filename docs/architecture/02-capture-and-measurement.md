@@ -144,8 +144,11 @@ Order is also the priority for what is said: only the first failing gate is spok
 | Print scale | sᵢ: tag edge lengths through H_c / 120 mm | All tags off in the same sense by > 0.5 % | "Markers printed at 94.1 %; reprint at 100 %" |
 | Per-tag size | Each of the four edge lengths through H vs 120.0 mm | > 0.5 % (0.6 mm) on any edge | "Marker T2 is not flat; tape its edges down" |
 | Per-tag position | ‖H(detected centre) − surveyed centre‖ | > 1.0 mm | "Marker T4 has moved; put it back or re-survey" |
-| Reprojection | RMS over all corners | > 0.7 px | "Photo not consistent; retake" |
+| Held-out marker | A marker's centre vs where the other five put it | > 2.0 mm, and a corner > 1.0 px out | "Marker T3 does not agree with the other markers" |
+| Marker shape | Corner error after the marker's own mean shift is removed: worst corner, and RMS over all corners | > 1.0 px, > 0.7 px | "Marker T3 does not agree…" / "Photo not consistent; retake" |
 | Incidence | Max θ over the cloth hull from H and K | > 40° | "Angle too steep; retake from closer" |
+
+Marker shape replaced a plain 0.7 px RMS and 1.0 px corner limit, which refused tables that the survey accepts (decision 0028, proposed). The limits are `StillTolerance.PROPOSED` and are set by section 8, tests 0 and 2.
 
 `MeasurementAudit` carries: per-tag sᵢ, four edge errors in mm, centre residual in mm, RMS px, tags used, max incidence, intrinsics source, distortion mode. No raster is produced from a refused still (US-104).
 

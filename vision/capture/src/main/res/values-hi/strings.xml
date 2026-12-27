@@ -30,6 +30,14 @@
     <string name="capture_stillness_action">अपनी कोहनियाँ मेज़ पर टिकाएँ</string>
     <string name="capture_sharpness_cause">फ़ोटो साफ़ नहीं है</string>
     <string name="capture_sharpness_action">फ़ोकस करने के लिए कपड़े पर टैप करें</string>
+    <string name="capture_markers_none_cause">कोई मार्कर नहीं दिख रहा</string>
+    <string name="capture_markers_none_action">फ़ोन को मेज़ की ओर करें</string>
+    <string name="capture_markers_small_cause">मार्कर बहुत छोटे दिख रहे हैं</string>
+    <string name="capture_markers_small_action">फ़ोन पास लाएँ</string>
+    <string name="capture_marker_moved_cause">मार्कर T%1$d अपनी जगह पर नहीं है</string>
+    <string name="capture_marker_moved_action">मार्कर T%1$d वापस रखें या मेज़ फिर नापें</string>
+    <string name="capture_cloth_not_seen_cause">चटाई पर कपड़ा नहीं दिखा</string>
+    <string name="capture_cloth_not_seen_action">इसे दूसरे रंग की सादी चटाई पर बिछाएँ</string>
     <string name="capture_camera_not_ready_cause">कैमरा तैयार नहीं है</string>
     <string name="capture_camera_not_ready_action">कैमरे का दृश्य दिखने तक प्रतीक्षा करें</string>
     <string name="capture_camera_busy_cause">फ़ोटो ली जा रही है</string>

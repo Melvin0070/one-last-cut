@@ -1,5 +1,6 @@
 package com.onelastcut.vision.rectify
 
+import com.onelastcut.core.model.IntrinsicsSource
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.PointMm
 import com.onelastcut.core.model.TagId
@@ -8,6 +9,7 @@ import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlinx.serialization.json.Json
@@ -111,6 +113,30 @@ class GoldenSceneRectifyTest {
     @Test
     fun `blurred and glared scene audit is consistent and recovers every cloth vertex`() =
         assertRecoversCloth("default-seed12")
+
+    @Test
+    fun `a live frame gives the same table view, its angle and the marker that moved`() {
+        val scene = Scene("default-seed12")
+        val centres = scene.survey().associate { it.id to it.centre }
+        val lens = SensorIntrinsics(1000.0, 1000.0, 639.5, 479.5, IntrinsicsSource.FOCAL_LENGTH)
+        val seen = previewTags(scene.detected(), centres, lens)
+        assertEquals((0..5).map(::TagId).toSet(), seen.corners.keys)
+        assertEquals(null, seen.moved)
+        assertTrue(assertNotNull(seen.maxIncidenceDeg) in 10.0..60.0, "${seen.maxIncidenceDeg}")
+        val h = assertNotNull(seen.imageToTable).rowMajor
+        val (u, v) = scene.project(600.0, 520.0)
+        val w = h[6] * u + h[7] * v + h[8]
+        assertTrue(hypot((h[0] * u + h[1] * v + h[2]) / w - 600, (h[3] * u + h[4] * v + h[5]) / w - 520) < 2)
+
+        assertEquals(null, previewTags(scene.detected(), centres, null).maxIncidenceDeg)
+        val moved = centres + (TagId(1) to centres.getValue(TagId(1)).let { PointMm(it.x, Mm(it.y.value + 15)) })
+        assertNotNull(previewTags(scene.detected(), moved, lens).moved)
+        val five = previewTags(scene.detected().dropLast(1), centres, lens)
+        assertEquals(5, five.corners.size)
+        assertEquals(null, five.imageToTable)
+        val twice = previewTags(scene.detected() + scene.detected().first(), centres, lens)
+        assertEquals((1..5).map(::TagId).toSet(), twice.corners.keys)
+    }
 
     @Test
     fun `metric raster from the audited still puts the cut-outs and border where the scene drew them`() {

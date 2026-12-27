@@ -29,7 +29,14 @@ data class SensorIntrinsics(
     val source: IntrinsicsSource,
 )
 
-enum class StillLensPath { NO_CORRECTION_REQUIRED, REQUIRES_APP_UNDISTORTION, UNVERIFIED }
+/**
+ * [UNCHECKED] means the capture facts are known but nobody has run the straight-edge test on this camera. The still is
+ * measured, and whoever shows the result must say so (decision 0028). [UNVERIFIED] means the facts are missing.
+ */
+enum class StillLensPath { NO_CORRECTION_REQUIRED, UNCHECKED, REQUIRES_APP_UNDISTORTION, UNVERIFIED }
+
+/** Where the markers' turns came from: the survey's anchor photos, or this same still. */
+enum class RotationBasis { SURVEY, THIS_STILL }
 
 /**
  * Supplied only by a trusted capture adapter after establishing that the original encoded pixels are full-frame,
@@ -59,6 +66,8 @@ sealed interface StillRectification {
         val refinement: FitRefinement,
         val intrinsicsSource: IntrinsicsSource,
         val distortionCorrection: DistortionCorrection,
+        val lensPath: StillLensPath,
+        val rotationBasis: RotationBasis,
         private val rgba: ByteArray,
     ) : StillRectification {
         fun copyRgba(): ByteArray = rgba.copyOf()
@@ -85,7 +94,7 @@ private val rectificationInProgress = AtomicBoolean()
 /**
  * Rectifies a saved full still without trusting preview detections or shutter incidence. Both detection and warp
  * consume the same decoded sensor raster. Supply centres and [rotationsRad] from the same immutable, verified survey
- * row, not an anchor draft. Inputs must not change until return. Log the refinement path even on linear fallback.
+ * row, not an anchor draft; null means the table has none, and they are then read from this still and reported so. Inputs must not change until return. Log the refinement path even on linear fallback.
  * Work runs off the UI thread; coroutine cancellation discards the result and never publishes a partial raster.
  */
 suspend fun rectifyOriginalStill(
@@ -93,9 +102,10 @@ suspend fun rectifyOriginalStill(
     originalJpeg: ByteArray,
     sensor: SensorStillEvidence,
     survey: TableSurvey,
-    rotationsRad: Map<TagId, Double>,
+    rotationsRad: Map<TagId, Double>?,
+    tolerance: StillTolerance = StillTolerance.PROPOSED,
 ): StillRectification = rectifyOriginalStill(
-    still, originalJpeg, sensor, survey, rotationsRad, ::decodeSensorJpeg, ::detectStillTags,
+    still, originalJpeg, sensor, survey, rotationsRad, ::decodeSensorJpeg, ::detectStillTags, tolerance,
 )
 
 /** The decoder and detector are parameters only so JVM tests can stand in for BitmapFactory and native OpenCV. */
@@ -104,9 +114,10 @@ internal suspend fun rectifyOriginalStill(
     originalJpeg: ByteArray,
     sensor: SensorStillEvidence,
     survey: TableSurvey,
-    rotationsRad: Map<TagId, Double>,
+    rotationsRad: Map<TagId, Double>?,
     decode: (AdmittedOriginalJpeg, isCancelled: () -> Boolean) -> SensorPixels?,
     detect: suspend (widthPx: Int, heightPx: Int, luma: ByteArray) -> StillTagDetection,
+    tolerance: StillTolerance = StillTolerance.PROPOSED,
 ): StillRectification = withContext(Dispatchers.Default) {
     ensureActive()
     if (!rectificationInProgress.compareAndSet(false, true)) return@withContext StillRectification.Busy
@@ -118,14 +129,16 @@ internal suspend fun rectifyOriginalStill(
             return@withContext StillRectification.StillIdentityMismatch
         }
         if (still.partial != null) return@withContext StillRectification.PartialUnsupported
-        if (sensor.lensPath != StillLensPath.NO_CORRECTION_REQUIRED ||
+        if (sensor.lensPath !in setOf(StillLensPath.NO_CORRECTION_REQUIRED, StillLensPath.UNCHECKED) ||
             sensor.distortionCorrection != meta.distortionCorrection
         ) {
             return@withContext StillRectification.LensNotCleared
         }
         if (!sensor.intrinsics.matches(meta)) return@withContext StillRectification.InvalidIntrinsics
-        val table = surveyedCorners(survey, rotationsRad) ?: return@withContext StillRectification.InvalidSurvey
-        val hull = innerTagHull(table) ?: return@withContext StillRectification.InvalidSurvey
+        // Refuse a bad survey before the slow decode, whichever way the rotations are found.
+        if (surveyedCorners(survey, rotationsRad ?: kitIds.associateWith { 0.0 }) == null) {
+            return@withContext StillRectification.InvalidSurvey
+        }
         val admitted = when (val admission = AdmittedOriginalJpeg.admit(originalJpeg, sensor.originalSha256, meta)) {
             is OriginalStillAdmission.Refused -> {
                 return@withContext StillRectification.AdmissionRefused(admission.reason)
@@ -141,7 +154,11 @@ internal suspend fun rectifyOriginalStill(
             is StillTagDetection.Refused -> return@withContext StillRectification.DetectionRefused(detection.reason)
             is StillTagDetection.Detected -> detection.tags
         }
-        val corners = when (val audit = auditStillCorners(tags, table)) {
+        val rotations = rotationsRad ?: rotationsFromStill(tags, survey.tagPositions)
+            ?: return@withContext StillRectification.CornersRefused(CornerRefusal.UnreliableTransform)
+        val table = surveyedCorners(survey, rotations) ?: return@withContext StillRectification.InvalidSurvey
+        val hull = innerTagHull(table) ?: return@withContext StillRectification.InvalidSurvey
+        val corners = when (val audit = auditStillCorners(tags, table, tolerance)) {
             is StillCornerAudit.Refused -> return@withContext StillRectification.CornersRefused(audit.reason)
             is StillCornerAudit.Consistent -> audit
         }
@@ -159,7 +176,8 @@ internal suspend fun rectifyOriginalStill(
                 meta.captureId, admitted.sha256, survey.id, corners.imageToTable, Polygon(hull), raster.frame,
                 measurementAudit(corners, incidence),
                 Collections.unmodifiableMap(corners.perTag.associate { it.id to it.printScale }),
-                corners.refinement, meta.intrinsicsSource, meta.distortionCorrection, raster.rgba,
+                corners.refinement, meta.intrinsicsSource, meta.distortionCorrection, sensor.lensPath,
+                if (rotationsRad == null) RotationBasis.THIS_STILL else RotationBasis.SURVEY, raster.rgba,
             )
         }
     } finally {
