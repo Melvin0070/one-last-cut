@@ -38,7 +38,7 @@ data class Budget(val millis: Long, val nodes: Long)        // default 3,000 ms�
 
 `Problem` holds no pixels and nothing about folding. A fold is expressed by planning as a changed cloth polygon and changed pieces (section 7).
 
-A photographed cloth is never an exact rectangle on the axes. When it is nearly one, planning squares it to the grain and gives the solver two problems, an inner rectangle that can prove FITS and an outer one that can prove NO FIT (decision 0027).
+A photographed cloth is never an exact rectangle on the axes. When it is nearly one, planning squares it to the grain and gives the solver two problems, an inner rectangle that can prove FITS and an outer one that can prove NO FIT (decision 0027). The inner one also gives up the error of chalking its sides on the cloth (decision 0029).
 
 Drafting hands over pieces with the grain along their own y axis; planning rotates each one so that its grain lies along the cloth's x before it enters a `Problem`, and a turn of 0° means the piece's downward direction points along cloth +x. The cloth frame is aligned to the grain before rasterising, so that a turn of 0° is on grain and turns of 90° and 180° are exact on the grid.
 

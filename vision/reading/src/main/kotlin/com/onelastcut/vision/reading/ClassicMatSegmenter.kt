@@ -5,6 +5,12 @@ import kotlin.math.ceil
 
 internal const val CLASSIC_MM_PER_PIXEL = 0.5
 
+/**
+ * How far an outline, a hole or a skipped region from [ClassicMatSegmenter] may be from the edge in the raster. Closing
+ * moves an edge by up to its 2 mm radius and the pixel-edge trace adds 0.5 mm. Not measured on cloth.
+ */
+val CLASSIC_EDGE_UNCERTAINTY = Mm(2.5)
+
 /** Crop-local metric coordinates at pixel edges, positive right and down, not in the table frame. */
 data class ClassicMatPoint(val x: Mm, val y: Mm)
 

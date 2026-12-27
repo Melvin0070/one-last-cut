@@ -25,7 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.onelastcut.app.design.OlcColors
 import com.onelastcut.app.design.OlcPage
@@ -38,16 +40,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ScanImage(photo: Bitmap?, corners: List<ImageFraction>) {
+internal fun ScanImage(photo: Bitmap?, corners: List<ImageFraction>, gaps: List<ScanGap> = emptyList()) {
     if (photo == null) return
+    val digits = rememberTextMeasurer()
+    val digitStyle = MaterialTheme.typography.labelLarge.copy(color = Color.White)
     Image(
         photo.asImageBitmap(), stringResource(R.string.live_outline),
         Modifier.fillMaxWidth().height(195.dp).drawWithContent {
             drawContent()
             val scale = minOf(size.width / photo.width, size.height / photo.height)
-            val points = corners.map {
-                center + Offset((it.x - 0.5).toFloat() * photo.width, (it.y - 0.5).toFloat() * photo.height) * scale
-            }
+            fun ImageFraction.shown() =
+                center + Offset((x - 0.5).toFloat() * photo.width, (y - 0.5).toFloat() * photo.height) * scale
+            val points = corners.map { it.shown() }
             if (points.size == 4) {
                 for ((i, point) in points.withIndex()) {
                     val next = points[(i + 1) % 4]
@@ -55,6 +59,16 @@ internal fun ScanImage(photo: Bitmap?, corners: List<ImageFraction>) {
                     drawLine(OlcColors.Marigold, point, next, 2.dp.toPx())
                     drawCircle(Color.White, 4.dp.toPx(), point)
                 }
+            }
+            for ((index, gap) in gaps.withIndex()) {
+                if (gap.corners.size != 4) continue
+                val ring = gap.corners.map { it.shown() }
+                val color = if (gap.blocks) OlcColors.Negative else OlcColors.MutedInk
+                for ((i, point) in ring.withIndex()) drawLine(color, point, ring[(i + 1) % 4], 2.dp.toPx())
+                val label = digits.measure("${index + 1}", digitStyle)
+                val at = ring[1] + Offset(10.dp.toPx(), -10.dp.toPx())
+                drawCircle(color, 10.dp.toPx(), at)
+                drawText(label, topLeft = at - Offset(label.size.width / 2f, label.size.height / 2f))
             }
         },
     )

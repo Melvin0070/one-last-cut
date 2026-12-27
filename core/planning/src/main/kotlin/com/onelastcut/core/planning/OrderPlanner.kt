@@ -1,5 +1,7 @@
 package com.onelastcut.core.planning
 
+import com.onelastcut.core.drafting.GuidanceRefusal
+import com.onelastcut.core.drafting.TapeGuideResult
 import com.onelastcut.core.drafting.TemplateDrafter
 import com.onelastcut.core.model.Budget
 import com.onelastcut.core.model.CurveMode
@@ -11,6 +13,7 @@ import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.PrintRepeat
 import com.onelastcut.core.model.Problem
 import com.onelastcut.core.model.Proof
+import com.onelastcut.core.model.SolvePiece
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.solver.ApprovedInnerSleeveSweep
@@ -51,6 +54,17 @@ data class PlanCloth(
     }
 }
 
+/**
+ * A photographed cloth to plan on. [guard] is the base guard of decision 0007. [chalk] is how its rectangle is found
+ * again with a tape, or null when the rectangle's sides are edges the tailor can touch.
+ */
+class SquaredStock(
+    val cloth: SquaredCloth,
+    val guard: Um,
+    val chalk: ChalkFrame?,
+    val oneWay: Boolean = false,
+)
+
 /** Every option shares [boardMillis]; [perOption] caps each one. At most four options are worked on at once. */
 data class PlanSettings(
     val grid: Um,
@@ -73,7 +87,8 @@ sealed interface PlanOutcome {
     data class NotPlanned(val reason: String) : PlanOutcome
 
     /**
-     * [verdict] answers exactly [problem]. For a join, [problem] is the plain order and the verdict carries the
+     * [verdict] answers exactly [problem]. On a photographed cloth that is the outer problem for NO FIT and the inner
+     * one for everything else. For a join, [problem] is the plain order and the verdict carries the
      * pieces that replace the split one.
      */
     data class Decided(val problem: Problem, val verdict: Verdict, val route: PlanRoute) : PlanOutcome
@@ -101,7 +116,21 @@ class OrderPlanner internal constructor(
      * Emits the whole plan each time an option settles, starting with every option pending. [joins] are tried only
      * once the order as written is proven not to fit. Cancel the collector to stop all work.
      */
-    fun plan(cloth: PlanCloth, order: Order, joins: JoinCandidates? = null): Flow<OrderPlan> = flow {
+    fun plan(cloth: PlanCloth, order: Order, joins: JoinCandidates? = null): Flow<OrderPlan> =
+        settleAll(order, joins) { option, start -> decide(cloth, option, start) }
+
+    /**
+     * The same for a photographed cloth (decisions 0027 and 0029). FITS is checked on the outline as measured, NO FIT
+     * is proven on a rectangle that contains the real cloth, and everything else is unresolved. Joins are not searched.
+     */
+    fun plan(stock: SquaredStock, order: Order): Flow<OrderPlan> =
+        settleAll(order, null) { option, start -> decide(stock, option, start) }
+
+    private fun settleAll(
+        order: Order,
+        joins: JoinCandidates?,
+        decide: suspend (Order, TimeMark) -> PlanOutcome,
+    ): Flow<OrderPlan> = flow {
         val start = TimeSource.Monotonic.markNow()
         val lengths = (listOf(order.options.sleeveLength) + order.options.acceptableSleeveLengths).distinct()
         val options = lengths.map { PlannedOption(order.withSleeve(it), false, PlanOutcome.Pending) }.toMutableList()
@@ -110,7 +139,7 @@ class OrderPlanner internal constructor(
             val settled = Channel<Pair<Int, PlanOutcome>>(Channel.UNLIMITED)
             val slots = Semaphore(PARALLEL_OPTIONS)
             for ((index, option) in options.withIndex()) {
-                settle(settled, slots, index) { decide(cloth, option.order, start) }
+                settle(settled, slots, index) { decide(option.order, start) }
             }
             var open = options.size
             while (open > 0) {
@@ -131,6 +160,40 @@ class OrderPlanner internal constructor(
     /** The exact problem an option is judged on, for replaying a stored fit. Null when it cannot be planned. */
     fun problem(cloth: PlanCloth, order: Order): Problem? =
         (prepare(cloth, order) as? Prepared.Ready)?.problem
+
+    /** Null when the order cannot be planned. The inner problem is the one a stored fit answers. */
+    fun problems(stock: SquaredStock, order: Order): SquaredProblems? =
+        (pieces(order, stock.oneWay) as? Drafted.Pieces)?.let { stock.problems(it) }
+
+    /** [replayFit] for a photographed cloth: on the squared rectangle, and again on the outline as measured. */
+    fun replayFit(stock: SquaredStock, order: Order, fit: Verdict.Fits): List<PlacedPiece>? {
+        val problems = problems(stock, order) ?: return null
+        if (squaredVerdict(problems, fit, null) !is Verdict.Fits) return null
+        return replayFit(problems.inner, fit)
+    }
+
+    /**
+     * Marking steps for a stored fit, measured from the two chalked lines of [SquaredStock.chalk], which come first.
+     * The cuts that the rounded marks lead to pass the check on the outline as measured, with the chalk reach in full.
+     */
+    fun tapeGuide(stock: SquaredStock, order: Order, fit: Verdict.Fits): TapeGuideResult {
+        val refused = TapeGuideResult.Refused(GuidanceRefusal.NOT_VERIFIED)
+        if (replayFit(stock, order, fit) == null) return refused
+        // The planned margin has room for rounding in it. A mark may use that room, but not the chalk's own reach.
+        val reach = stock.chalk?.reach ?: Um(0)
+        val pieces = pieces(order, stock.oneWay) as? Drafted.Pieces ?: return refused
+        val problem = stock.problems(pieces, reach).inner
+        val kept = Um(stock.guard.value + reach.value)
+        val guide = drafter.tapeGuide(order, problem, fit.copy(basis = fit.basis.copy(guard = kept)))
+        if (guide !is TapeGuideResult.Ready) return guide
+        return if (guide.markedCuts.values.all { stock.cloth.clearsMeasuredCloth(it, kept) }) guide else refused
+    }
+
+    /** Everything a cut must stay out of, already grown by every margin, in the squared frame. For drawing. */
+    fun keptClear(stock: SquaredStock): List<PolygonUm> = stock.problems(Drafted.Pieces(emptyList())).inner.flaws
+
+    private fun SquaredStock.problems(pieces: Drafted.Pieces, kept: Um = chalk?.reserve ?: Um(0)) =
+        squaredProblems(cloth, pieces.pieces, guard, settings.pieceGap, settings.grid, chalk = kept)
 
     private fun CoroutineScope.settle(
         settled: Channel<Pair<Int, PlanOutcome>>,
@@ -154,6 +217,36 @@ class OrderPlanner internal constructor(
         }
         val routed = decision.route(problem, budget)
         return PlanOutcome.Decided(problem, routed.verdict, routed.route)
+    }
+
+    private suspend fun decide(stock: SquaredStock, order: Order, start: TimeMark): PlanOutcome {
+        checkFlatCancellation()
+        val problems = when (val prepared = pieces(order, stock.oneWay)) {
+            is Drafted.Refused -> return PlanOutcome.NotPlanned(prepared.reason)
+            is Drafted.Pieces -> stock.problems(prepared)
+        }
+        val (inner, outer) = problems.inner to problems.outer
+        outer.sizeShortfall()?.let {
+            val basis = outer.basis(Proof.NONE_ANYWHERE, 0, start)
+            return PlanOutcome.Decided(outer, Verdict.NoFit(basis, listOf(it)), PlanRoute.SIZE)
+        }
+        val budget = remaining(start)
+        if (budget.millis <= 0) {
+            val late = Verdict.Unresolved(inner.basis(Proof.INCOMPLETE, 0, start), "Board deadline elapsed")
+            return PlanOutcome.Decided(inner, late, PlanRoute.GRID)
+        }
+        // A miss inside proves nothing by itself, so part of the time is kept for the proof.
+        val whole = inner == outer
+        val first = if (whole) budget else budget.copy(millis = budget.millis * INNER_PARTS / BUDGET_PARTS)
+        val routed = decision.route(inner, first)
+        if (whole || routed.verdict is Verdict.Fits) {
+            return PlanOutcome.Decided(inner, squaredVerdict(problems, routed.verdict, null), routed.route)
+        }
+        val left = remaining(start)
+        val proof = if (left.millis > 0) decision.decide(outer, left) else null
+        checkFlatCancellation()
+        val verdict = squaredVerdict(problems, routed.verdict, proof)
+        return PlanOutcome.Decided(if (verdict is Verdict.NoFit) outer else inner, verdict, PlanRoute.GRID)
     }
 
     private suspend fun join(
@@ -195,25 +288,35 @@ class OrderPlanner internal constructor(
         data class Refused(val reason: String) : Prepared
     }
 
-    private fun prepare(cloth: PlanCloth, order: Order): Prepared {
+    private sealed interface Drafted {
+        data class Pieces(val pieces: List<SolvePiece>) : Drafted
+        data class Refused(val reason: String) : Drafted
+    }
+
+    private fun prepare(cloth: PlanCloth, order: Order): Prepared = when (val drafted = pieces(order, cloth.oneWay)) {
+        is Drafted.Pieces -> Prepared.Ready(
+            Problem(
+                cloth.outline, cloth.holes, cloth.edgeGuard, cloth.flaws, emptyList(), PrintRepeat.None, drafted.pieces,
+                settings.pieceGap, settings.grid, emptyList(),
+            ),
+        )
+        is Drafted.Refused -> Prepared.Refused(drafted.reason)
+    }
+
+    private fun pieces(order: Order, oneWay: Boolean): Drafted {
         val options = order.options
         val refusal = when {
             // An envelope is larger than the garment piece, so a miss with it would prove nothing about the order.
             options.curveMode != CurveMode.DRAWN -> "Flat planning requires DRAWN curves"
             else -> flatOrderRefusal(order)
         }
-        if (refusal != null) return Prepared.Refused(refusal)
+        if (refusal != null) return Drafted.Refused(refusal)
         // Joins are searched as their own option. The plain order is drafted without them.
         val draft = drafter.draft(order.copy(options = options.copy(allowedJoins = emptySet())))
-        if (draft !is DraftResult.Drafted) return Prepared.Refused("Could not draft every piece from the measurements")
-        val pieces = wholeFlatPieces(draft.pieces, cloth.oneWay)
-            ?: return Prepared.Refused("A drafted piece has no exact flat outline")
-        return Prepared.Ready(
-            Problem(
-                cloth.outline, cloth.holes, cloth.edgeGuard, cloth.flaws, emptyList(), PrintRepeat.None, pieces,
-                settings.pieceGap, settings.grid, emptyList(),
-            ),
-        )
+        if (draft !is DraftResult.Drafted) return Drafted.Refused("Could not draft every piece from the measurements")
+        val pieces = wholeFlatPieces(draft.pieces, oneWay)
+            ?: return Drafted.Refused("A drafted piece has no exact flat outline")
+        return Drafted.Pieces(pieces)
     }
 }
 
@@ -222,3 +325,5 @@ internal fun Order.withSleeve(length: Mm) = copy(options = options.copy(sleeveLe
 internal fun Verdict.provesNoFit() = this is Verdict.NoFit && basis.proof == Proof.NONE_ANYWHERE
 
 private const val PARALLEL_OPTIONS = 4
+private const val INNER_PARTS = 3
+private const val BUDGET_PARTS = 5

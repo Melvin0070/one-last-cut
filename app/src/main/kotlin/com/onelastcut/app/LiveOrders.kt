@@ -191,7 +191,7 @@ internal class TicketFiles(
         val hash = MessageDigest.getInstance("SHA-256").digest(image.bytes).toHexString()
         write(AtomicFile(File(folder(ticket.id), name)), image.bytes)
         val photo = OrderPhoto(name, image.rotationDegrees, hash, shot)
-        val cleared = ticket.input.copy(length = "", width = "", flaw = null)
+        val cleared = ticket.input.copy(length = "", width = "", flaw = null, photo = null)
         return ticket.revise(LiveStep.CLOTH).copy(photo = photo, input = cleared)
     }
 
@@ -285,7 +285,11 @@ internal class TicketFiles(
     }
 }
 
-internal class LiveOrders(app: Application, private val studio: StudioStore) : AndroidViewModel(app) {
+internal class LiveOrders(
+    app: Application,
+    private val studio: StudioStore,
+    private val audit: PhotoAudit = StillAudit,
+) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, (app as OneLastCutApp).studio)
 
     private val setup = AtomicFile(File(app.noBackupFilesDir, "scan-table.json"))
@@ -316,7 +320,39 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
         private set
 
     fun update(input: TapeInput) {
-        if (!busy && active?.step in setOf(LiveStep.SIZE, LiveStep.CLOTH)) draft = input
+        val item = active ?: return
+        if (busy || item.step !in setOf(LiveStep.SIZE, LiveStep.CLOTH)) return
+        draft = input
+        if (item.step == LiveStep.CLOTH) noteHold(item, item.scan?.hold(input))
+    }
+
+    private var noted: Pair<ClothScan?, ClothBlock>? = null
+
+    /** Logged once for each scan and reason, not at every key press. */
+    private fun noteHold(item: LiveTicket, hold: ClothBlock?) {
+        val cause = when (hold) {
+            ClothBlock.SCAN_OUTDATED -> "Scan from an earlier version, cloth not used"
+            ClothBlock.SIZE_DIFFERS -> "Typed size differs from the photographed outline, cloth not used"
+            ClothBlock.DAMAGE_NOT_PLACED -> "Damage the photo cannot place, box needed"
+            ClothBlock.UNANSWERED, ClothBlock.BOX_NOT_CONFIRMED, null -> return
+        }
+        if (noted == item.scan to hold) return
+        noted = item.scan to hold
+        studio.logSize(item, ClothSizeOutcome.REFUSED, cause)
+    }
+
+    /** An order past the cloth step that its own photo does not allow goes back there, whatever it had reached. */
+    private suspend fun sendBack(item: LiveTicket, hold: ClothBlock) {
+        commit(item.revise(LiveStep.CLOTH).copy(input = item.input.copy(photo = null)))
+        layouts = emptyMap()
+        noteHold(item, hold)
+        error = R.string.opening_sent_back
+    }
+
+    private fun held(item: LiveTicket): Boolean {
+        val hold = item.hold() ?: return false
+        runTask(R.string.live_save_error) { sendBack(item, hold) }
+        return true
     }
 
     init {
@@ -422,6 +458,13 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
             return@runTask
         }
         val image = withContext(Dispatchers.IO) { if (ticket.photo != null) files.preview(ticket) else null }
+        val hold = ticket.hold()
+        if (hold != null && ticket.step > LiveStep.CLOTH) {
+            sendBack(ticket, hold)
+            preview = image
+            return@runTask
+        }
+        if (hold != null) noteHold(ticket, hold)
         val verified = verify(ticket)
         check(if (ticket.step == LiveStep.PHOTO) !ticket.tapeOnly else ticket.hasSource)
         if (ticket.step >= LiveStep.CUSTOMER) check(ticket.selection in verified.keys)
@@ -447,12 +490,24 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
         }
     }
 
+    /** The way on when the tailor trusts the tape over the photo. The photo and all it said leave the order. */
+    fun dropPhoto() {
+        val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null && it.consentAt != null } ?: return
+        runTask(R.string.live_save_error) {
+            val cleared = item.input.copy(length = "", width = "", flaw = null, photo = null)
+            commit(item.revise(LiveStep.CLOTH).copy(tapeOnly = true, photo = null, scan = null, input = cleared))
+            studio.logSize(item, ClothSizeOutcome.SWITCHED_TO_TAPE, "Tape chosen over the photo")
+            preview = null
+            withContext(Dispatchers.IO) { files.removePrevious(item) }
+        }
+    }
+
     fun capture(image: CameraJpeg, shot: ShotRecord? = null) {
         val old = active?.takeIf { it.step == LiveStep.PHOTO } ?: return
         runTask(R.string.live_photo_error) {
             val next = withContext(Dispatchers.IO) { files.attach(old, image, shot) }
             val (picture, result) = try {
-                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table)
+                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table, audit)
             } catch (failure: Exception) {
                 if (failure !is CancellationException) withContext(Dispatchers.IO) { files.removePrevious(next) }
                 throw failure
@@ -469,7 +524,7 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
     fun scanAgain() {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null } ?: return
         runTask(R.string.live_scan_error) {
-            val result = files.measure(item, table)
+            val result = files.measure(item, table, audit)
             val input = draft ?: item.input
             val stale = item.scan?.grain != null && item.scan.applyTo(input) == input
             val revised = if (result.grain != null || stale) result.applyTo(input) else input
@@ -479,10 +534,36 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
         }
     }
 
+    /** An answer to one opening of the photo. It stays with the scan, so a new scan asks again. */
+    fun answer(index: Int, answer: GapAnswer) {
+        val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
+        val scan = item.scan?.takeIf { index in it.skipped.indices } ?: return
+        val gaps = scan.skipped.mapIndexed { i, gap -> if (i == index) gap.copy(answer = answer) else gap }
+        val next = item.copy(scan = scan.copy(skipped = gaps, boxed = null), input = draft ?: item.input)
+        save(next)
+        noteHold(next, next.scan?.hold(next.input))
+    }
+
+    /** The tailor's word that the box now on screen covers every damaged opening. */
+    fun confirmBox(covers: Boolean) {
+        val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
+        val scan = item.scan ?: return
+        val input = draft ?: item.input
+        if (covers && (!input.measured || !scan.needsBox(input))) return
+        save(item.copy(scan = scan.copy(boxed = if (covers) input.flaw else null), input = input))
+    }
+
     fun cloth(input: TapeInput) {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.hasSource && input.measured } ?: return
+        if (item.scan?.hold(input) != null) return
         runTask(R.string.live_save_error) {
-            val confirmed = item.revise(LiveStep.SIZE).copy(input = input)
+            val sized = input.copy(photo = item.scan?.photoCloth(input))
+            if (withContext(Dispatchers.Default) { LivePlanning.sheet(sized) } == null) {
+                studio.logSize(item.copy(input = sized), ClothSizeOutcome.REFUSED, "Cloth not squared for planning")
+                error = R.string.live_square
+                return@runTask
+            }
+            val confirmed = item.revise(LiveStep.SIZE).copy(input = sized)
             commit(confirmed)
             studio.logSize(confirmed, ClothSizeOutcome.CONFIRMED)
         }
@@ -491,10 +572,12 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
     fun plan(input: TapeInput) {
         val current = active?.takeIf { it.step == LiveStep.SIZE && it.hasSource } ?: return
         if (input.copy(values = current.input.values, alternate = current.input.alternate) != current.input) return
+        if (held(current)) return
         runTask(R.string.live_plan_error) {
             val draft = current.revise(LiveStep.SIZE).copy(input = input)
             commit(draft)
-            val options = LivePlanning.solve(input)
+            val solved = LivePlanning.solve(input)
+            val options = if (draft.basis == SizeBasis.ESTIMATE) solved.map { it.onEstimate() } else solved
             if (options.isEmpty()) {
                 error = R.string.live_sizes_error
                 return@runTask
@@ -517,22 +600,31 @@ internal class LiveOrders(app: Application, private val studio: StudioStore) : A
     private fun save(next: LiveTicket) = runTask(R.string.live_save_error) { commit(next) }
 
     fun choose(index: Int) {
-        if (index in layouts) active?.select(index)?.let(::save)
+        val item = active ?: return
+        if (index in layouts && !held(item)) item.select(index)?.let(::save)
     }
     fun respond(approved: Boolean) {
         val item = active ?: return
-        if (item.selection !in layouts) return
+        if (item.selection !in layouts || held(item)) return
         val next = item.decide(approved) ?: return
         runTask(R.string.live_save_error) { commit(next, refused = !approved) }
     }
     fun confirm() {
         val item = active ?: return
-        if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts) {
-            save(item.copy(step = LiveStep.MARK))
+        if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts && !held(item)) {
+            runTask(R.string.live_save_error) {
+                commit(item.copy(step = LiveStep.MARK))
+                val photographed = item.input.photo != null
+                // The guide says so on screen. Without an entry nobody could tell later why the cloth went unmarked.
+                if (photographed && withContext(Dispatchers.Default) { StudioMarker.marking(item) } == null) {
+                    studio.logSize(item, ClothSizeOutcome.REFUSED, "No safe tape marks on this photographed cloth")
+                }
+            }
         }
     }
     fun advance(delta: Int) {
         val item = active?.takeIf { it.step == LiveStep.MARK && it.approved != null } ?: return
+        if (held(item)) return
         val count = markingStepCount(item) ?: return
         val to = item.point + delta
         if (delta !in setOf(-1, 1) || to !in 0..count) return

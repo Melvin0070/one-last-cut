@@ -15,6 +15,24 @@ Each `OrderPlan` holds the order as written, then every other acceptable sleeve 
 | `GRID` | FITS, TOO TIGHT, NO FIT or NOT DECIDED, over every turn the template allows with pairs on one turn |
 | `JOIN` | FITS WITH ONE JOIN or NOT DECIDED, only after the plain order is proven not to fit |
 
+## Photographed cloth
+
+```kotlin
+val cloth = (squareCloth(measured) as ClothSquaring.Squared).cloth
+val chalk = (chalkFrame(cloth) as ChalkFraming.Ready).frame
+planner.plan(SquaredStock(cloth, guard, chalk), order)
+```
+
+| Step | Problem | What it can answer |
+|---|---|---|
+| 1 | Outer rectangle, size only | NO FIT |
+| 2 | Inner rectangle, with 3/5 of the time | FITS, after the exact check on the outline as measured |
+| 3 | Outer rectangle, with the rest | NO FIT from a completed search. Its layouts are never shown |
+
+Anything else is NOT DECIDED. `Decided.problem` is the outer problem for NO FIT and the inner one otherwise. The inner problem also keeps `ChalkFrame.reserve` clear, because its sides have to be chalked before marking (decision 0029). Pass `chalk = null` only when the sides are edges the tailor can touch. `replayFit` and `tapeGuide` take the same `SquaredStock` and repeat the check. Joins and the three advice functions below take a `PlanCloth` only.
+
+## Checks and advice
+
 Every fit is checked again exactly on the raw cut lines before it is returned. `replayFit` repeats that check on a stored fit. `minClearance` is the residual of solver spec section 5: an edge distance less that edge's guard, a neighbour distance less the piece gap.
 
 `longestSleeveThatFits`, `shortestLengthThatFits` and `conflictingPieces` say what would make a refused order fit. They take seconds, so callers run them on request.

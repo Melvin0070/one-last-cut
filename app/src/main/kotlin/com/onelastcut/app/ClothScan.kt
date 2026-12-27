@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.TagId
 import com.onelastcut.vision.capture.SurveyInput
@@ -43,6 +44,9 @@ internal const val SCAN_RANGE = "Table outside scan range. Use a tape."
 internal const val SCAN_UNCLEAR = "Edges unclear. Leave bare mat around all four sides."
 internal const val SCAN_BARE = "Leave more bare mat around the cloth."
 internal const val SCAN_HOLES = "Check for holes or uneven edges. Only plain rectangles are supported."
+internal const val SCAN_GAPS = "Too many openings to check one by one. Use a tape."
+internal const val SCAN_SQUARE = "Cloth too far from a rectangle to square. Use a tape."
+internal const val SCAN_CHALK = "Edges too uneven to chalk a rectangle from. Use a tape."
 internal const val SCAN_UNREADABLE = "Full-size photo unreadable. Nothing was measured. Retake or use a tape."
 
 /** [ESTIMATE] comes from [ClothScanner], which audits nothing. Scans saved before the audit existed read as that. */
@@ -62,9 +66,22 @@ internal data class ClothScan(
     val estimated: EstimateReason? = null,
     val refusal: Refused? = null,
     val audit: ScanAudit? = null,
+    /** What the tailor has to answer before this photo's cloth is used, with the answers so far. */
+    val skipped: List<ScanGap> = emptyList(),
+    /** Where the sized rectangle starts in the top view of [ScanGap.area]. Null when there is no size. */
+    val origin: PointUm? = null,
+    /** Set for an audited cloth, which is planned on its own outline. An estimate never has one. */
+    val outline: ScannedOutline? = null,
+    /** The planner's reason behind a [message] that refuses the cloth. */
+    val cause: String? = null,
+    /** The hand-drawn box the tailor confirmed as covering every damaged opening. */
+    val boxed: FlawBox? = null,
 ) {
     /** Turns corners found on the unrotated still to match the preview, which is rotated clockwise by [degrees]. */
-    fun turned(degrees: Int) = copy(corners = corners.map { it.turned(degrees) })
+    fun turned(degrees: Int) = copy(
+        corners = corners.map { it.turned(degrees) },
+        skipped = skipped.map { gap -> gap.copy(corners = gap.corners.map { it.turned(degrees) }) },
+    )
 
     fun applyTo(
         input: TapeInput,
@@ -168,12 +185,14 @@ internal object ClothScanner {
         if (shape.outer.any { it.x.value !in 30.0..(w * 0.5 - 30) || it.y.value !in 30.0..(height * 0.5 - 30) }) {
             return ClothScan(SCAN_BARE)
         }
-        val box = rectangularBounds(shape)
-            ?: return ClothScan(SCAN_HOLES)
-        val outline = project(box.map { ScanPoint(left + it.x, far - it.y) }, inverse)
+        if (shape.skipped.size > MAX_GAPS) return ClothScan(SCAN_GAPS)
+        fun onPhoto(points: List<ScanPoint>) = project(points.map { ScanPoint(left + it.x, far - it.y) }, inverse)
+            .map { ImageFraction(it.x / photo.width, it.y / photo.height) }
+        val gaps = shape.gaps(::onPhoto)
+        val box = rectangularBounds(shape) ?: return ClothScan(SCAN_HOLES, skipped = gaps)
         return ClothScan(
-            "Camera estimate", outline.map { ImageFraction(it.x / photo.width, it.y / photo.height) },
-            (box[1].x - box[0].x).toInt(), (box[2].y - box[1].y).toInt(), table,
+            "Camera estimate", onPhoto(box), (box[1].x - box[0].x).toInt(), (box[2].y - box[1].y).toInt(), table,
+            skipped = gaps, origin = box[0].um(),
         )
     }
 
@@ -194,6 +213,9 @@ internal object ClothScanner {
     }
 }
 
+/** How far the outer edges may lie outside the rectangle that sizes them. */
+internal const val MAX_INSET_MM = 5
+
 // The grain runs parallel to the marker rows. Take the inner limit of each edge, never an enclosing box.
 internal fun rectangularBounds(shape: ClassicMatResult.Outline): List<ScanPoint>? {
     val ring = shape.outer
@@ -213,7 +235,7 @@ internal fun rectangularBounds(shape: ClassicMatResult.Outline): List<ScanPoint>
         val my = (y + next.y.value) / 2
         inset = maxOf(inset, minOf(x - l, r - x, y - t, b - y), minOf(mx - l, r - mx, my - t, b - my))
     }
-    if (inset > 5) return null
+    if (inset > MAX_INSET_MM) return null
     return listOf(
         ScanPoint(l + inset, t + inset), ScanPoint(r - inset, t + inset),
         ScanPoint(r - inset, b - inset), ScanPoint(l + inset, b - inset),

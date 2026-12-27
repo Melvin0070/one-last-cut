@@ -8,6 +8,7 @@ import com.onelastcut.core.model.TapeUnit
 fun renderMarkingText(text: SpokenText): MarkingTextResult {
     val key = text.textKey
     if (key.startsWith("tape.")) return renderTapeText(text)
+    if (key.startsWith("chalk.")) return renderChalkText(text)
     if (key in pendingGuidance) return MarkingTextResult.PendingGuidance(key)
     val fields = when (key) {
         "mark.reference.flat_square" -> emptyList()

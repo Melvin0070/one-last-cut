@@ -14,4 +14,8 @@
     <string name="guide_refused">यह लेआउट इतना तंग है कि इसके निशान टेप पर सुरक्षित नहीं बैठते। वापस जाकर कपड़ा जाँचें और लेआउट फिर खोजें।</string>
     <string name="guide_keys">आवाज़ घटाने का बटन: अगला। आवाज़ बढ़ाने का बटन: दोहराएँ।</string>
     <string name="guide_piece_diagram">%1$s का चित्र। %2$s</string>
+    <string name="guide_chalk_heading">%1$s · कुल %3$d में से कदम %2$d</string>
+    <string name="guide_left_line">बाईं चॉक लाइन से, इंच</string>
+    <string name="guide_top_line">ऊपर की चॉक लाइन से, इंच</string>
+    <string name="guide_direction_chalk">हिस्सों के नाप दोनों चॉक लाइनों से लें, कपड़े के किनारों से कभी नहीं। कपड़े का ताना दाईं ओर रहे।</string>
 </resources>

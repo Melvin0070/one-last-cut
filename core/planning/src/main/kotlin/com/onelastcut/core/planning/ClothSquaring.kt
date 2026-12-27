@@ -33,12 +33,16 @@ data class MeasuredRing(val ring: PolygonUm, val uncertainty: List<Um>)
 /**
  * A cloth as read, in any one frame: usually the table frame of its photo. [grain] is the direction in that frame that
  * becomes cloth +x; its length does not matter, its sense does (one-way cloth runs along it). [flaws] are not grown.
+ *
+ * [avoid] are areas to keep clear whose true extent is not known, such as the box around a slit the tailor calls
+ * damage. Cloth may well be sound inside them, so they limit FITS and are never evidence for NO FIT.
  */
 data class MeasuredCloth(
     val outline: MeasuredRing,
     val holes: List<MeasuredRing>,
     val flaws: List<PolygonUm>,
     val grain: VecUm,
+    val avoid: List<MeasuredRing> = emptyList(),
 )
 
 sealed interface ClothMeasurement {
@@ -121,13 +125,16 @@ class SquaredCloth internal constructor(
     private val scaledCloth =
         PolygonRegionUm(measured.outline.ring * frame.d, measured.holes.map { it.ring * frame.d })
     private val scaledFlaws = measured.flaws.map { PolygonRegionUm(it * frame.d) }
+    private val scaledAvoid = measured.avoid.map { area ->
+        PolygonRegionUm(area.ring * frame.d) to area.uncertainty.maxOf { it.value }
+    }
     private val scaledEdges = (listOf(measured.outline) + measured.holes)
         .flatMap { (it.ring * frame.d).sides().zip(it.uncertainty) }
 
     /**
      * Whether a cut placed in the squared frame is safe on the cloth as measured: on the cloth, at least [guard] plus
-     * the edge's own uncertainty from every edge of the outline and holes, and at least [guard] from every flaw. Exact,
-     * and independent of the rectangles and of every approximation made to find them.
+     * the edge's own uncertainty from every edge of the outline and holes and from every area to avoid, and at least
+     * [guard] from every flaw. Exact, and independent of the rectangles and of every approximation made to find them.
      */
     fun clearsMeasuredCloth(cut: PolygonUm, guard: Um): Boolean {
         if (guard.value !in 0..GEOMETRY_LIMIT || !cut.vertices.all { it.isBounded() }) return false
@@ -141,7 +148,8 @@ class SquaredCloth internal constructor(
                 side.from.isAtLeast(distance, edge) && side.to.isAtLeast(distance, edge) &&
                     edge.from.isAtLeast(distance, side) && edge.to.isAtLeast(distance, side)
             }
-        } && scaledFlaws.all { it.isSeparatedFrom(placed, Um(guard.value * frame.d)) }
+        } && scaledFlaws.all { it.isSeparatedFrom(placed, Um(guard.value * frame.d)) } &&
+            scaledAvoid.all { (area, spread) -> area.isSeparatedFrom(placed, Um((guard.value + spread) * frame.d)) }
     }
 }
 
@@ -196,19 +204,23 @@ fun squareCloth(cloth: MeasuredCloth): ClothSquaring {
 }
 
 private fun MeasuredCloth.defect(): String? {
-    val boundaries = listOf(outline) + holes
+    val boundaries = listOf(outline) + holes + avoid
     val rings = boundaries.map { it.ring } + flaws
     return when {
         (grain.dx.value == 0L && grain.dy.value == 0L) || !PointUm(grain.dx, grain.dy).isBounded() ->
             "Invalid grain direction"
-        holes.size + flaws.size > MAX_OBSTACLES -> "Too many cloth obstructions"
+        holes.size + flaws.size + avoid.size > MAX_OBSTACLES -> "Too many cloth obstructions"
         rings.any { ring -> ring.vertices.size !in 3..MAX_RING || !ring.vertices.all { it.isBounded() } } ->
             "Invalid cloth, hole or flaw outline"
         boundaries.any { it.uncertainty.size != it.ring.vertices.size } ||
             boundaries.any { ring -> ring.uncertainty.any { it.value !in 0..GEOMETRY_LIMIT } } ->
             "Invalid edge uncertainty"
         !PolygonRegionUm(outline.ring, holes.map { it.ring }).isSimpleRegion() ||
-            flaws.any { !PolygonRegionUm(it).isSimpleRegion() } -> "Invalid cloth, hole or flaw outline"
+            (
+                flaws + avoid.map {
+                    it.ring
+                }
+                ).any { !PolygonRegionUm(it).isSimpleRegion() } -> "Invalid cloth, hole or flaw outline"
         else -> null
     }
 }
@@ -220,6 +232,7 @@ private fun MeasuredCloth.snapshot(): MeasuredCloth {
         holes.map { it.frozen() }.foldFrozenList(),
         flaws.map { it.foldSnapshot() }.foldFrozenList(),
         grain,
+        avoid.map { it.frozen() }.foldFrozenList(),
     )
 }
 

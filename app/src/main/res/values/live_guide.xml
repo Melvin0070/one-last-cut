@@ -14,4 +14,8 @@
     <string name="guide_refused">This layout cannot be marked safely with a tape. Go back, check the cloth and find a layout again.</string>
     <string name="guide_keys">Volume down: next. Volume up: repeat.</string>
     <string name="guide_piece_diagram">Drawing of the %1$s. %2$s</string>
+    <string name="guide_chalk_heading">%1$s · Step %2$d of %3$d</string>
+    <string name="guide_left_line">From left chalk line, inches</string>
+    <string name="guide_top_line">From top chalk line, inches</string>
+    <string name="guide_direction_chalk">Measure the pieces from the two chalk lines, never from the cloth’s edges. Grain runs to the right.</string>
 </resources>

@@ -8,7 +8,7 @@ import com.onelastcut.core.planning.PlanOutcome
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal enum class LiveDecision { ROWS, GRID, SHORT, NARROW, AREA, DRAFT, NO_FIT, TIGHT, UNKNOWN }
+internal enum class LiveDecision { ROWS, GRID, SHORT, NARROW, AREA, DRAFT, NO_FIT, TIGHT, UNKNOWN, ESTIMATE, BOXED }
 
 internal fun gridDecision(result: Verdict): LiveDecision = when (OptionBoardPresenter.tone(result)) {
     VerdictTone.NO_FIT -> LiveDecision.NO_FIT
@@ -22,17 +22,20 @@ internal fun missDecision(miss: PlanOutcome.Decided): Pair<LiveDecision, Long> {
     val decision = gridDecision(verdict)
     if (decision != LiveDecision.NO_FIT || verdict !is Verdict.NoFit) return decision to 0L
     val cloth = miss.problem.cloth.vertices
+    // The outer rectangle of a photographed cloth does not start at zero.
+    val long = cloth.maxOf { it.x.value } - cloth.minOf { it.x.value }
+    val wide = cloth.maxOf { it.y.value } - cloth.minOf { it.y.value }
     return when (val short = verdict.diagnostics.firstOrNull()) {
         is Shortfall.PieceTooLarge -> {
             val across = short.needs.height.value - short.largestClear.height.value
             val along = short.needs.width.value - short.largestClear.width.value
             if (across > 0) {
-                LiveDecision.NARROW to wholeMm(cloth.maxOf { it.y.value } + across)
+                LiveDecision.NARROW to wholeMm(wide + across)
             } else {
-                LiveDecision.SHORT to wholeMm(cloth.maxOf { it.x.value } + along)
+                LiveDecision.SHORT to wholeMm(long + along)
             }
         }
-        is Shortfall.Area -> LiveDecision.AREA to wholeMm(cloth.maxOf { it.x.value } + short.shortLength.value)
+        is Shortfall.Area -> LiveDecision.AREA to wholeMm(long + short.shortLength.value)
         else -> decision to 0L
     }
 }
@@ -46,7 +49,7 @@ internal fun LiveOption.statusText(): String = stringResource(
         LiveDecision.SHORT, LiveDecision.NARROW, LiveDecision.AREA, LiveDecision.NO_FIT -> R.string.live_no_fit
         LiveDecision.TIGHT -> R.string.live_tight
         LiveDecision.DRAFT -> R.string.live_check_size
-        LiveDecision.UNKNOWN -> R.string.live_undecided
+        LiveDecision.UNKNOWN, LiveDecision.ESTIMATE, LiveDecision.BOXED -> R.string.live_undecided
     },
 )
 
@@ -63,4 +66,6 @@ internal fun LiveOption.adviceText(): String = when (decision) {
     LiveDecision.NO_FIT -> stringResource(R.string.live_none)
     LiveDecision.TIGHT -> stringResource(R.string.live_try_smaller)
     LiveDecision.UNKNOWN -> stringResource(R.string.live_retry)
+    LiveDecision.ESTIMATE -> stringResource(R.string.live_estimate_miss)
+    LiveDecision.BOXED -> stringResource(R.string.live_boxed_miss)
 }

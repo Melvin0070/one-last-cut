@@ -15,8 +15,9 @@ private const val LONG_SIDE_PX = 1200f
  * order's record, not a capture of the screen.
  */
 internal fun layoutImage(input: TapeInput, shapes: List<Outline>): Bytes {
-    val length = input.length.toInt()
-    val width = input.width.toInt()
+    val sheet = checkNotNull(LivePlanning.sheet(input))
+    val length = sheet.length.value / 1000f
+    val width = sheet.width.value / 1000f
     val scale = LONG_SIDE_PX / maxOf(length, width)
     val image = Bitmap.createBitmap(
         (length * scale).toInt().coerceAtLeast(1), (width * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888,
@@ -41,8 +42,7 @@ internal fun layoutImage(input: TapeInput, shapes: List<Outline>): Bytes {
         canvas.drawPath(path, line)
     }
     for (shape in shapes) draw(shape.outline.vertices.map { it.x.value to it.y.value }, filled = true)
-    val excluded = input.flaw?.buffered(input.length, input.width)
-    if (excluded != null) draw(excluded.vertices.map { it.x.value to it.y.value }, filled = false)
+    for (area in sheet.avoid) draw(area.vertices.map { it.x.value to it.y.value }, filled = false)
     val out = ByteArrayOutputStream()
     check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
     image.recycle()

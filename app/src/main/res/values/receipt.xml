@@ -14,10 +14,13 @@
     <string name="receipt_cloth">Grain %1$s mm × width %2$s mm · Single layer</string>
     <string name="receipt_orientation">Grain runs to the right · Diagram only</string>
     <string name="receipt_manual">Manual dimensions confirmed by the tailor</string>
-    <string name="receipt_scan">Camera estimate confirmed by the tailor</string>
+    <string name="receipt_scan">Photo estimate, not audited · Confirmed by the tailor</string>
     <string name="receipt_corrected">Camera estimate corrected by the tailor</string>
     <string name="receipt_basis">Checked on entered sizes · %1$s mm edge margin · %2$s mm gap</string>
     <string name="receipt_check">Check the cloth and pattern before cutting.</string>
     <string name="receipt_limit">This records a tap and the phone clock. Identity is unverified.</string>
     <string name="receipt_compare">Compare the plan and code with the order in One Last Cut.</string>
+    <string name="receipt_audited">Audited photo confirmed by the tailor · Accuracy not measured</string>
+    <string name="receipt_basis_estimate">Checked on a photo estimate, not audited · %1$s mm edge margin · %2$s mm gap</string>
+    <string name="receipt_basis_audited">Checked on the photographed outline · %1$s mm edge margin · %2$s mm gap</string>
 </resources>

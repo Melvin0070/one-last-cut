@@ -25,16 +25,18 @@ internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioRec
     if (LivePlanning.replay(ticket.input, option) != shapes) return null
     val input = ticket.input
     val original = quarterInput(input.values.getValue(OrderField.SLEEVE_LENGTH))?.text ?: return null
-    val source = when {
-        ticket.scan?.grain == null -> R.string.receipt_manual
-        ticket.scan.applyTo(input) == input -> R.string.receipt_scan
-        else -> R.string.receipt_corrected
-    }
+    val sheet = LivePlanning.sheet(input) ?: return null
     val key = buildString {
         appendLine("studio-v1|${ticket.id}|$approved|${ticket.photo?.hash}")
         appendLine("${input.length}|${input.width}|$original|${option.sleeve}")
         appendLine("${basis.guard.value}|${basis.pieceGap.value}")
         input.flaw?.let { appendLine("exclude|${it.left}|${it.right}|${it.top}|${it.bottom}|10") }
+        input.photo?.let { photo ->
+            photo.outline?.let {
+                appendLine("outline|${it.uncertainty.value}|${it.guard.value}|${it.outer}|${it.holes}")
+            }
+            for (area in photo.avoid) appendLine("avoid|$area")
+        }
         for (piece in shapes) {
             append(piece.id)
             for (point in piece.outline.vertices) append("|${point.x.value},${point.y.value}")
@@ -45,7 +47,7 @@ internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioRec
         .toHexString().take(12).uppercase().chunked(4).joinToString("-")
     return StudioReceipt(
         code, approved, option.sleeve, original, input.length, input.width,
-        source, basis.guard, basis.pieceGap, shapes, input.flaw,
+        ticket.basis, basis.guard, basis.pieceGap, shapes, input.flaw, sheet,
     )
 }
 
@@ -56,11 +58,12 @@ internal class StudioReceipt(
     private val original: String,
     private val length: String,
     private val width: String,
-    private val source: Int,
+    private val basis: SizeBasis,
     private val guard: Um,
     private val gap: Um,
     private val shapes: List<Outline>,
     private val flaw: FlawBox?,
+    private val sheet: PlanSheet,
 ) {
     internal data class Line(val text: String, val y: Float, val size: Float = 11f, val bold: Boolean = false)
 
@@ -74,6 +77,17 @@ internal class StudioReceipt(
         } else {
             getString(R.string.receipt_change, original, sleeve)
         }
+        val source = when (basis) {
+            SizeBasis.TAPE -> R.string.receipt_manual
+            SizeBasis.ESTIMATE -> R.string.receipt_scan
+            SizeBasis.CORRECTED -> R.string.receipt_corrected
+            SizeBasis.AUDITED -> R.string.receipt_audited
+        }
+        val checked = when (basis) {
+            SizeBasis.TAPE, SizeBasis.CORRECTED -> R.string.receipt_basis
+            SizeBasis.ESTIMATE -> R.string.receipt_basis_estimate
+            SizeBasis.AUDITED -> R.string.receipt_basis_audited
+        }
         listOf(
             Line("One Last Cut · $version", 39f, 12f, true),
             Line(getString(R.string.receipt_title), 71f, 23f, true),
@@ -83,7 +97,7 @@ internal class StudioReceipt(
             Line(getString(R.string.receipt_cloth, length, width), 179f, 12f, true),
             Line(getString(R.string.receipt_orientation), 410f),
             Line(getString(source), 428f),
-            Line(getString(R.string.receipt_basis, mm(guard), mm(gap)), 446f),
+            Line(getString(checked, mm(guard), mm(gap)), 446f),
             Line(getString(R.string.receipt_check), 473f, 12f, true),
             Line(getString(R.string.receipt_code, code), 516f, 14f, true),
             Line(getString(R.string.receipt_compare), 538f),
@@ -107,22 +121,23 @@ internal class StudioReceipt(
             canvas.drawText(line.text, 28f, line.y, paint)
         }
 
-        val scale = minOf(356f / length.toInt().toFloat(), 193f / width.toInt().toFloat()) / 1000f
-        val left = 210f - length.toInt().toFloat() * 500f * scale
-        val top = 292f - width.toInt().toFloat() * 500f * scale
+        val scale = minOf(356f / sheet.length.value, 193f / sheet.width.value)
+        val left = 210f - sheet.length.value * scale / 2
+        val top = 292f - sheet.width.value * scale / 2
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 0.8f
         canvas.drawRect(left, top, 420f - left, 584f - top, paint)
-        flaw?.let { box ->
-            val points = checkNotNull(box.buffered(length, width)).vertices
-            val x0 = left + points[0].x.value * scale
-            val y0 = top + points[0].y.value * scale
-            val x1 = left + points[2].x.value * scale
-            val y1 = top + points[2].y.value * scale
+        for (area in sheet.avoid) {
+            val x0 = left + area.vertices.minOf { it.x.value } * scale
+            val y0 = top + area.vertices.minOf { it.y.value } * scale
+            val x1 = left + area.vertices.maxOf { it.x.value } * scale
+            val y1 = top + area.vertices.maxOf { it.y.value } * scale
             paint.color = 0xff9c3220.toInt()
             canvas.drawRect(x0, y0, x1, y1, paint)
             canvas.drawLine(x0, y0, x1, y1, paint)
             canvas.drawLine(x1, y0, x0, y1, paint)
+        }
+        flaw?.let { box ->
             paint.style = Paint.Style.FILL
             paint.textSize = 9f
             val label = context.getString(R.string.live_excluded, box.left, box.right, box.top, box.bottom)
