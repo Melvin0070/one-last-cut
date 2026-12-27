@@ -30,6 +30,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0022 | Spoken steps from clips the team records; system text-to-speech as the fallback | Accepted; recording waits for the Hindi number words |
 | 0023 | Navigation 3 for screens; the CameraX Compose viewfinder for the live view | Accepted |
 | 0024 | QR codes drawn with OpenCV's encoder, not a QR library | Proposed until it round-trips on a phone |
+| 0027 | A nearly rectangular cloth is squared to its grain: an inner rectangle for FITS, an outer one for NO FIT | Proposed 27 Dec 2026, awaiting team |
 
 ---
 
@@ -236,3 +237,20 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 - **Why.** One fewer dependency to credit and to check for 16 KB alignment, and no second implementation of something we already ship.
 - **Consequences.** OpenCV does not run in JVM unit tests, so the check is an instrumented test: encode, decode the image with OpenCV's `QRCodeDetector` and a phone's camera app, and compare the text. If either fails, `com.google.zxing:core` (Apache-2.0, pure Java, no dependencies) is added instead.
 - **Revisit when.** The instrumented test fails, or the card needs a code type OpenCV cannot draw.
+
+## 0027 Square a nearly rectangular cloth, with its error charged to the cloth
+
+Proposed 27 Dec 2026, awaiting team.
+
+- **Context.** A photographed outline is a little turned, a little out of square and ragged. The board planner and the fold search accept only an exact rectangle on the axes with a corner at the origin, and a border rule needs the hem depth to the micrometre, so a real cloth is normally refused (audit of 27 Dec, D7).
+- **Decision.**
+  1. **Two rectangles.** The outline is turned so that the confirmed grain is x. Every outline edge, grown by its own uncertainty, is treated as doubtful. The *inner* rectangle is the largest one square to the grain that avoids all doubtful cloth; the *outer* rectangle contains all of it. The real cloth, wherever its edges are within their uncertainty, contains the inner rectangle and lies in the outer one.
+  2. **FITS comes only from the inner rectangle**, with the base guard on all four sides, and only after an exact check on the cloth as measured: each cut lies on the original outline, at least the base guard plus that edge's uncertainty from every edge of the outline and holes, and at least the base guard from every flaw. The turn uses a rational rotation (`c² + s² = d²` in whole numbers), so this check rounds nothing.
+  3. **NO FIT comes only from the outer rectangle**, by the completed generous search of 0008. A miss on the inner rectangle proves nothing about the real cloth: it reads NOT DECIDED, "too tight on the squared cloth". Only when squaring gave up nothing do the ordinary answers apply.
+  4. **Holes and flaws.** For FITS they are grown by the guard, their uncertainty and the rounding. For NO FIT each is replaced by a box certainly inside it, and ignored when there is none.
+  5. **Refusal.** Squaring refuses when the inner rectangle would lose more than 50 mm† along any side, or an eighth of the cloth's size on small pieces. An L-shape or a deep notch needs the general outline. A refusal is not a verdict.
+  6. **Borders.** The hem depth may differ from the stated one by the uncertainty of the cloth edge it is measured from, up to 3 mm† (the print-match tolerance). The hem must then stay that far clear of the band's edges.
+  7. **Folds** use the inner rectangle, with holes and flaws boxed square to the grain. The result passes the same exact check.
+- **Why sound.** A cut that keeps the guard from the inner rectangle's sides has a guard-wide margin that lies wholly inside the real cloth, so it keeps the guard from the real edge. The exact check does not depend on how the rectangle was found. In the other direction, any layout safe on the real cloth is also safe on the outer rectangle, so proving there is none there proves it for the real cloth.
+- **Consequences.** Every error costs cloth: about the slant plus twice the uncertainty along each side. Some orders that a general outline could fit read NOT DECIDED. The assumption is that each real edge is within its stated uncertainty and that the cloth lies flat; neither is checked here. The rectangle's sides are not edges the tailor can touch, so marking must chalk them first or convert the distances. The same holds for a fold crease. Border bands and print repeats are not yet carried into the squared frame, so a cloth with either is refused by the record adapter.
+- **Revisit when.** Measured edge uncertainties exist, real cloths are refused at 50 mm, or the solver handles tilted outlines quickly enough to search the real one.

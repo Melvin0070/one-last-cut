@@ -57,6 +57,28 @@ class OracleTest(unittest.TestCase):
         problem["grid_origin_um"] = [1, 0]
         self.assertEqual(decide(problem).placements[0].x_um, 1)
 
+    def test_cloth_that_slides_sideways_bounds_the_squared_rectangles(self):
+        # The cloth of SquaredPlanningTest: 200 mm deep everywhere, 20 mm out of square, read to 1 mm.
+        # The 5 mm guard and that 1 mm make 6 mm. The grid starts at the inner rectangle's corner.
+        def sliding(pieces, **options):
+            return {"version": 1, "grid_um": 5_000, "grid_origin_um": [1_000, 21_000],
+                    "cloth": [[0, 0], [600_000, 20_000], [600_000, 220_000], [0, 200_000]],
+                    "boundary_guard_um": 6_000, "piece_gap_um": 3_000, "pieces": pieces, **options}
+
+        # Two 178 mm panels fit only one lower than the other, so a miss on the 178 mm deep inner
+        # rectangle, which also needs its guard, is not a proof.
+        staggered = decide(sliding([piece("left", 100_000, 178_000),
+                                    piece("right", 100_000, 178_000)]))
+        self.assertEqual(staggered.verdict, "fits_intact")
+        self.assertLess(staggered.placements[0].y_um, staggered.placements[1].y_um)
+        # The layout the app returns, alone on the lattice, is safe on the measured cloth.
+        chosen = sliding([piece("panel", 400_000, 150_000)],
+                         grid_um=10_000_000, grid_origin_um=[11_000, 31_000])
+        self.assertEqual(decide(chosen).verdict, "fits_intact")
+        # 230 mm is deeper than the cloth is anywhere.
+        self.assertEqual(decide(sliding([piece("tall", 100_000, 230_000)])).verdict,
+                         "no_fit_on_grid")
+
     def test_turns_use_local_origin_not_normalized_bounds(self):
         result = decide(case(10, 20, [piece("p", 20, 10, [0, 90])]))
         p, = result.placements
