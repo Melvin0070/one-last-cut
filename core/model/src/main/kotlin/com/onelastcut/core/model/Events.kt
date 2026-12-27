@@ -28,6 +28,13 @@ enum class EventType {
     STALE_PLAN_REFUSED,
     ORDER_COMPLETED,
     ORDER_STOPPED,
+
+    /** The cloth size came from a tape or an unsurveyed photo, not a surveyed one (decision 0026). */
+    MANUAL_INTAKE,
+    MARKING_PROGRESSED,
+
+    /** First event of an order that was saved before the store held it. */
+    ORDER_IMPORTED,
 }
 
 /**

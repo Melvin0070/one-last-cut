@@ -40,6 +40,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -95,6 +96,11 @@ internal fun openOrderStore(
 )
 
 /**
+ * One committed step with its payload, hashes filled in. Not evidence that the chain verifies.
+ */
+data class RecordedEvent(val event: OrderEvent, val payload: Payload)
+
+/**
  * [OrderStore] on Room and content-addressed files (06 §2 to §9). Each event's payload and body are canonical JSON
  * (06 §5); `payloadHash` and `eventHash` are SHA-256 of those exact bytes, and the body carries the previous
  * `eventHash`, so `verify` detects any edited payload, body, link, missing step or (in deep mode) document.
@@ -128,21 +134,70 @@ class RoomOrderStore internal constructor(
         id
     }
 
+    /**
+     * Opens an order that was saved before the store held it. It keeps its old id, so a second import of the same order
+     * throws instead of making a copy.
+     */
+    suspend fun openImported(id: OrderId, imported: EventDraft): Appended = lock.withLock {
+        check(imported.type == EventType.ORDER_IMPORTED) { "An import opens with ORDER_IMPORTED, not ${imported.type}" }
+        require(UUID.fromString(id.value).toString() == id.value) { "An order id is a UUID" }
+        check(dao.order(id.value) == null) { "Order $id is already in the store" }
+        add(id, null, emptyList(), imported)
+    }
+
+    /** Every step in order, or null when the stored steps do not decode or do not follow one another. */
+    suspend fun history(orderId: OrderId): List<RecordedEvent>? {
+        val rows = dao.events(orderId.value)
+        val steps = decoded(orderId, rows)
+        if (steps.isEmpty() || steps.size != rows.size) return null
+        val replay = replayOrder(orderId, steps.map { ReplayInput(it.event, it.payload) })
+        if (replay is ReplayResult.Rejected) return null
+        return steps.map { RecordedEvent(it.event, it.payload) }
+    }
+
+    /** Input typed but not yet committed as a step. It outlives the process, is never hashed and goes with the order. */
+    suspend fun draft(orderId: OrderId): String? = dao.draft(orderId.value)
+
+    suspend fun setDraft(orderId: OrderId, json: String?, at: Instant): Unit = lock.withLock {
+        checkNotNull(dao.order(orderId.value)) { "No order $orderId" }
+        if (json == null) {
+            dao.deleteDraft(orderId.value)
+        } else {
+            dao.putDraft(StoreDraftRow(orderId.value, json, at.toEpochMilliseconds()))
+        }
+    }
+
     override suspend fun append(orderId: OrderId, draft: EventDraft): Appended = lock.withLock {
         val order = checkNotNull(dao.order(orderId.value)) { "No order $orderId" }
-        val history = history(orderId)
+        val history = committed(orderId)
         check(history.size == order.headSeq + 1) { "Order $orderId does not match its head; verify it" }
         add(orderId, order, history, draft)
     }
 
     override suspend fun delete(orderId: OrderId) = lock.withLock {
         val order = dao.order(orderId.value) ?: return@withLock
-        dao.deleteOrder(order.orderId)
+        remove(listOf(order), "ONE")
+    }
+
+    /** One transaction for every order, then their files. Each leaves a receipt that names no customer. */
+    suspend fun deleteAll() = lock.withLock {
+        remove(dao.orders(), "ALL")
+        withContext(Dispatchers.IO) {
+            removeTree(ordersDir())
+            removeTree(cacheDir.toPath().resolve("previews"))
+            removeTree(cacheDir.toPath().resolve("exports"))
+        }
+    }
+
+    private suspend fun remove(orders: List<StoreOrderRow>, scope: String) {
+        dao.deleteOrders(orders, scope, Clock.System.now().toEpochMilliseconds())
         database.useWriterConnection { it.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { query -> query.step() } }
         withContext(Dispatchers.IO) {
-            removeTree(ordersDir().resolve(order.orderId))
-            removeTree(cacheDir.toPath().resolve("previews").resolve(order.orderId))
-            removeTree(cacheDir.toPath().resolve("exports").resolve(order.orderNo.toString()))
+            for (order in orders) {
+                removeTree(ordersDir().resolve(order.orderId))
+                removeTree(cacheDir.toPath().resolve("previews").resolve(order.orderId))
+                removeTree(cacheDir.toPath().resolve("exports").resolve(order.orderNo.toString()))
+            }
         }
         changes.update { it + 1 }
     }
@@ -162,7 +217,7 @@ class RoomOrderStore internal constructor(
 
     override suspend fun cardDoc(orderId: OrderId, forSeq: Int): CardDoc {
         val order = checkNotNull(dao.order(orderId.value)) { "No order $orderId" }
-        return card(order, history(orderId), forSeq, shopName(), printedLabel(order))
+        return card(order, committed(orderId), forSeq, shopName(), printedLabel(order))
     }
 
     override fun orders(): Flow<List<OrderSummary>> = changes.map { dao.orders().map(::summary) }
@@ -313,7 +368,9 @@ class RoomOrderStore internal constructor(
             is Payload.RefusedByCustomer -> payload.copy(keyLevel = KeyLevel.NONE)
             is Payload.OrderCompleted -> payload.copy(keyLevel = KeyLevel.NONE)
             is Payload.OrderStopped -> payload.copy(keyLevel = KeyLevel.NONE)
-            is Payload.FlawAdded, is Payload.OrderEntered -> payload
+            is Payload.ManualIntake -> payload.copy(refs = refs)
+            is Payload.OrderImported -> payload.copy(refs = refs)
+            is Payload.FlawAdded, is Payload.OrderEntered, is Payload.MarkingProgressed -> payload
         }
 
     /** Null leaves the board unacceptable to replay, which needs both refs and an order entry. */
@@ -344,7 +401,11 @@ class RoomOrderStore internal constructor(
         }
         val upTo = history.take(forSeq + 1)
         val chosen = upTo.lastOrNull { it.payload is Payload.OptionChosen }?.payload as? Payload.OptionChosen
-        val flaws = upTo.mapNotNull { (it.payload as? Payload.FlawAdded)?.takeIf { f -> f.phase == FlawPhase.INTAKE } }
+        // A manual intake replaces the cloth, so flaws noted on an earlier one are not this cloth's.
+        val intakeAt = upTo.indexOfLast { it.payload is Payload.ManualIntake }
+        val manual = upTo.getOrNull(intakeAt)?.payload as? Payload.ManualIntake
+        val flaws = upTo.drop(intakeAt + 1).map { it.payload }.filterIsInstance<Payload.FlawAdded>()
+            .filter { it.phase == FlawPhase.INTAKE }
         val p = target.payload
         val image = when (p) {
             is Payload.ApprovalShown -> p.refs[BlobRole.IMAGE]
@@ -361,6 +422,11 @@ class RoomOrderStore internal constructor(
         val bytes = Canon.write(
             buildJsonObject {
                 put("av", target.body.appVersion)
+                manual?.let {
+                    put("clothLengthUm", it.length.value)
+                    put("clothSizeSource", it.source.name)
+                    put("clothWidthUm", it.width.value)
+                }
                 put("eventHash", target.event.eventHash.hex)
                 put("eventType", target.event.type.name)
                 image?.let { put("imageHash", it.hex) }
@@ -453,7 +519,7 @@ class RoomOrderStore internal constructor(
     }
 
     /** Throws for an order whose committed rows no longer decode; appending to it would extend a broken chain. */
-    private suspend fun history(orderId: OrderId): List<Stored> {
+    private suspend fun committed(orderId: OrderId): List<Stored> {
         val rows = dao.events(orderId.value)
         val decoded = decoded(orderId, rows)
         check(decoded.size == rows.size) { "Order $orderId is damaged at step ${decoded.size}; verify it" }

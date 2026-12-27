@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.onelastcut.core.model.ClothSizeOutcome
 import com.onelastcut.vision.capture.CameraJpeg
 import java.io.File
 import java.io.IOException
@@ -95,6 +96,7 @@ internal fun scanSample(width: Int, height: Int): Int {
     return sample
 }
 
+// Working photos for the studio, and the order files from before the store held orders (see StudioStore).
 // A manual tape order has no calibrated survey or homography. Never forge an INTAKE_CAPTURED event.
 internal class TicketFiles(
     private val root: File,
@@ -111,13 +113,47 @@ internal class TicketFiles(
     }
     private fun file(id: String) = AtomicFile(File(folder(id), "order.json"))
 
+    /** Folders that still hold an order file. AtomicFile may have left only its new or backup copy. */
+    fun savedIds(): List<String> = root.listFiles().orEmpty()
+        .filter { dir -> dir.isDirectory && dir.list().orEmpty().any { it.startsWith("order.json") } }
+        .map { it.name }
+
+    fun savedBytes(id: String): ByteArray = file(id).readFully()
+
+    fun decode(id: String, data: ByteArray): LiveTicket {
+        val item = json.decodeFromString<LiveTicket>(data.decodeToString())
+        check(item.id == id && !item.practice)
+        return item
+    }
+
+    /** Drops an imported order's file and keeps its photo, which the studio still shows and rescans. */
+    fun removeSaved(id: String) {
+        file(id).delete()
+        check(id !in savedIds())
+    }
+
+    /** An interrupted deletion can leave a photo behind without its order. */
+    fun removeOrphans(known: Set<String>) {
+        for (dir in root.listFiles().orEmpty()) if (dir.name !in known) dir.deleteRecursively()
+    }
+
+    fun deleteFolder(name: String) {
+        val dir = File(root, name)
+        check(dir.canonicalFile.parentFile == root.canonicalFile)
+        check(dir.deleteRecursively())
+    }
+
+    fun delete(ticket: LiveTicket) = deleteFolder(ticket.id)
+
+    fun deleteEverything() {
+        check(root.deleteRecursively())
+    }
+
+    fun photo(ticket: LiveTicket): File = verified(ticket)
+
     fun list(onUnreadable: () -> Unit): List<LiveTicket> = root.listFiles().orEmpty()
         .filter { it.isDirectory }.mapNotNull { dir ->
-            runCatching {
-                val item = json.decodeFromString<LiveTicket>(file(dir.name).readFully().decodeToString())
-                check(item.id == dir.name && !item.practice)
-                item
-            }.getOrElse {
+            runCatching { decode(dir.name, savedBytes(dir.name)) }.getOrElse {
                 onUnreadable()
                 null
             }
@@ -140,9 +176,6 @@ internal class TicketFiles(
             out.failWrite(stream)
             throw e
         }
-    }
-    fun delete(ticket: LiveTicket) {
-        check(folder(ticket.id).deleteRecursively())
     }
 
     private fun original(ticket: LiveTicket): File {
@@ -239,13 +272,20 @@ internal class TicketFiles(
     }
 }
 
-internal class LiveOrders(app: Application) : AndroidViewModel(app) {
+internal class LiveOrders(app: Application, private val studio: StudioStore) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, (app as OneLastCutApp).studio)
+
     private val setup = AtomicFile(File(app.noBackupFilesDir, "scan-table.json"))
     var table by mutableStateOf<ScanTable?>(null)
         private set
     private val files = TicketFiles(File(app.noBackupFilesDir, "tape-orders"))
     var orders by mutableStateOf(emptyList<LiveTicket>())
         private set
+    var unreadable by mutableStateOf(emptyList<UnreadableOrder>())
+        private set
+    var approvalsToRepeat by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    val logFailures get() = studio.logFailures
     var active by mutableStateOf<LiveTicket?>(null)
         private set
     var preview by mutableStateOf<Bitmap?>(null)
@@ -298,9 +338,11 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
         }
-        var unreadable = false
-        orders = withContext(Dispatchers.IO) { files.list { unreadable = true } }
-        if (unreadable) error = R.string.live_missing
+        val saved = studio.load()
+        orders = saved.tickets
+        unreadable = saved.unreadable
+        approvalsToRepeat += saved.approvalsToRepeat
+        if (saved.unreadable.isNotEmpty()) error = R.string.live_missing
     }
 
     fun configure(value: ScanTable?, done: () -> Unit) = runTask(R.string.live_settings_error) {
@@ -324,15 +366,20 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         done()
     }
 
-    private suspend fun commit(next: LiveTicket) {
+    private suspend fun commit(next: LiveTicket, refused: Boolean = false) {
         val session = checkSession
+        var saved = next
         if (!next.practice) {
-            withContext(Dispatchers.IO) { files.save(next) }
-            orders = (orders.filterNot { it.id == next.id } + next).sortedByDescending { it.created }
+            if (orders.any { it.id == next.id }) studio.save(next, refused) else saved = studio.create(next)
+            orders = (orders.filterNot { it.id == saved.id } + saved).sortedByDescending { it.created }
         }
         draft = null
-        active = next.afterSave(paused, session, checkSession)
+        active = saved.afterSave(paused, session, checkSession)
     }
+
+    private fun logScan(ticket: LiveTicket) = studio.logSize(
+        ticket, if (ticket.scan?.grain == null) ClothSizeOutcome.REFUSED else ClothSizeOutcome.ESTIMATED,
+    )
 
     fun practice() {
         if (busy || active != null) return
@@ -357,6 +404,10 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(ticket: LiveTicket) = runTask(R.string.live_verify_error) {
+        if (!studio.intact(ticket.id)) {
+            error = R.string.studio_chain_broken
+            return@runTask
+        }
         val image = withContext(Dispatchers.IO) { if (ticket.photo != null) files.preview(ticket) else null }
         val verified = verify(ticket)
         check(if (ticket.step == LiveStep.PHOTO) !ticket.tapeOnly else ticket.hasSource)
@@ -377,7 +428,10 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
 
     fun switchToTape() {
         val ticket = active?.takeIf { it.step == LiveStep.PHOTO && it.photo == null && it.consentAt != null } ?: return
-        save(ticket.revise(LiveStep.CLOTH).copy(tapeOnly = true))
+        runTask(R.string.live_save_error) {
+            commit(ticket.revise(LiveStep.CLOTH).copy(tapeOnly = true))
+            studio.logSize(ticket, ClothSizeOutcome.SWITCHED_TO_TAPE)
+        }
     }
 
     fun capture(image: CameraJpeg) {
@@ -391,7 +445,9 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
                 throw failure
             }
             // Once an atomic replacement starts, a readback failure does not imply the old record survived.
-            commit(next.copy(scan = result, input = result.applyTo(next.input)))
+            val read = next.copy(scan = result, input = result.applyTo(next.input))
+            commit(read)
+            logScan(read)
             preview = picture
             withContext(Dispatchers.IO) { files.removePrevious(old) }
         }
@@ -404,13 +460,19 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
             val input = draft ?: item.input
             val stale = item.scan?.grain != null && item.scan.applyTo(input) == input
             val revised = if (result.grain != null || stale) result.applyTo(input) else input
-            commit(item.copy(scan = result, input = revised))
+            val read = item.copy(scan = result, input = revised)
+            commit(read)
+            logScan(read)
         }
     }
 
     fun cloth(input: TapeInput) {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.hasSource && input.measured } ?: return
-        save(item.revise(LiveStep.SIZE).copy(input = input))
+        runTask(R.string.live_save_error) {
+            val confirmed = item.revise(LiveStep.SIZE).copy(input = input)
+            commit(confirmed)
+            studio.logSize(confirmed, ClothSizeOutcome.CONFIRMED)
+        }
     }
 
     fun plan(input: TapeInput) {
@@ -446,7 +508,9 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
     }
     fun respond(approved: Boolean) {
         val item = active ?: return
-        if (item.selection in layouts) item.decide(approved)?.let(::save)
+        if (item.selection !in layouts) return
+        val next = item.decide(approved) ?: return
+        runTask(R.string.live_save_error) { commit(next, refused = !approved) }
     }
     fun confirm() {
         val item = active ?: return
@@ -472,7 +536,8 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
             LiveStep.CLOTH -> if (item.tapeOnly) home() else save(item.revise(LiveStep.PHOTO))
             LiveStep.SIZE -> save(item.revise(LiveStep.CLOTH).copy(input = draft ?: item.input))
             LiveStep.LAYOUT -> save(item.revise(LiveStep.SIZE))
-            LiveStep.CUSTOMER -> respond(false)
+            // The tailor going back is not the customer refusing.
+            LiveStep.CUSTOMER -> item.decide(false)?.let(::save)
             LiveStep.MARK -> save(item.resume())
         }
     }
@@ -504,7 +569,17 @@ internal class LiveOrders(app: Application) : AndroidViewModel(app) {
         error = null
     }
     fun delete(item: LiveTicket) = runTask(R.string.live_delete_error) {
-        withContext(Dispatchers.IO) { files.delete(item) }
+        studio.delete(item.id)
         orders = orders.filterNot { it.id == item.id }
+    }
+    fun delete(item: UnreadableOrder) = runTask(R.string.live_delete_error) {
+        studio.delete(item.id)
+        unreadable = unreadable - item
+    }
+    fun deleteAll() = runTask(R.string.live_delete_error) {
+        studio.deleteAll()
+        orders = emptyList()
+        unreadable = emptyList()
+        approvalsToRepeat = 0
     }
 }

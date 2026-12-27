@@ -30,6 +30,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0022 | Spoken steps from clips the team records; system text-to-speech as the fallback | Accepted; recording waits for the Hindi number words |
 | 0023 | Navigation 3 for screens; the CameraX Compose viewfinder for the live view | Accepted |
 | 0024 | QR codes drawn with OpenCV's encoder, not a QR library | Proposed until it round-trips on a phone |
+| 0026 | Studio orders enter the hash chain through a manual intake, stated as such | Proposed 27 Dec 2026, awaiting team |
 
 ---
 
@@ -236,3 +237,22 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 - **Why.** One fewer dependency to credit and to check for 16 KB alignment, and no second implementation of something we already ship.
 - **Consequences.** OpenCV does not run in JVM unit tests, so the check is an instrumented test: encode, decode the image with OpenCV's `QRCodeDetector` and a phone's camera app, and compare the text. If either fails, `com.google.zxing:core` (Apache-2.0, pure Java, no dependencies) is added instead.
 - **Revisit when.** The instrumented test fails, or the card needs a code type OpenCV cannot draw.
+
+## 0026 Studio orders enter the hash chain through a manual intake, stated as such
+
+- **Context.** The studio, which is the product flow, saved each order as a plain JSON file. The hash-chained store had no caller, because its only way in is `INTAKE_CAPTURED`: a surveyed photo with a 0.5 mm raster. A cloth size typed from a tape has neither, and nor has the studio's camera estimate, which has no surveyed anchor or device profile. Recording either as `INTAKE_CAPTURED` would invent evidence. Marking and the older files had no event either, and `LogEntry` had no type for where a size came from.
+- **Decision (proposed 27 Dec 2026, awaiting team).** Additions only; no existing type, field or serialised form changes.
+  - `MANUAL_INTAKE`: length along the grain, width, and a source of `TAPE`, `PHOTO_ESTIMATE` or `PHOTO_CORRECTED`; ref `cloth`, and refs `still` and `scan` when there is a photo. An estimate without its photo and scan is rejected. It also confirms the cloth, so no `CLOTH_CONFIRMED` follows.
+  - A later `MANUAL_INTAKE` returns the order to READ and drops the board, the choice and the approval. It is rejected once a cut is recorded or a stale-plan check or new flaw is open.
+  - `MARKING_PROGRESSED`: the step on screen and whether marking finished. Legal only under a standing approval. It is not a cut, so a studio order whose marking is finished stays in CUTTING.
+  - `ORDER_IMPORTED`: may open an order in place of `CONSENT_TICKED`. It keeps the old file as ref `imported` and states the consent and approval times that file claimed. It never grants an approval.
+  - `LogEntry.ClothSize`: source, outcome (`ESTIMATED`, `REFUSED`, `SWITCHED_TO_TAPE`, `CONFIRMED`) and cause.
+  - Every later artefact states the source. The option's basis carries `captureMode` `MANUAL` and `accuracyMeasured` false, the card document carries `clothSizeSource` with both dimensions, and the receipt prints it.
+- **Why.** The approval record is worth keeping for taped orders too, and a chain that names a weak source is honest where one that hides it is not. Separate events keep the surveyed path's guarantees unchanged.
+- **Consequences.**
+  - An unfinished imported order needs the customer's approval again. A finished one opens as it was saved, on the word of the old file.
+  - `residualRmsUm` is required in the basis, so a manual order records 0 there; `accuracyMeasured` false is what says nothing was measured.
+  - The approval image is a drawing made from the same outlines as the approval screen, not a capture of that screen, so it does not show the fabric preview.
+  - Consent records a retention period, so the new-order screen now states 12 months.
+  - The store database moves to version 2, for drafts and deletion receipts.
+- **Revisit when.** The studio's photo gets a surveyed anchor and a measured accuracy, when `INTAKE_CAPTURED` can replace the two photo sources; or the studio records cuts.

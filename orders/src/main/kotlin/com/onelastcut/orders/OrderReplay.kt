@@ -6,12 +6,15 @@ import com.onelastcut.core.model.BlobRole.CLOTH
 import com.onelastcut.core.model.BlobRole.CLOTH_NOW
 import com.onelastcut.core.model.BlobRole.EVIDENCE
 import com.onelastcut.core.model.BlobRole.IMAGE
+import com.onelastcut.core.model.BlobRole.IMPORTED
 import com.onelastcut.core.model.BlobRole.LAYOUT
 import com.onelastcut.core.model.BlobRole.NOTICE
 import com.onelastcut.core.model.BlobRole.PIECES
 import com.onelastcut.core.model.BlobRole.RASTER
+import com.onelastcut.core.model.BlobRole.SCAN
 import com.onelastcut.core.model.BlobRole.STILL
 import com.onelastcut.core.model.CapturePhase
+import com.onelastcut.core.model.ClothSizeSource
 import com.onelastcut.core.model.EntryReason
 import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.EventType.APPROVAL_SHOWN
@@ -24,9 +27,12 @@ import com.onelastcut.core.model.EventType.CONSENT_TICKED
 import com.onelastcut.core.model.EventType.CUT_RECORDED
 import com.onelastcut.core.model.EventType.FLAW_ADDED
 import com.onelastcut.core.model.EventType.INTAKE_CAPTURED
+import com.onelastcut.core.model.EventType.MANUAL_INTAKE
+import com.onelastcut.core.model.EventType.MARKING_PROGRESSED
 import com.onelastcut.core.model.EventType.OPTION_CHOSEN
 import com.onelastcut.core.model.EventType.ORDER_COMPLETED
 import com.onelastcut.core.model.EventType.ORDER_ENTERED
+import com.onelastcut.core.model.EventType.ORDER_IMPORTED
 import com.onelastcut.core.model.EventType.ORDER_STOPPED
 import com.onelastcut.core.model.EventType.REFUSED
 import com.onelastcut.core.model.EventType.REPLANNED
@@ -156,6 +162,9 @@ private fun Payload.matches(event: OrderEvent): Boolean {
         is Payload.StalePlanRefused -> STALE_PLAN_REFUSED
         is Payload.OrderCompleted -> ORDER_COMPLETED
         is Payload.OrderStopped -> ORDER_STOPPED
+        is Payload.ManualIntake -> MANUAL_INTAKE
+        is Payload.MarkingProgressed -> MARKING_PROGRESSED
+        is Payload.OrderImported -> ORDER_IMPORTED
     }
     if (event.type != type) return false
     val signedType = when (type) {
@@ -174,9 +183,19 @@ private fun Payload.matches(event: OrderEvent): Boolean {
         CUT_RECORDED -> setOf(RASTER, CLOTH, LAYOUT)
         REPLANNED -> setOf(CLOTH, BOARD)
         STALE_PLAN_REFUSED -> setOf(CLOTH_NOW)
+        ORDER_IMPORTED -> setOf(IMPORTED)
         else -> emptySet()
     }
-    return if (type == APPROVED_REMOTELY) refs.keys.all { it == EVIDENCE } else refs.keys == required
+    return when (this) {
+        is Payload.ApprovedRemotely -> refs.keys.all { it == EVIDENCE }
+        // An estimate must name the photo and the scan it came from. A tape size may sit beside a photo that gave none.
+        is Payload.ManualIntake -> when (refs.keys) {
+            setOf(CLOTH, STILL, SCAN) -> true
+            setOf(CLOTH) -> source == ClothSizeSource.TAPE
+            else -> false
+        }
+        else -> refs.keys == required
+    }
 }
 
 private data class Presentation(val seq: Int, val image: Sha256)
@@ -210,6 +229,7 @@ private class OrderReplay {
         val (event, payload) = row
         val seq = event.seq
         if (seq == 0) {
+            if (payload is Payload.OrderImported) return true
             return payload is Payload.ConsentTicked && payload.noticeVersion > 0 &&
                 payload.locale.isNotBlank() && payload.retentionMonths > 0
         }
@@ -220,7 +240,7 @@ private class OrderReplay {
         }
         if (state == DONE || state == STOPPED) return false
         when (payload) {
-            is Payload.ConsentTicked -> return false
+            is Payload.ConsentTicked, is Payload.OrderImported -> return false
             is Payload.IntakeCaptured -> {
                 if (payload.surveyHash == null || payload.mmPerPx.value != 500L) return false
                 when (payload.phase) {
@@ -237,6 +257,22 @@ private class OrderReplay {
                         retakeRaster = payload.refs.getValue(RASTER)
                     }
                 }
+            }
+            is Payload.ManualIntake -> {
+                if (payload.length.value <= 0 || payload.width.value <= 0) return false
+                // Once a piece is cut, or a check is open, only a surveyed photo can say what cloth is left.
+                if (done.isNotEmpty() || hold != null || flawPending) return false
+                cloth = payload.refs.getValue(CLOTH)
+                board = null
+                boardDirty = false
+                asOrderedNoFit = false
+                clearChoice()
+                clearApproval()
+                state = READ
+            }
+            is Payload.MarkingProgressed -> {
+                if (state != CUTTING || hold != null || flawPending || payload.step < 0) return false
+                if (approvedLayout == null) return false
             }
             is Payload.FlawAdded -> {
                 if (state == INTAKE || payload.polygon.vertices.size !in 3..32) return false
@@ -355,9 +391,7 @@ private class OrderReplay {
                 // The replan event names the board but does not carry a verdict or proof.
                 asOrderedNoFit = false
                 clearChoice()
-                approval = null
-                approvalProvenance = null
-                approvedLayout = null
+                clearApproval()
                 flawPending = false
                 hold = null
                 retakeRaster = null
@@ -410,6 +444,12 @@ private class OrderReplay {
         clearPresentation()
         chosen = null
         layout = null
+    }
+
+    private fun clearApproval() {
+        approval = null
+        approvalProvenance = null
+        approvedLayout = null
     }
 
     private fun approve(event: OrderEvent, layoutHash: Sha256, provenance: ApprovalProvenance) {

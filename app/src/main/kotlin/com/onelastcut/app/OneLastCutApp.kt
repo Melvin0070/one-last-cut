@@ -26,7 +26,7 @@ class OneLastCutApp : Application() {
     private val writeFailed = MutableStateFlow(false)
     internal val skeletonLogWriteFailed = writeFailed.asStateFlow()
 
-    // Debug persistence is only for this all-fixture graph. Real orders need deletion integration first.
+    // Debug persistence is only for this all-fixture graph. Real orders are in [studio].
     val graph by lazy {
         val speaker = SystemSpeaker(AndroidTtsEngine(this))
         if (usesDiskForSkeletonLog) {
@@ -36,6 +36,9 @@ class OneLastCutApp : Application() {
             AppGraph(filesDir, models = models(), speaker = speaker)
         }
     }
+
+    /** The tailor studio's real orders and their run log. One per process, since each owns its database. */
+    internal val studio by lazy { StudioStore.open(this, applicationScope) }
 
     private fun models() = deviceModelRuntime(
         device = {

@@ -12,7 +12,11 @@ The visual reference is [Samjha’s main homepage](https://github.com/Melvin0070
 
 ## Ownership
 
-LiveStudio renders the current LiveTicket. LiveOrders serializes transitions and TicketFiles writes a private JPEG and atomic JSON record under noBackupFilesDir. Orders stay on the device until deleted. Advancing or returning to Orders saves measurements. Each mark saves progress. Editing the cloth or sizes clears the selection, approval and progress.
+LiveStudio renders the current LiveTicket. LiveOrders serializes transitions and StudioStore writes each one to the hash-chained order store (decision 0026, proposed). A LiveTicket is rebuilt from those events and a draft of unconfirmed input. TicketFiles keeps the working photo under noBackupFilesDir; the store holds its own copy once the size is confirmed. Opening an order verifies its chain and documents first, and an order that does not verify is not continued. Orders stay on the device until deleted. Advancing or returning to Orders saves measurements. Each mark saves progress. Editing the cloth or sizes clears the selection, approval and progress.
+
+Orders saved as JSON by earlier versions are imported on the next start. The JSON file is removed only after the imported chain verifies. A file that cannot be imported is kept and listed. An unfinished import needs the customer's approval again; a finished one opens as it was saved. Deleting an order, or all of them, removes the events, photos and run-log entries.
+
+The run log records each cloth size: a camera estimate, a refused scan with its reason, a move to the tape, and the size the tailor confirmed. The studio has no screen for it yet; a refused scan is also shown on the cloth step.
 
 LivePlanning drafts the bundled plain darted blouse and unfolds four single-layer pieces. Each candidate must pass a placement check with a 10 mm edge guard and 3 mm gap. Reopening checks the photo digest and replays the geometry. A timeout gives no approval action.
 

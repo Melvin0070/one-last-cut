@@ -207,7 +207,9 @@ private fun Payload.filled(refs: Map<String, Sha256>): Payload = when (this) {
     is Payload.RefusedByCustomer -> copy(keyLevel = KeyLevel.NONE)
     is Payload.OrderCompleted -> copy(keyLevel = KeyLevel.NONE)
     is Payload.OrderStopped -> copy(keyLevel = KeyLevel.NONE)
-    is Payload.FlawAdded, is Payload.OrderEntered -> this
+    is Payload.ManualIntake -> copy(refs = refs)
+    is Payload.OrderImported -> copy(refs = refs)
+    is Payload.FlawAdded, is Payload.OrderEntered, is Payload.MarkingProgressed -> this
 }.also { check(it.refs == refs) { "${javaClass.simpleName} refers to no documents" } }
 
 private fun fakeHash(n: Int) = Sha256(n.toString(16).padStart(64, '0'))
@@ -236,7 +238,11 @@ private fun step(state: OrderState?, event: EventType, before: List<EventType>):
         else -> OrderState.READ
     }
     EventType.ORDER_ENTERED -> when (state) {
-        OrderState.READ -> if (EventType.CLOTH_CONFIRMED in before) OrderState.ORDERED else OrderState.READ
+        OrderState.READ -> if (before.any { it == EventType.CLOTH_CONFIRMED || it == EventType.MANUAL_INTAKE }) {
+            OrderState.ORDERED
+        } else {
+            OrderState.READ
+        }
         OrderState.DECIDED -> OrderState.ORDERED
         else -> null
     }
@@ -249,6 +255,11 @@ private fun step(state: OrderState?, event: EventType, before: List<EventType>):
     EventType.REPLANNED -> OrderState.DECIDED.takeIf { state == OrderState.CUTTING }
     EventType.ORDER_COMPLETED -> OrderState.DONE.takeIf { state == OrderState.CUTTING }
     EventType.ORDER_STOPPED -> OrderState.STOPPED.takeIf { state in open }
+    EventType.MANUAL_INTAKE -> OrderState.READ.takeIf {
+        (state == OrderState.INTAKE || state in open) && EventType.CUT_RECORDED !in before
+    }
+    EventType.MARKING_PROGRESSED -> state.takeIf { it == OrderState.CUTTING }
+    EventType.ORDER_IMPORTED -> OrderState.INTAKE.takeIf { state == null }
 }
 
 private val open = setOf(OrderState.READ, OrderState.ORDERED, OrderState.DECIDED, OrderState.CUTTING)

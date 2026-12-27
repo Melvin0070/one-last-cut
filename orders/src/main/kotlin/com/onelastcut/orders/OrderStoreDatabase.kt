@@ -1,6 +1,7 @@
 package com.onelastcut.orders
 
 import android.database.sqlite.SQLiteDatabaseCorruptException
+import androidx.room3.AutoMigration
 import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Entity
@@ -50,6 +51,20 @@ internal data class StoreBlobRow(
 /** The per-install order counter of 06 §2.1, so a deleted order's number is never handed out again. */
 @Entity(tableName = "store_counter")
 internal data class StoreCounterRow(@PrimaryKey val id: Int, val lastOrderNo: Int)
+
+/** Unsaved input for one order (06 §2.7). Never hashed, and never the source of a choice or an approval. */
+@Entity(tableName = "store_draft")
+internal data class StoreDraftRow(@PrimaryKey val orderId: String, val json: String, val updatedMs: Long)
+
+/** That a deletion was carried out, with nothing that says what was deleted (06 §2.7). */
+@Entity(tableName = "store_deletion")
+internal data class StoreDeletionRow(
+    @PrimaryKey(autoGenerate = true) val id: Long,
+    val deletedMs: Long,
+    val scope: String,
+    val orderNo: Int?,
+    val eventCount: Int,
+)
 
 internal sealed interface Commit {
     data class Stored(val orderNo: Int) : Commit
@@ -110,11 +125,33 @@ internal interface OrderStoreDao {
     @Query("DELETE FROM store_order WHERE orderId = :id")
     suspend fun deleteOrderRow(id: String)
 
+    @Query("SELECT json FROM store_draft WHERE orderId = :id")
+    suspend fun draft(id: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putDraft(row: StoreDraftRow)
+
+    @Query("DELETE FROM store_draft WHERE orderId = :id")
+    suspend fun deleteDraft(id: String)
+
+    @Query("SELECT COUNT(*) FROM store_event WHERE orderId = :id")
+    suspend fun eventCount(id: String): Int
+
+    @Query("SELECT * FROM store_deletion ORDER BY id")
+    suspend fun deletions(): List<StoreDeletionRow>
+
+    @Insert
+    suspend fun insertDeletion(row: StoreDeletionRow)
+
     @Transaction
-    suspend fun deleteOrder(id: String) {
-        deleteEvents(id)
-        deleteBlobs(id)
-        deleteOrderRow(id)
+    suspend fun deleteOrders(orders: List<StoreOrderRow>, scope: String, at: Long) {
+        for (order in orders) {
+            insertDeletion(StoreDeletionRow(0, at, scope, order.orderNo, eventCount(order.orderId)))
+            deleteDraft(order.orderId)
+            deleteEvents(order.orderId)
+            deleteBlobs(order.orderId)
+            deleteOrderRow(order.orderId)
+        }
     }
 
     /**
@@ -147,8 +184,12 @@ internal interface OrderStoreDao {
 }
 
 @Database(
-    entities = [StoreOrderRow::class, StoreEventRow::class, StoreBlobRow::class, StoreCounterRow::class],
-    version = 1,
+    entities = [
+        StoreOrderRow::class, StoreEventRow::class, StoreBlobRow::class, StoreCounterRow::class, StoreDraftRow::class,
+        StoreDeletionRow::class,
+    ],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 internal abstract class OrderStoreDatabase : RoomDatabase() {
     abstract fun store(): OrderStoreDao

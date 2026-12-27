@@ -7,6 +7,7 @@ import com.onelastcut.core.model.CaptureId
 import com.onelastcut.core.model.CaptureMode
 import com.onelastcut.core.model.CapturePhase
 import com.onelastcut.core.model.ChosenJoin
+import com.onelastcut.core.model.ClothSizeSource
 import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.EnteredOptions
 import com.onelastcut.core.model.EntryReason
@@ -112,9 +113,11 @@ class OrderReplayTest {
             Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key),
             card, cut, Payload.Replanned(ReplanReason.OPTION_CHANGED, layout, 7, replanRefs),
             Payload.StalePlanRefused(Um(3001), Um(3000), clothHash, mapOf(BlobRole.CLOTH_NOW to newCloth)),
-            completion, Payload.OrderStopped(StopReason.ABANDONED, null, null, key),
+            completion, Payload.OrderStopped(StopReason.ABANDONED, null, null, key), marking,
         )
-        assertEquals(EventType.entries.toSet(), chain(all).map { it.event.type }.toSet())
+        // The two other ways in: an import opens an order, and a manual intake stands in for the photo.
+        val otherWaysIn = listOf(imported, manual)
+        assertEquals(EventType.entries.toSet(), chain(all + otherWaysIn).map { it.event.type }.toSet())
         for (payload in all) {
             if (payload != consent) refused(emptyList(), payload)
             if (payload != capture) refused(listOf(consent), payload)
@@ -544,6 +547,73 @@ class OrderReplayTest {
         markingAllowed(approved + flaw + retake, false)
     }
 
+    @Test
+    fun `a manual intake confirms the cloth and leads to the same checks as a photo`() {
+        assertEquals(ENTER_ORDER, project(listOf(consent, manual)).resume)
+        assertEquals(ENTER_ORDER, project(listOf(imported, manual)).resume)
+        refused(emptyList(), manual)
+        refused(listOf(consent), manual.copy(length = Um(0)))
+        refused(listOf(consent), manual.copy(refs = emptyMap()))
+        refused(listOf(consent), manual.copy(source = ClothSizeSource.PHOTO_ESTIMATE))
+        refused(listOf(consent), manual.copy(source = ClothSizeSource.PHOTO_CORRECTED))
+        val scanned = manual.refs + mapOf(BlobRole.STILL to hash(30), BlobRole.SCAN to hash(41))
+        for (source in ClothSizeSource.entries) project(listOf(consent, manual.copy(source = source, refs = scanned)))
+        project(listOf(consent, manual, entry, board, choice, shown, approval.copy(shownSeq = 5)))
+    }
+
+    @Test
+    fun `a later manual intake drops the board, the choice and the approval`() {
+        val changed = approved + manual.copy(length = Um(900_000))
+        val after = project(changed)
+        assertEquals(OrderState.READ, after.state)
+        assertEquals(ENTER_ORDER, after.resume)
+        assertNull(after.layoutHash)
+        assertNull(after.boardHash)
+        assertNull(after.approvalSeq)
+        markingAllowed(changed, false)
+        refused(changed, marking)
+        refused(changed, choice)
+        refused(changed, approval)
+        val again = changed + entry.copy(revision = 2, reason = EntryReason.CHANGED) + board + choice + shown
+        markingAllowed(again, false)
+        refused(again, marking)
+        markingAllowed(again + approval.copy(shownSeq = 12), true)
+    }
+
+    @Test
+    fun `a manual intake cannot replace the cloth once a piece is cut or a check is open`() {
+        val flaw = Payload.FlawAdded(
+            FlawId("new"), FlawPhase.CUTTING, FlawSource.TAILOR,
+            PolygonUm(listOf(PointUm(Um(0), Um(0)), PointUm(Um(1000), Um(0)), PointUm(Um(0), Um(1000)))), null,
+        )
+        refused(approved + cut, manual)
+        refused(approved + capture.copy(phase = CapturePhase.RECHECK), manual)
+        refused(approved + flaw, manual)
+        refused(approved + cut + completion, manual)
+    }
+
+    @Test
+    fun `marking is recorded only under a standing approval and is not a cut`() {
+        refused(decided, marking)
+        refused(presented, marking)
+        refused(approved, marking.copy(step = -1))
+        val marked = project(approved + marking + marking.copy(step = 9, finished = true))
+        assertEquals(APPROVED, marked.resume)
+        assertEquals(emptySet(), marked.piecesDone)
+        refused(approved + marking, completion)
+        refused(approved + cut, marking)
+    }
+
+    @Test
+    fun `an import can only open an order and never carries an approval`() {
+        assertEquals(CAPTURE_INTAKE, project(listOf(imported)).resume)
+        assertNull(project(listOf(imported.copy(approvedMs = 5))).approvalSeq)
+        refused(listOf(consent), imported)
+        refused(listOf(imported), imported)
+        refused(listOf(imported), marking)
+        refused(emptyList(), imported.copy(refs = emptyMap()))
+    }
+
     private fun markingAllowed(payloads: List<Payload>, expected: Boolean, expectedLayout: Sha256 = layout) {
         val replay = replayOrder(order, chain(payloads))
         val selection = (replay as? ReplayResult.Projected)?.order?.markingSelection
@@ -579,6 +649,9 @@ class OrderReplayTest {
             is Payload.StalePlanRefused -> STALE_PLAN_REFUSED
             is Payload.OrderCompleted -> ORDER_COMPLETED
             is Payload.OrderStopped -> ORDER_STOPPED
+            is Payload.ManualIntake -> EventType.MANUAL_INTAKE
+            is Payload.MarkingProgressed -> EventType.MARKING_PROGRESSED
+            is Payload.OrderImported -> EventType.ORDER_IMPORTED
         }
         // Test placeholders model opaque identifiers only. They are not canonical hashes or verified signatures.
         val event = OrderEvent(
@@ -633,6 +706,11 @@ class OrderReplayTest {
         setOf(front), false, VecUm(Um(0), Um(0)), 0, mapOf(front to Um(0)),
         mapOf(BlobRole.RASTER to raster, BlobRole.CLOTH to newCloth, BlobRole.LAYOUT to remaining),
     )
+    private val manual = Payload.ManualIntake(
+        ClothSizeSource.TAPE, Um(1_800_000), Um(1_300_000), mapOf(BlobRole.CLOTH to clothHash),
+    )
+    private val marking = Payload.MarkingProgressed(0, finished = false)
+    private val imported = Payload.OrderImported(1, null, null, false, mapOf(BlobRole.IMPORTED to hash(42)))
     private val replanRefs = mapOf(BlobRole.CLOTH to newCloth, BlobRole.BOARD to hash(44))
     private val completion = Payload.OrderCompleted(setOf(front), null, key)
     private val intake = listOf(consent, capture)

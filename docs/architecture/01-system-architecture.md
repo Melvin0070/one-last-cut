@@ -267,12 +267,15 @@ interface RunLog           { fun record(entry: LogEntry); fun forOrder(orderId: 
 ```mermaid
 stateDiagram-v2
   [*] --> Intake
-  Intake --> Read: photo accepted
+  Intake --> Read: photo accepted, or size entered by hand
   Read --> Ordered: cloth confirmed and order entered (two events, either order)
   Ordered --> Decided: board computed
   Decided --> Cutting: customer approves an option, instructions unlocked
   Decided --> Ordered: order changed
-  Cutting --> Cutting: cut recorded, re-plan unchanged
+  Ordered --> Read: size entered by hand again
+  Decided --> Read: size entered by hand again
+  Cutting --> Read: size entered by hand again, before any cut
+  Cutting --> Cutting: marking progress or cut recorded, re-plan unchanged
   Cutting --> Decided: re-plan changes option or adds a join
   Cutting --> Done: all pieces cut
   Cutting --> Stopped: tailor stops the order
@@ -283,7 +286,7 @@ stateDiagram-v2
   Stopped --> [*]
 ```
 
-Every transition appends an event. Instructions are available only in `Cutting`. When a re-plan finds no fit, the order returns to `Decided` with a new board of relaxations and joins; it becomes `Stopped` only when the tailor chooses to stop. `Stopped` carries a reason: `NO_FIT`, `ALL_REFUSED`, `ABANDONED` or `TAILOR_STOPPED`. A refusal and a stale-plan refusal are events that change no state. The event list, canonical form, chain and signing rules are in [06-data-model.md](06-data-model.md).
+Every transition appends an event. The moves for a size entered by hand are proposed in decision 0026. Instructions are available only in `Cutting`. When a re-plan finds no fit, the order returns to `Decided` with a new board of relaxations and joins; it becomes `Stopped` only when the tailor chooses to stop. `Stopped` carries a reason: `NO_FIT`, `ALL_REFUSED`, `ABANDONED` or `TAILOR_STOPPED`. A refusal and a stale-plan refusal are events that change no state. The event list, canonical form, chain and signing rules are in [06-data-model.md](06-data-model.md).
 
 ## Refusals
 
