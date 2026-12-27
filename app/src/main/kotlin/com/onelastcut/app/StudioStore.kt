@@ -78,7 +78,8 @@ internal class StudioNotice(val locale: String, val text: String, val retentionM
  */
 internal class StudioStore(
     private val store: RoomOrderStore,
-    private val runLog: DurableRunLog,
+    /** Watch entries through this instance. Room does not tell a second one on the same file about new rows. */
+    val runLog: DurableRunLog,
     private val filesDir: File,
     private val files: TicketFiles,
     private val notice: () -> StudioNotice,

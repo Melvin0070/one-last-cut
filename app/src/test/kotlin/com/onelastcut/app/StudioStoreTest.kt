@@ -23,7 +23,6 @@ import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.Payload
 import com.onelastcut.orders.openOrderStore
-import com.onelastcut.orders.openRunLog
 import com.onelastcut.vision.capture.CameraJpeg
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -58,13 +57,20 @@ class StudioStoreTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val scope = CoroutineScope(SupervisorJob())
     private val legacy = File(app.noBackupFilesDir, "tape-orders")
+    private val stores = mutableMapOf<LiveOrders, StudioStore>()
     private val input = TapeInput("1800", "1300", sampleSizeM, "6")
 
     @AfterTest
     fun close() = scope.cancel()
 
     /** A new process: nothing carries over but what is on disk. */
-    private fun studio() = LiveOrders(app, StudioStore.open(app, scope)).also { it.settle() }
+    private fun studio(): LiveOrders {
+        val store = StudioStore.open(app, scope)
+        return LiveOrders(app, store).also {
+            stores[it] = store
+            it.settle()
+        }
+    }
 
     private fun LiveOrders.settle() {
         val deadline = System.nanoTime() + 60_000_000_000
@@ -103,9 +109,10 @@ class StudioStoreTest {
     // The record holds measurements, not keystrokes, so 5½ comes back as 5.5.
     private fun TapeInput.rounded() = copy(values = values.mapValues { quarterInput(it.value)?.text.orEmpty() })
 
-    private fun logged(id: String, count: Int) = runBlocking {
-        val log = openRunLog(app, scope) { error("Unexpected failure: $it") }
-        withTimeout(15_000) { log.forOrder(OrderId(id)).first { it.size >= count } }.map { it as LogEntry.ClothSize }
+    /** Waits for the write itself, through the log that makes it. The timeout only stops a hang if none comes. */
+    private fun LiveOrders.logged(id: String, count: Int) = runBlocking {
+        val log = stores.getValue(this@logged).runLog
+        withTimeout(60_000) { log.forOrder(OrderId(id)).first { it.size >= count } }.map { it as LogEntry.ClothSize }
     }
 
     private fun photo(): CameraJpeg {
@@ -246,11 +253,11 @@ class StudioStoreTest {
         val model = studio().run { create("A", false) }.run { capture(photo()) }
         val id = model.active!!.id
         assertEquals(LiveStep.CLOTH, reopened().active?.step)
-        val refusal = logged(id, 1).single()
+        val refusal = model.logged(id, 1).single()
         assertEquals(ClothSizeOutcome.REFUSED, refusal.outcome)
         assertEquals(model.active?.scan?.message, refusal.cause)
         model.run { cloth(TapeInput("1800", "1300")) }
-        assertEquals(ClothSizeSource.TAPE, logged(id, 2).last().source)
+        assertEquals(ClothSizeSource.TAPE, model.logged(id, 2).last().source)
         val intake = events(id).last()
         assertEquals(setOf("cloth", "still", "scan"), intake.event.refs.keys)
         assertEquals(ClothSizeSource.TAPE, assertIs<Payload.ManualIntake>(intake.payload).source)
@@ -262,7 +269,7 @@ class StudioStoreTest {
     @Test
     fun `choosing the tape at the camera is logged as a fallback`() {
         val model = studio().run { create("A", false) }.run { switchToTape() }
-        val entry = logged(model.active!!.id, 1).single()
+        val entry = model.logged(model.active!!.id, 1).single()
         assertEquals(ClothSizeOutcome.SWITCHED_TO_TAPE, entry.outcome)
         assertEquals(ClothSizeSource.TAPE, entry.source)
         val again = assertNotNull(reopened().active)
@@ -301,7 +308,7 @@ class StudioStoreTest {
     fun `deleting one order takes its rows, files and log entries, and deleting all takes the rest`() {
         val model = studio().run { create("A", false) }.run { capture(photo()) }
         val first = model.active!!.id
-        logged(first, 1)
+        model.logged(first, 1)
         model.run { home() }.taped("B").run { home() }
         val second = model.orders.first { it.id != first }.id
         val blobs = File(app.filesDir, "orders")
@@ -309,9 +316,9 @@ class StudioStoreTest {
         assertFalse(legacy.resolve(first).exists())
         assertFalse(blobs.resolve(first).exists())
         assertEquals(listOf(second), studio().orders.map { it.id })
-        val log = openRunLog(app, scope) { error("Unexpected failure: $it") }
+        val log = stores.getValue(model).runLog
         assertEquals(emptyList(), runBlocking { log.forOrder(OrderId(first)).first() })
-        assertEquals(1, logged(second, 1).size)
+        assertEquals(1, model.logged(second, 1).size)
         model.run { deleteAll() }
         assertFalse(blobs.exists())
         assertFalse(legacy.exists())
