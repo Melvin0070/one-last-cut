@@ -14,7 +14,7 @@ The visual reference is [Samjha’s main homepage](https://github.com/Melvin0070
 
 LiveStudio renders the current LiveTicket. LiveOrders serializes transitions and TicketFiles writes a private JPEG and atomic JSON record under noBackupFilesDir. Orders stay on the device until deleted. Advancing or returning to Orders saves measurements. Each mark saves progress. Editing the cloth or sizes clears the selection, approval and progress.
 
-LivePlanning drafts the bundled plain darted blouse and unfolds four single-layer pieces. Each candidate must pass a placement check with a 10 mm edge guard and 3 mm gap. Reopening checks the photo digest and replays the geometry. A timeout gives no approval action.
+LivePlanning puts the order to `OrderPlanner` in `core:planning`, which drafts the bundled plain darted blouse and unfolds four single-layer pieces. Each candidate must pass a placement check with a 10 mm edge guard and 3 mm gap. On a refused row, **What would fit?** looks for a shorter sleeve, the shortest plain length at this width and the pieces that clash. It runs only when tapped and can be stopped. Reopening checks the photo digest and replays the geometry. A timeout gives no approval action.
 
 ## Camera measurement
 

@@ -315,6 +315,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                                 } else {
                                     OlcPill(row.statusText(), tone = OlcTone.Warning)
                                     Detail(row.adviceText())
+                                    LiveHints(input, row)
                                 }
                             }
                         }
