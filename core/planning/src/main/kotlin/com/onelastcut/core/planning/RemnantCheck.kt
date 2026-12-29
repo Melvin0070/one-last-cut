@@ -172,11 +172,16 @@ private class Remnant(
         }
         val all = lines.map { it.second } + cutBefore
         // A cut accepted by tape may turn out to be off its line only now.
-        val asSaid = all.all { line -> (finding(line, all - line) as? CutFinding.OnLine)?.agreesWithTailor() == true }
+        val strayed = all.filter { (finding(it, all - it) as? CutFinding.OnLine)?.agreesWithTailor() != true }
+        // The furthest that an edge counted as this cut's can lie from its line and still matter to a waiting piece.
+        val nearby = 2 * guard + 2 * doubt + (stock.chalk?.reach?.value ?: 0) + LINE_STEP_UM
+        fun asSaid(cut: PolygonUm) = Trace(cut, 0.0).samples(LINE_STEP_UM).none { (_, p) ->
+            strayed.any { it.covers(p, nearby) }
+        }
         val openings = newOpenings(findings)
         val gone = goneAreas(findings) + openings
         return RemnantCheck(
-            findings, waiting.associate { it.id to room(it.cutLine, asSaid) }, gone,
+            findings, waiting.associate { it.id to room(it.cutLine, asSaid(it.cutLine)) }, gone,
             Um(ceil(doubt).toLong()), explains(gone), openings.size,
         )
     }

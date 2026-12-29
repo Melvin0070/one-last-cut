@@ -168,7 +168,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         } else {
                             PrimaryAction(model::confirm, confirmed) { Text(stringResource(R.string.live_start)) }
                         }
-                        if (ticket.remnant == null) {
+                        if (ticket.remnant == null && !ticket.disputed) {
                             SecondaryAction(model::edit) { Text(stringResource(R.string.live_change)) }
                         }
                     }

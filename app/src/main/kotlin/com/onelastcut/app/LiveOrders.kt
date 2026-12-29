@@ -739,7 +739,8 @@ internal class LiveOrders(
     fun edit() {
         val item = active ?: return
         // The cloth is no longer the one that was measured, and no new cloth can take its place in this order.
-        if (item.step == LiveStep.CHECK && item.remnant == null) save(item.revise(LiveStep.CLOTH))
+        val whole = item.remnant == null && !item.disputed
+        if (item.step == LiveStep.CHECK && whole) save(item.revise(LiveStep.CLOTH))
     }
     fun back() {
         val item = active ?: return

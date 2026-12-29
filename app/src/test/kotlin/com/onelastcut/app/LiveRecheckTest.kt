@@ -431,7 +431,8 @@ class LiveRecheckTest {
         val again = reopened()
         assertTrue(again.ticket.disputed)
         again.run { confirm() }
-        assertEquals(LiveStep.CHECK, again.ticket.step)
+        again.run { edit() }
+        assertEquals(LiveStep.CHECK, again.ticket.step, "Cloth with a cut in it cannot be measured afresh")
         again.tape(CutClaim(setOf(first), true), "1341", "1090")
         assertEquals(RecheckRefusal.PHOTO_DISPUTES, again.refusal())
         again.run { leaveRecheck() }.run { checkByPhoto(CutClaim(setOf(first), true), jpeg(), shot) }
@@ -441,6 +442,27 @@ class LiveRecheckTest {
             assertTrue(placed.isSeparatedFrom(region(tear), Um(10_000)), piece.id)
         }
         assertFalse(again.ticket.disputed)
+    }
+
+    @Test
+    fun `a clean photo without the tailor's word asks for the word and does not lock the plan`() {
+        val model = photographed()
+        val cuts = mutableListOf<List<ScanPoint>>()
+        var piece = ""
+        // Every cut is on its line. The first piece with a neighbour 3 mm away needs the tailor's word.
+        while (model.recheck == null) {
+            val (id, line) = model.markNext()
+            piece = id
+            cuts += model.onTable(line)
+            scene = Scene(cloth.cloth, cuts.toList())
+            model.photo(setOf(id), onLine = false)
+            if (model.checked().holds(emptySet())) model.run { acceptRecheck() }
+        }
+        assertTrue(model.checked().lost.isNotEmpty())
+        assertFalse(model.ticket.disputed)
+        assertTrue(EventType.CUT_DISPUTED !in types())
+        model.run { leaveRecheck() }.run { checkByPhoto(CutClaim(setOf(piece), true), jpeg(), shot) }
+        assertTrue(model.checked().holds(emptySet()))
     }
 
     @Test

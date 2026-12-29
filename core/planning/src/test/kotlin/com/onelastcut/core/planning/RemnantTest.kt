@@ -204,6 +204,35 @@ class RemnantTest {
     }
 
     @Test
+    fun `an earlier cut off its line does not count against pieces far from it`() = runBlocking<Unit> {
+        val job = job()
+        var spared = 0
+        for (earlier in job.marked.keys) {
+            for (claimed in job.marked.keys - earlier) {
+                val (from, to) = job.cut(claimed).boundingBox() to job.cut(earlier).boundingBox()
+                // Off its line on the side away from the good cut, so that the two holes stay apart.
+                val wide = job.cut(earlier).shifted(
+                    7L * (to.x0 + to.x1).compareTo(from.x0 + from.x1),
+                    7L * (to.y0 + to.y1).compareTo(from.y0 + from.y1),
+                )
+                val before = GoneArea(job.marked.getValue(earlier), CUTTING_ALLOWANCE, certain = true)
+                val result = checkRemnant(
+                    job.stock, listOf(before), job.placed(earlier), job.placed(claimed),
+                    job.waiting(claimed).filter { it.id != earlier }, job.read(listOf(wide, job.cut(claimed))),
+                )
+                for ((id, room) in result.room) {
+                    val piece = PolygonRegionUm(job.cut(id))
+                    if (!piece.isSeparatedFrom(PolygonRegionUm(job.cut(earlier)), Um(60 * MM))) continue
+                    if (piece.isSeparatedFrom(PolygonRegionUm(job.cut(claimed)), Um(5 * MM))) continue
+                    spared++
+                    assertTrue(room != PieceRoom.LOST, "$id beside $claimed, far from $earlier")
+                }
+            }
+        }
+        assertTrue(spared > 0, "No layout had a far piece beside a good cut")
+    }
+
+    @Test
     fun `an opening the reading skipped counts as missing under a waiting piece`() = runBlocking<Unit> {
         val job = job()
         val (first, second) = job.marked.keys.toList()

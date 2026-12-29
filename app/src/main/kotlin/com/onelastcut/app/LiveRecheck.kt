@@ -74,7 +74,12 @@ internal sealed interface RecheckReport {
         private val sizes: RemnantRecord,
         /** Nothing is left to cut after these pieces. */
         private val last: Boolean,
+        /** Those of [lost] that only want the tailor's word about a cut nearby. The photo itself shows nothing wrong. */
+        private val unsaid: Set<String> = emptySet(),
     ) : RecheckReport {
+        /** The photo shows that the plan cannot go on, whatever the tailor says. */
+        val broken get() = !unsaid.containsAll(lost) || (misplaced.isNotEmpty() && !last)
+
         /** Pieces that were cut somewhere else than marked. Unless the tailor can use one, it has to be cut again. */
         val misplaced get() = findings.filterValues { it == CutFinding.NotFound }.keys
 
@@ -111,7 +116,7 @@ internal data class RecheckSession(
 internal val RecheckReport.disputes
     get() = when (this) {
         is RecheckReport.CannotTell -> reason == RecheckRefusal.UNEXPLAINED
-        is RecheckReport.Checked -> source != ClothSizeSource.TAPE && !holds(emptySet())
+        is RecheckReport.Checked -> source != ClothSizeSource.TAPE && broken
     }
 
 /** What the run log keeps of a photo check: how the new outline compared with the planned one. */
@@ -281,7 +286,7 @@ internal object Recheck {
         return PhotoRecheck(
             RecheckReport.Checked(
                 ClothSizeSource.PHOTO_ESTIMATE, plan.claimed, findings, lost.keys.map { it.value }, record,
-                plan.waiting.isEmpty(),
+                plan.waiting.isEmpty(), lost.filterValues { it == PieceRoom.UNPROVEN }.map { it.key.value }.toSet(),
             ),
             shape,
         )
