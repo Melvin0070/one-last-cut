@@ -1,10 +1,8 @@
 package com.onelastcut.app
 
-import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
 import androidx.core.content.IntentCompat
 import com.onelastcut.orders.ApprovalCheck
 import com.onelastcut.orders.CardCheck
@@ -18,34 +16,22 @@ private const val WAIT_MS = 120_000L
  * One taped order through approval to a shared card, on the real Keystore, PDF writer, OpenCV and FileProvider. It
  * makes its own order and deletes it again. Nothing is sent to another app.
  */
-class SignedCardInstrumentation : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) {
-        super.onCreate(arguments)
-        start()
-    }
-
-    override fun onStart() {
-        val result = runCatching { exerciseCard() }
-        val report = result.fold({ "Signed card checks passed: $it" }, { it.stackTraceToString() })
-        val code = if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED
-        finish(code, Bundle().apply { putString(REPORT_KEY_STREAMRESULT, "$report\n") })
-    }
-
+internal class SignedCardCheck(private val instrumentation: Instrumentation) {
     private fun LiveOrders.step(act: LiveOrders.() -> Unit) {
-        runOnMainSync { act() }
+        instrumentation.runOnMainSync { act() }
         val deadline = System.currentTimeMillis() + WAIT_MS
         while (busy) {
             check(System.currentTimeMillis() < deadline) { "The order never settled" }
             Thread.sleep(20)
         }
-        waitForIdleSync()
-        check(error == null) { targetContext.getString(error!!) }
+        instrumentation.waitForIdleSync()
+        check(error == null) { instrumentation.targetContext.getString(error!!) }
     }
 
-    private fun exerciseCard(): String {
-        val app = targetContext.applicationContext as OneLastCutApp
+    fun run(): String {
+        val app = instrumentation.targetContext.applicationContext as OneLastCutApp
         lateinit var model: LiveOrders
-        runOnMainSync { model = LiveOrders(app, app.studio) }
+        instrumentation.runOnMainSync { model = LiveOrders(app, app.studio) }
         model.step {}
         model.step { create("Card check", true) }
         val id = model.active!!.id
@@ -60,7 +46,7 @@ class SignedCardInstrumentation : Instrumentation() {
                 check(model.active!!.step == LiveStep.MARK)
             }
         } finally {
-            runOnMainSync { model.home() }
+            instrumentation.runOnMainSync { model.home() }
             model.step { delete(orders.single { it.id == id }) }
         }
     }

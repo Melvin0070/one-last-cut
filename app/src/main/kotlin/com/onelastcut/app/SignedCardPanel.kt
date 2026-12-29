@@ -58,7 +58,7 @@ internal fun SignedCardPanel(cards: ApprovalCards, ticket: LiveTicket, shapes: L
                 OlcPill(stringResource(R.string.card_not_signed), tone = OlcTone.Warning)
                 if (ticket.step != LiveStep.DONE) Text(stringResource(R.string.card_mark_unsigned))
                 cards.signingFault?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                CardActions(cards, ticket, shapes)
+                CardActions(cards, ticket, shapes, signed = false)
             }
             is ApprovalCheck.Signed -> {
                 val tone = if (found.level == KeyLevel.SOFTWARE) OlcTone.Warning else OlcTone.Positive
@@ -68,14 +68,14 @@ internal fun SignedCardPanel(cards: ApprovalCards, ticket: LiveTicket, shapes: L
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(stringResource(R.string.card_key, found.kid.value), style = MaterialTheme.typography.bodySmall)
-                CardActions(cards, ticket, shapes)
+                CardActions(cards, ticket, shapes, signed = true)
             }
         }
     }
 }
 
 @Composable
-private fun CardActions(cards: ApprovalCards, ticket: LiveTicket, shapes: List<Outline>) {
+private fun CardActions(cards: ApprovalCards, ticket: LiveTicket, shapes: List<Outline>, signed: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var files by remember(ticket, shapes) { mutableStateOf<CardFiles?>(null) }
@@ -127,7 +127,7 @@ private fun CardActions(cards: ApprovalCards, ticket: LiveTicket, shapes: List<O
             Text(stringResource(R.string.card_share_pdf))
         }
         SecondaryAction({ run(0) { save.launch(it.pdf.name) } }, !busy) { Text(stringResource(R.string.receipt_save)) }
-        if (files?.proof != null) {
+        if (signed) {
             Text(stringResource(R.string.card_proof_note), style = MaterialTheme.typography.bodySmall)
             SecondaryAction(
                 { run(0) { ready -> ready.proof?.let { context.share(it, "application/json") } } }, !busy,

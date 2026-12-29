@@ -9,13 +9,17 @@ import java.util.concurrent.TimeUnit
 /** Same-process entry point for the non-exported debug preview. No test frameworks or permission bypass. */
 class DebugPreviewInstrumentation : Instrumentation() {
     private var trigger: DebugPreviewTrigger? = null
+    private var card = false
 
     override fun onCreate(arguments: Bundle?) {
         trigger = DebugPreviewTrigger.parse(arguments?.getString(DebugPreviewTrigger.KEY))
+        card = arguments?.getString("olc_check") == "card"
         start()
     }
 
     override fun onStart() {
+        // The handset tools accept a test APK with this one runner only, so the card check starts from here.
+        if (card) return checkCard()
         val mode = trigger
         if (mode == null) {
             finish(
@@ -61,5 +65,12 @@ class DebugPreviewInstrumentation : Instrumentation() {
                 putString("stream", message)
             },
         )
+    }
+
+    private fun checkCard() {
+        val result = runCatching { SignedCardCheck(this).run() }
+        val report = result.fold({ "Signed card checks passed: $it" }, { it.stackTraceToString() })
+        val code = if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED
+        finish(code, Bundle().apply { putString("stream", "$report\n") })
     }
 }
