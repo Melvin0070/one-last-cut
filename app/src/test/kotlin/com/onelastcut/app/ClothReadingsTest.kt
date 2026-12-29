@@ -101,8 +101,8 @@ class ClothReadingsTest {
         val toTable = Homography(listOf(1.0, 0.0, 0.0, 0.0, -1.0, 1600.0, 0.0, 0.0, 1.0))
         AuditedPhoto.Yes(
             RectifiedPlan(
-                FileRef(rasterName(photo)), 0.5, toTable, solved.id, Polygon(hull.map { PointMm(Mm(it.first), Mm(it.second)) }),
-                facts, Mm(10.0), false, false,
+                FileRef(rasterName(photo)), 0.5, toTable, solved.id,
+                Polygon(hull.map { PointMm(Mm(it.first), Mm(it.second)) }), facts, Mm(10.0), false, false,
             ),
             TableRaster(w, h, PointMm(Mm(40.0), Mm(1425.0)), 0.5, rgba),
             ScanAudit(facts, Mm(10.0), accuracyMeasured = false, lensChecked = false, rotationsFromStill = true),
@@ -277,7 +277,8 @@ class ClothReadingsTest {
         assertEquals(ScanPoint(496.0, 396.0), box[2])
         val gap = ScanGap(emptyList(), PhotoArea(Um(200_000), Um(200_000), Um(210_000), Um(210_000)), true)
         fun avoided(edge: Long?, from: ScanPoint) = ClothScan(
-            "Camera estimate", grain = 392, width = 292, origin = from.um(), skipped = listOf(gap), edge = edge?.let(::Um),
+            "Camera estimate", grain = 392, width = 292, origin = from.um(), skipped = listOf(gap),
+            edge = edge?.let(::Um),
         ).let { assertNotNull(it.photoCloth(it.applyTo(TapeInput()))).avoid.single() }
         assertEquals(avoided(null, box[0]), avoided(2_500, box[0]))
         // Table x of the real edge is 93.5 to 106.5, so the damage starts 93.5 to 116.5 from it, with its own doubt.
@@ -287,7 +288,8 @@ class ClothReadingsTest {
 
     @Test
     fun `an ordinary build looks for no model and says so`() = runBlocking {
-        val model = InstalledModel(File(app.noBackupFilesDir, "models/mobilesam"), "soc", "build", scope) { fail("Asked") }
+        val folder = File(app.noBackupFilesDir, "models/mobilesam")
+        val model = InstalledModel(folder, "soc", "build", scope) { fail("Asked") }
         val view = TopView(200, 200, IntArray(40_000)) { _, _ -> fail("Sized") }
         val scan = model.read(view) { fail("Ran") }
         assertTrue(scan.message in setOf(AI_NOT_IN_BUILD, AI_MISSING), scan.message)
