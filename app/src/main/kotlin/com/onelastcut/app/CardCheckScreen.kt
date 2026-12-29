@@ -25,6 +25,7 @@ import com.onelastcut.core.model.EventType
 import com.onelastcut.orders.CardCheck
 import com.onelastcut.orders.ProofCheck
 import com.onelastcut.orders.shortCode
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.text.DateFormat
@@ -90,7 +91,14 @@ internal fun CardCheckScreen(cards: ApprovalCards, close: () -> Unit) {
 
 private fun Context.readLimited(uri: Uri): ByteArray? = try {
     contentResolver.openInputStream(uri)?.use { input ->
-        input.readNBytes(MAX_FILE_BYTES + 1).takeIf { it.size <= MAX_FILE_BYTES }
+        val file = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (file.size() <= MAX_FILE_BYTES) {
+            val read = input.read(buffer)
+            if (read < 0) return file.toByteArray()
+            file.write(buffer, 0, read)
+        }
+        null
     }
 } catch (_: IOException) {
     null

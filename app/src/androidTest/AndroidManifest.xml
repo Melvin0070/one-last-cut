@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Gradle rewrites the entry when there is only one, so the default runner is listed too. -->
+    <instrumentation
+        android:name="com.onelastcut.app.DebugPreviewInstrumentation"
+        android:targetPackage="com.onelastcut.app" />
+    <instrumentation
+        android:name="com.onelastcut.app.SignedCardInstrumentation"
+        android:targetPackage="com.onelastcut.app" />
+
+</manifest>
