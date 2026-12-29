@@ -603,6 +603,13 @@ internal class LiveOrders(
         val item = active ?: return
         if (index in layouts && !held(item)) item.select(index)?.let(::save)
     }
+
+    /** Records the choice as shown once more, after the customer changed the language it is shown in. */
+    fun showAgain() {
+        val item = active?.takeIf { it.step == LiveStep.CUSTOMER && it.selection in layouts } ?: return
+        if (!held(item)) save(item)
+    }
+
     fun respond(approved: Boolean) {
         val item = active ?: return
         if (item.selection !in layouts || held(item)) return

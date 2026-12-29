@@ -50,14 +50,6 @@ private val Hairline = OlcColors.Line
 private val Ink = OlcColors.Ink
 private val Dim = OlcColors.MutedInk
 
-internal fun toneColor(tone: VerdictTone): Color = when (tone) {
-    VerdictTone.FITS -> OlcColors.Positive
-    VerdictTone.FITS_JOIN -> OlcColors.Sky
-    VerdictTone.TIGHT -> OlcColors.Warning
-    VerdictTone.NO_FIT -> OlcColors.Negative
-    VerdictTone.NOT_DECIDED -> OlcColors.Quiet
-}
-
 /** Shape plus word, so a verdict never rests on colour alone (UX spec section 4, US-903). */
 @Composable
 internal fun VerdictChip(tone: VerdictTone, large: Boolean = false) {
@@ -81,58 +73,6 @@ internal fun VerdictChip(tone: VerdictTone, large: Boolean = false) {
             letterSpacing = 0.6.sp,
         )
     }
-}
-
-@Composable
-private fun VerdictShape(tone: VerdictTone, sizeDp: Int) {
-    val color = toneColor(tone)
-    Canvas(Modifier.size(sizeDp.dp)) {
-        val s = size.minDimension
-        val stroke = Stroke(width = s * 0.12f)
-        when (tone) {
-            VerdictTone.FITS -> {
-                drawCircle(color)
-                tick(Color.White, s)
-            }
-            VerdictTone.FITS_JOIN -> {
-                drawCircle(color, style = stroke)
-                tick(color, s)
-                drawLine(
-                    color, Offset(0f, s * 0.5f), Offset(s, s * 0.5f), s * 0.08f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(s * 0.12f, s * 0.08f)),
-                )
-            }
-            VerdictTone.TIGHT -> {
-                val p = Path().apply {
-                    moveTo(s / 2, s * 0.06f)
-                    lineTo(s * 0.96f, s * 0.92f)
-                    lineTo(s * 0.04f, s * 0.92f)
-                    close()
-                }
-                drawPath(p, color, style = stroke)
-                drawLine(color, Offset(s / 2, s * 0.38f), Offset(s / 2, s * 0.64f), s * 0.1f)
-                drawCircle(color, s * 0.05f, Offset(s / 2, s * 0.78f))
-            }
-            VerdictTone.NO_FIT -> {
-                drawRect(color)
-                drawLine(Color.White, Offset(s * 0.28f, s * 0.28f), Offset(s * 0.72f, s * 0.72f), s * 0.12f)
-                drawLine(Color.White, Offset(s * 0.72f, s * 0.28f), Offset(s * 0.28f, s * 0.72f), s * 0.12f)
-            }
-            VerdictTone.NOT_DECIDED -> drawCircle(
-                color,
-                style = Stroke(s * 0.1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(s * 0.18f, s * 0.12f))),
-            )
-        }
-    }
-}
-
-private fun DrawScope.tick(color: Color, s: Float) {
-    val p = Path().apply {
-        moveTo(s * 0.27f, s * 0.52f)
-        lineTo(s * 0.44f, s * 0.68f)
-        lineTo(s * 0.74f, s * 0.34f)
-    }
-    drawPath(p, color, style = Stroke(s * 0.12f))
 }
 
 @Composable

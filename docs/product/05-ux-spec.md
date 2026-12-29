@@ -426,6 +426,16 @@ Purpose: know the phone in the first hour. Content: SoC, RAM, page size, Android
 | Record | short hash, QR of the full hash, app version |
 | Limits, one line | `Recorded on this phone. Time is the phone's clock.` |
 
+### 7.5 As built in the studio (27 Dec 2026)
+
+The studio's plain blouse has no join and no "As the blouse" view yet, so rules 7.3.1 and 7.3.3 apply in this form:
+
+- `Show the customer` opens a hand-over screen. The choices appear only after `I am the customer`, and an order reopened while it waits for an answer starts there too. After an answer, `Hand the phone back to the tailor` comes before any tailor screen.
+- The customer sees every sleeve the planner returned. A refused or undecided one keeps its card, its reason and its basis line, and has no layout to open.
+- `I approve` is enabled only when the layout has been drawn on this screen and the customer has ticked the consent line. The tick is the deliberate step: unlike a press-and-hold, it works the same with TalkBack and at large text.
+- The pieces lie on the customer's own photo, untinted and cut to the measured outline, when the photo can be placed on the plan. Otherwise the picture says that it shows the entered size.
+- The customer may change the language on any of these screens. On the consent screen the choice is recorded as shown again, in the new language. The tailor's language returns with the phone.
+
 ## 8. Voice
 
 ### 8.1 Pattern
