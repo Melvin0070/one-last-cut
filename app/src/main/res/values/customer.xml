@@ -64,4 +64,5 @@
     <string name="customer_give_back">Hand the phone back to the tailor.</string>
     <string name="customer_hand_back">Hand back to the tailor</string>
     <string name="customer_tailor">I am the tailor</string>
+    <string name="customer_try_again">Try saving again</string>
 </resources>

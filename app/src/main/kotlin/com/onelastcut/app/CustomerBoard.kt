@@ -12,6 +12,8 @@ internal data class CustomerVisit(
     /** The layout the customer has just said no to, until the order has recorded it. */
     val refusing: Int? = null,
     val refused: Set<Int> = emptySet(),
+    /** The language the order last recorded the choice as shown in. An answer in another one would not match it. */
+    val shownIn: String? = null,
 ) {
     enum class Place { HAND_OVER, WITH_CUSTOMER, HAND_BACK }
 
@@ -54,8 +56,8 @@ internal fun customerScreen(ticket: LiveTicket, visit: CustomerVisit?): Customer
                 CustomerScreen.HandOver
             }
         }
-        LiveStep.CHECK ->
-            if (here?.place == CustomerVisit.Place.WITH_CUSTOMER) CustomerScreen.HandBack(approved = true) else null
+        // Even after an interruption: the visit ends, and the tailor's language returns, only at the hand-back.
+        LiveStep.CHECK -> here?.let { CustomerScreen.HandBack(approved = true) }
         else -> null
     }
 }
@@ -120,11 +122,13 @@ internal object CustomerBoard {
         ticket: LiveTicket,
         layouts: Map<Int, List<Outline>>,
         visit: CustomerVisit?,
+        language: String,
         drawn: Boolean,
         agreed: Boolean,
     ): Boolean {
         val terms = customerScreen(ticket, visit) as? CustomerScreen.Terms ?: return false
-        return drawn && agreed && cards(ticket, layouts).getOrNull(terms.index)?.canOpen == true
+        return visit?.shownIn == language && drawn && agreed &&
+            cards(ticket, layouts).getOrNull(terms.index)?.canOpen == true
     }
 
     /** To the eighth, as a tailor's tape reads: "29¼". */

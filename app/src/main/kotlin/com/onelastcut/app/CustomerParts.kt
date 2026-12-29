@@ -73,7 +73,8 @@ internal fun CustomerPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val pinned = LocalDensity.current.fontScale < 1.6f && height >= 560.dp
+    // Pinned buttons grow with the text. Where they would cover the cloth, they follow the page instead.
+    val pinned = height / LocalDensity.current.fontScale >= 560.dp
     Scaffold(
         containerColor = OlcColors.Paper,
         topBar = {

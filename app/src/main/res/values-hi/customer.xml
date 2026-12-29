@@ -64,4 +64,5 @@
     <string name="customer_give_back">फ़ोन दर्ज़ी को लौटा दीजिए।</string>
     <string name="customer_hand_back">फ़ोन दर्ज़ी को लौटाएँ</string>
     <string name="customer_tailor">मैं दर्ज़ी हूँ</string>
+    <string name="customer_try_again">फिर से सेव कीजिए</string>
 </resources>

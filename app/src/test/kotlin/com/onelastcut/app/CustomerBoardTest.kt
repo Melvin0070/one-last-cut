@@ -26,7 +26,7 @@ class CustomerBoardTest {
     private fun LiveTicket.layouts() = options.withIndex().filter { it.value.fit != null }
         .associate { (index, option) -> index to assertNotNull(LivePlanning.replay(input, option)) }
 
-    private fun LiveTicket.visited() = at.copy(ticketId = id, place = CustomerVisit.Place.WITH_CUSTOMER)
+    private fun LiveTicket.visited() = at.copy(ticketId = id, place = CustomerVisit.Place.WITH_CUSTOMER, shownIn = "en")
 
     @Test
     fun `the sample shows the refused order with its reason beside the shorter sleeve that fits`() {
@@ -83,12 +83,12 @@ class CustomerBoardTest {
         for ((case, shown) in cases) {
             assertEquals(CustomerAnswer.NOT_DECIDED, CustomerBoard.cards(case, shown).first().answer)
             val review = assertNotNull(case.select(0))
-            assertFalse(CustomerBoard.canApprove(review, shown, review.visited(), drawn = true, agreed = true))
+            assertFalse(CustomerBoard.canApprove(review, shown, review.visited(), "en", drawn = true, agreed = true))
         }
         val missed = ticket.copy(options = ticket.options.map { it.copy(fit = null) })
         assertNull(missed.select(0))
         val forced = missed.copy(step = LiveStep.CUSTOMER, selection = 0)
-        assertFalse(CustomerBoard.canApprove(forced, layouts, forced.visited(), drawn = true, agreed = true))
+        assertFalse(CustomerBoard.canApprove(forced, layouts, forced.visited(), "en", drawn = true, agreed = true))
         assertNull(forced.decide(true))
     }
 
@@ -98,12 +98,13 @@ class CustomerBoardTest {
         val layouts = ticket.layouts()
         val review = assertNotNull(ticket.select(1))
         val visit = review.visited()
-        assertTrue(CustomerBoard.canApprove(review, layouts, visit, drawn = true, agreed = true))
-        assertFalse(CustomerBoard.canApprove(review, layouts, visit, drawn = false, agreed = true))
-        assertFalse(CustomerBoard.canApprove(review, layouts, visit, drawn = true, agreed = false))
-        assertFalse(CustomerBoard.canApprove(ticket, layouts, visit, drawn = true, agreed = true))
+        assertTrue(CustomerBoard.canApprove(review, layouts, visit, "en", drawn = true, agreed = true))
+        assertFalse(CustomerBoard.canApprove(review, layouts, visit, "en", drawn = false, agreed = true))
+        assertFalse(CustomerBoard.canApprove(review, layouts, visit, "en", drawn = true, agreed = false))
+        assertFalse(CustomerBoard.canApprove(ticket, layouts, visit, "en", drawn = true, agreed = true))
+        assertFalse(CustomerBoard.canApprove(review, layouts, visit, "hi", drawn = true, agreed = true), "Shown in en")
         for (other in listOf(null, at, visit.copy(ticketId = "another"), visit.interrupted())) {
-            assertFalse(CustomerBoard.canApprove(review, layouts, other, drawn = true, agreed = true))
+            assertFalse(CustomerBoard.canApprove(review, layouts, other, "en", drawn = true, agreed = true))
         }
     }
 
@@ -121,6 +122,7 @@ class CustomerBoardTest {
         assertEquals(CustomerScreen.HandOver, customerScreen(review, visit.interrupted()))
         val approved = assertNotNull(review.decide(true))
         assertEquals(true, assertIs<CustomerScreen.HandBack>(customerScreen(approved, visit)).approved)
+        assertEquals(CustomerScreen.HandBack(true), customerScreen(approved, visit.interrupted()))
         assertNull(customerScreen(approved, null))
         assertNull(customerScreen(ticket.revise(LiveStep.SIZE), visit))
     }

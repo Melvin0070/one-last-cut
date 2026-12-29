@@ -51,7 +51,18 @@ class CustomerScreensTest {
     @AfterTest
     fun close() = scope.cancel()
 
-    private inner class Phone(val model: LiveOrders, val customer: CustomerApproval, private val root: View) {
+    private inner class Phone(
+        val model: LiveOrders,
+        val customer: CustomerApproval,
+        private val activity: ComponentActivity,
+    ) {
+        private val root: View = activity.window.decorView
+
+        fun back() {
+            activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+        }
+
         fun settle() {
             val deadline = System.nanoTime() + 60_000_000_000
             do {
@@ -102,7 +113,7 @@ class CustomerScreensTest {
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             val activity = controller.setup().get()
             activity.setContent { WorkwearTheme { LiveStudio(model, customer, {}, {}, { switched++ }) } }
-            with(Phone(model, customer, activity.window.decorView)) {
+            with(Phone(model, customer, activity)) {
                 settle()
                 model.create("Blue silk", true)
                 settle()
@@ -208,4 +219,50 @@ class CustomerScreensTest {
             settle()
             assertEquals(LiveStep.LAYOUT, model.active?.step)
         }
+
+    @Test
+    fun `the hand-back still comes first when the phone slept on it`() = phone(sample) {
+        tap(R.string.customer_show)
+        tap(R.string.customer_arrive)
+        tap(R.string.customer_look)
+        tap(R.string.customer_choose_this)
+        tap(R.string.customer_agree)
+        tap(R.string.customer_approve)
+        customer.interrupted()
+        settle()
+        assertTrue(reads(R.string.customer_give_back))
+    }
+
+    @Test
+    fun `an order reopened at the terms is recorded as shown before it can be approved`() = phone(sample) {
+        val fits = assertNotNull(model.active).options.indexOfFirst { it.fit != null }
+        model.choose(fits)
+        settle()
+        val id = assertNotNull(model.active).id
+        assertTrue(reads(R.string.customer_hand_over))
+        assertEquals(1, events(id).count { it == EventType.APPROVAL_SHOWN })
+        tap(R.string.customer_arrive)
+        assertEquals(2, events(id).count { it == EventType.APPROVAL_SHOWN })
+        tap(R.string.customer_agree)
+        assertTrue(enabled(R.string.customer_approve))
+        customer.shown(null)
+        settle()
+        assertFalse(enabled(R.string.customer_approve), "Nothing on record says this was shown")
+        tap(R.string.customer_try_again)
+        assertTrue(enabled(R.string.customer_approve))
+    }
+
+    @Test
+    fun `a refusal that was not recorded leaves no mark`() = phone(sample) {
+        tap(R.string.customer_show)
+        tap(R.string.customer_arrive)
+        tap(R.string.customer_look)
+        tap(R.string.customer_choose_this)
+        // What a refusal whose save failed leaves behind.
+        customer.refusing(1)
+        back()
+        assertTrue(reads(R.string.customer_choose))
+        assertFalse(reads(R.string.customer_refused_before))
+        assertFalse(EventType.REFUSED in events(assertNotNull(model.active).id))
+    }
 }

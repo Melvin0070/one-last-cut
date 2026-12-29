@@ -65,6 +65,8 @@ internal class CustomerApproval(
 
     fun look(index: Int?) = move { copy(looking = index) }
 
+    fun shown(language: String?) = move { copy(shownIn = language) }
+
     fun refusing(index: Int?) = move { copy(refusing = index, looking = null) }
 
     fun handBack() = move { copy(place = CustomerVisit.Place.HAND_BACK) }

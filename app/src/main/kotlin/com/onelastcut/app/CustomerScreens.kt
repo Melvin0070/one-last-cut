@@ -97,11 +97,34 @@ private class CustomerDesk(
         if (model.busy) return
         customer.handOver(ticket, language)
         switchLanguage()
-        // The record says in which language the choice was shown. It has to be the one it is answered in.
-        if (ticket.step == LiveStep.CUSTOMER) model.showAgain()
+        if (ticket.step == LiveStep.CUSTOMER) recordShown(if (language == "hi") "en" else "hi")
     }
 
-    fun arrive() = customer.arrive(ticket, language)
+    /** The record says in which language the choice was shown. It has to be the one it is answered in. */
+    fun recordShown(now: String = language) {
+        customer.shown(null)
+        model.showAgain { customer.shown(now) }
+    }
+
+    val recorded get() = customer.visit?.shownIn == language
+
+    fun arrive() {
+        customer.arrive(ticket, language)
+        if (ticket.step == LiveStep.CUSTOMER && !recorded) recordShown()
+    }
+
+    fun choose(index: Int) {
+        customer.shown(language)
+        model.choose(index)
+    }
+
+    fun home() {
+        leave()
+        model.home()
+    }
+
+    fun canApprove(drawn: Boolean, agreed: Boolean) =
+        CustomerBoard.canApprove(ticket, model.layouts, customer.visit, language, drawn, agreed)
 
     /** Gives the tailor the phone back in the tailor's own language. */
     fun leave() {
@@ -111,7 +134,8 @@ private class CustomerDesk(
     }
 
     fun toChoices() {
-        customer.look(null)
+        // A no that could not be saved is not on record, so its card must not claim it.
+        customer.refusing(null)
         if (ticket.step == LiveStep.CUSTOMER) model.back()
     }
 
@@ -159,6 +183,10 @@ private fun HandOverScreen(desk: CustomerDesk) {
     DeskPage(desk, bottomBar = {
         PrimaryAction(desk::arrive) { Text(stringResource(R.string.customer_arrive)) }
         SecondaryAction({ desk.back(CustomerScreen.HandOver) }) { Text(stringResource(R.string.customer_not_yet)) }
+        // Going back has to be saved. The tailor must reach the other orders even when nothing can be.
+        if (desk.model.error != null) {
+            SecondaryAction(desk::home) { Text(stringResource(R.string.live_list)) }
+        }
     }) {
         Text(
             stringResource(R.string.customer_hand_over), Modifier.padding(top = OlcSpace.xl),
@@ -232,7 +260,7 @@ private fun ChoiceCard(desk: CustomerDesk, card: CustomerCard) {
 private fun LookScreen(desk: CustomerDesk, card: CustomerCard) {
     val ready = desk.customer.picture(card.index) is CustomerPicture.Ready
     DeskPage(desk, bottomBar = {
-        PrimaryAction({ desk.model.choose(card.index) }, enabled = card.canOpen && ready) {
+        PrimaryAction({ desk.choose(card.index) }, enabled = card.canOpen && ready) {
             Text(stringResource(R.string.customer_choose_this))
         }
         SecondaryAction(desk::toChoices) { Text(stringResource(R.string.customer_other_choices)) }
@@ -262,9 +290,14 @@ private fun LookScreen(desk: CustomerDesk, card: CustomerCard) {
 private fun TermsScreen(desk: CustomerDesk, card: CustomerCard) {
     var agreed by remember(desk.ticket.id, card.index) { mutableStateOf(false) }
     val drawn = desk.customer.picture(card.index) is CustomerPicture.Ready
-    val canApprove = CustomerBoard.canApprove(desk.ticket, desk.model.layouts, desk.customer.visit, drawn, agreed)
+    val canApprove = desk.canApprove(drawn, agreed)
     val columns = LocalDensity.current.fontScale <= 1.3f
     DeskPage(desk, bottomBar = {
+        if (!desk.recorded) {
+            SecondaryAction({
+                desk.recordShown()
+            }) { Text(stringResource(R.string.customer_try_again)) }
+        }
         if (!agreed) Text(stringResource(R.string.customer_tick_first), style = MaterialTheme.typography.bodyMedium)
         val approve = if (desk.ticket.practice) R.string.sample_approve else R.string.customer_approve
         // A refusal is as large and as easy as an approval.
@@ -464,6 +497,8 @@ private fun CustomerCard.reasonText(): String = when (decision) {
 /** The planner's own words for a fit. A miss names what it was checked on and claims nothing verified. */
 @Composable
 private fun BasisLabel(card: CustomerCard) {
+    // Without a pattern nothing was checked on any size.
+    if (card.decision == LiveDecision.DRAFT) return
     val label = when (card.basis) {
         SizeBasis.TAPE, SizeBasis.CORRECTED ->
             if (card.canOpen) R.string.live_verified else R.string.customer_basis_entered
