@@ -37,6 +37,7 @@ internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioRec
             }
             for (area in photo.avoid) appendLine("avoid|$area")
         }
+        input.remnant?.let { appendLine("remnant|$it") }
         for (piece in shapes) {
             append(piece.id)
             for (point in piece.outline.vertices) append("|${point.x.value},${point.y.value}")

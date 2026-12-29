@@ -184,6 +184,15 @@ internal object StillAudit : PhotoAudit {
     }
 }
 
+internal sealed interface ClothTrace {
+    data class Refused(val scan: ClothScan) : ClothTrace
+    class Traced(
+        val shape: ClassicMatResult.Outline,
+        val gaps: List<ScanGap>,
+        val onPhoto: (List<ScanPoint>) -> List<ImageFraction>?,
+    ) : ClothTrace
+}
+
 /**
  * Reads a nearly rectangular cloth from an audited photo, for planning on its own outline. A refused audit is the
  * answer: it is never estimated instead.
@@ -207,14 +216,31 @@ internal object AuditedScanner {
         }
     }
 
-    private fun measure(
-        photo: AuditedPhoto.Yes,
-        survey: TableSurvey,
+    /** The traced cloth alone, for a cloth that has been cut and need not be a rectangle any more. */
+    suspend fun trace(
+        folder: File,
+        photo: OrderPhoto,
+        shot: ShotRecord,
         table: ScanTable,
-        meta: CaptureMeta,
-    ): ClothScan {
+        audit: PhotoAudit,
+    ): ClothTrace = withContext(Dispatchers.Default) {
+        val survey = table.survey() ?: return@withContext ClothTrace.Refused(ClothScan(SCAN_RANGE))
+        try {
+            when (val result = audit.audit(folder, photo, shot, survey)) {
+                is AuditedPhoto.No -> ClothTrace.Refused(
+                    ClothScan(SCAN_REFUSED, basis = ScanBasis.AUDITED, refusal = result.refusal),
+                )
+                is AuditedPhoto.Yes -> trace(result, survey, checkNotNull(shot.meta))
+            }
+        } catch (_: OutOfMemoryError) {
+            ClothTrace.Refused(ClothScan(SCAN_LOW_MEMORY))
+        }
+    }
+
+    private fun trace(photo: AuditedPhoto.Yes, survey: TableSurvey, meta: CaptureMeta): ClothTrace {
+        fun refuse(message: String) = ClothTrace.Refused(ClothScan(message))
         val raster = photo.raster
-        val region = ClothRegion.of(survey.tagPositions) ?: return ClothScan(SCAN_RANGE)
+        val region = ClothRegion.of(survey.tagPositions) ?: return refuse(SCAN_RANGE)
         val x0 = ceil((region.left - raster.origin.x.value) / raster.mmPerPx).toInt()
         val x1 = floor((region.right - raster.origin.x.value) / raster.mmPerPx).toInt()
         val y0 = ceil((raster.origin.y.value - region.far) / raster.mmPerPx).toInt()
@@ -224,7 +250,7 @@ internal object AuditedScanner {
         if (x0 < 0 || y0 < 0 || x1 > raster.widthPx || y1 > raster.heightPx ||
             w !in 121..4096 || h !in 121..4096 || w * h > 8_100_000
         ) {
-            return ClothScan(SCAN_RANGE)
+            return refuse(SCAN_RANGE)
         }
         val rgb = IntArray(w * h) {
             val i = ((y0 + it / w) * raster.widthPx + x0 + it % w) * 4
@@ -232,12 +258,12 @@ internal object AuditedScanner {
                 (raster.rgba[i + 2].toInt() and 255)
         }
         val shape = ClassicMatSegmenter.segment(w, h, rgb, matPresent = true) as? ClassicMatResult.Outline
-            ?: return ClothScan(SCAN_UNCLEAR)
+            ?: return refuse(SCAN_UNCLEAR)
         val wide = w * raster.mmPerPx
         val high = h * raster.mmPerPx
         val bare = ClothRegion.BARE_MAT_MM
         if (shape.outer.any { it.x.value !in bare..(wide - bare) || it.y.value !in bare..(high - bare) }) {
-            return ClothScan(SCAN_BARE)
+            return refuse(SCAN_BARE)
         }
         fun onTable(p: ScanPoint) = ScanPoint(
             raster.origin.x.value + x0 * raster.mmPerPx + p.x,
@@ -245,12 +271,25 @@ internal object AuditedScanner {
         )
         // Outside the markers' inner corners the transform is extrapolated, and nothing there was audited.
         if (shape.outer.any { !inside(photo.plan.tagHull.vertices, onTable(ScanPoint(it.x.value, it.y.value))) }) {
-            return ClothScan(SCAN_BARE)
+            return refuse(SCAN_BARE)
         }
-        if (shape.skipped.size > MAX_GAPS) return ClothScan(SCAN_GAPS)
+        if (shape.skipped.size > MAX_GAPS) return refuse(SCAN_GAPS)
         fun onPhoto(points: List<ScanPoint>) = photoPoints(photo.plan.imageToTable, points.map(::onTable))
             ?.map { ImageFraction((it.x + 0.5) / meta.widthPx, (it.y + 0.5) / meta.heightPx) }
-        val gaps = shape.gaps(::onPhoto)
+        return ClothTrace.Traced(shape, shape.gaps(::onPhoto), ::onPhoto)
+    }
+
+    private fun measure(
+        photo: AuditedPhoto.Yes,
+        survey: TableSurvey,
+        table: ScanTable,
+        meta: CaptureMeta,
+    ): ClothScan {
+        val traced = when (val result = trace(photo, survey, meta)) {
+            is ClothTrace.Refused -> return result.scan
+            is ClothTrace.Traced -> result
+        }
+        val (shape, gaps) = traced.shape to traced.gaps
         val squared = when (val result = squarePhoto(shape, Um((photo.audit.guard.value * 1_000).roundToLong()))) {
             is SquaredPhoto.Refused ->
                 return ClothScan(result.message, basis = ScanBasis.AUDITED, skipped = gaps, cause = result.cause)
@@ -259,7 +298,7 @@ internal object AuditedScanner {
         val size = nominalRectangle(shape, squared.cloth)
         val plan = squared.cloth.planArea().ring().vertices.map { ScanPoint(it.x.value / 1e3, it.y.value / 1e3) }
         return ClothScan(
-            "Audited photo", onPhoto(plan) ?: return ClothScan(SCAN_RANGE),
+            "Audited photo", traced.onPhoto(plan) ?: return ClothScan(SCAN_RANGE),
             ((size.right.value - size.left.value) / 1_000).toInt(),
             ((size.bottom.value - size.top.value) / 1_000).toInt(), table,
             ScanPixels(meta.widthPx, meta.heightPx, 1), ScanBasis.AUDITED, audit = photo.audit,

@@ -79,7 +79,7 @@ private fun LiveHint.text(): String = when (this) {
 }
 
 @Composable
-private fun pieceName(id: String) = when (id) {
+internal fun pieceName(id: String) = when (id) {
     "front" -> stringResource(R.string.live_hint_front)
     "back" -> stringResource(R.string.live_hint_back)
     "sleeve" -> stringResource(R.string.live_hint_left_sleeve)
