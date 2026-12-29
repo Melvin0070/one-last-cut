@@ -66,7 +66,7 @@ import org.robolectric.annotation.SQLiteMode
 class ClothReadingsTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val scope = CoroutineScope(SupervisorJob())
-    private val table = ScanTable(
+    private val survey = ScanTable(
         List(6) { Mm(100.0) },
         TagPair.entries.filterNot { it.optional }.associateWith {
             val a = it.first.value
@@ -162,7 +162,7 @@ class ClothReadingsTest {
     }
 
     private fun photographed(model: ModelReading, audit: PhotoAudit = audit()) = studio(model, audit)
-        .run { configure(table) {} }.run { create("Blue silk", false) }.run { capture(jpeg(), shot) }
+        .run { configure(survey) {} }.run { create("Blue silk", false) }.run { capture(jpeg(), shot) }
 
     private fun LiveOrders.scan() = assertNotNull(active?.scan)
 
