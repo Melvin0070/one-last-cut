@@ -3,8 +3,10 @@ package com.onelastcut.ml
 import com.onelastcut.core.model.Backend
 import com.onelastcut.core.model.DeviceFacts
 import com.onelastcut.core.model.TensorType
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -74,12 +76,12 @@ private class PythonInterpreter(model: ByteBuffer, python: String, server: Strin
     }
 }
 
-private fun java.io.InputStream.bufferedLine(): String? {
-    val bytes = java.io.ByteArrayOutputStream()
+private fun InputStream.bufferedLine(): String? {
+    val bytes = ByteArrayOutputStream()
     while (true) {
         val next = read()
         if (next < 0) return null
-        if (next == '\n'.code) return bytes.toString(Charsets.UTF_8)
+        if (next == '\n'.code) return bytes.toByteArray().decodeToString()
         bytes.write(next)
     }
 }
