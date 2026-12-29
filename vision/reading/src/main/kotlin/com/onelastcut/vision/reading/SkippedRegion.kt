@@ -6,6 +6,9 @@ enum class SkippedKind {
 
     /** An opening too small to be reported as a cut-out (4 cm²). */
     SMALL_HOLE,
+
+    /** Large enough for a cut-out, but not clearly the mat's colour: a dark motif, or a cut over something else. */
+    UNCLEAR,
 }
 
 /**

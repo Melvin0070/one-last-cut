@@ -11,16 +11,17 @@ val enableLiteRtCpu = optIn("olc.enableLiteRtCpu") || enableLiteRtGpu
 
 android {
     namespace = "com.onelastcut.ml"
-    if (enableLiteRtCpu) {
-        sourceSets.named("debug") {
-            kotlin.directories.add("src/litertCpu/kotlin")
-            if (enableLiteRtGpu) kotlin.directories.add("src/litertGpu/kotlin")
-        }
+    testFixtures { enable = true }
+    sourceSets.named("release") { kotlin.directories.add("src/noLitert/kotlin") }
+    sourceSets.named("debug") {
+        kotlin.directories.add(if (enableLiteRtCpu) "src/litertCpu/kotlin" else "src/noLitert/kotlin")
+        if (enableLiteRtGpu) kotlin.directories.add("src/litertGpu/kotlin")
     }
 }
 
 dependencies {
     api(project(":core:model"))
+    implementation(libs.kotlinx.serialization.json)
 
     if (enableLiteRtCpu) {
         // Name each artifact; do not take the published dependency tree.

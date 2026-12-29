@@ -100,6 +100,12 @@ internal class BoundModelRuntime(
         models.forEach { it.expireIdle() }
     }
 
+    /** Frees every model for good. A later [run] on one that was bound answers `failed:closed`. */
+    suspend fun close() {
+        val models = gate.withLock { bound.values.mapNotNull { (it as? BindResult.Ready)?.model } }
+        models.forEach { it.close() }
+    }
+
     private suspend fun bind(model: ModelId): BindResult = gate.withLock {
         bound[model] ?: run {
             val binder = binders[model] ?: return@run BindResult.SelfTestRefused(BackendSelfTest.ModelOutsideChain)

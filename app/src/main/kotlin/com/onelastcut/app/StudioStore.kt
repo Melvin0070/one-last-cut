@@ -37,6 +37,7 @@ import com.onelastcut.orders.RoomOrderStore
 import com.onelastcut.orders.canonicalDocument
 import com.onelastcut.orders.openOrderStore
 import com.onelastcut.orders.openRunLog
+import com.onelastcut.vision.reading.MobileSamCall
 import java.io.File
 import java.math.BigDecimal
 import java.util.Locale
@@ -197,10 +198,17 @@ internal class StudioStore(
         val sample = ticket.scan?.pixels?.sample ?: 1
         val cause = when (outcome) {
             ClothSizeOutcome.REFUSED ->
-                detail ?: ticket.scan?.run { listOfNotNull(message, cause, openings()).joinToString(". ") }
+                detail ?: ticket.scan?.run { listOfNotNull(message, cause, openings(), readings()).joinToString(". ") }
             ClothSizeOutcome.SWITCHED_TO_TAPE -> detail ?: "Tape chosen at the camera"
             ClothSizeOutcome.ESTIMATED -> listOfNotNull(
-                if (sample > 1) "Photo read at 1/$sample size" else null, ticket.scan?.openings(),
+                if (sample >
+                    1
+                ) {
+                    "Photo read at 1/$sample size"
+                } else {
+                    null
+                },
+                ticket.scan?.openings(), ticket.scan?.readings(),
             ).joinToString(". ").ifEmpty { null }
             ClothSizeOutcome.CONFIRMED -> ticket.planBasis()
         }
@@ -212,6 +220,13 @@ internal class StudioStore(
         }
         runLog.record(LogEntry.ClothSize(Clock.System.now(), OrderId(ticket.id), null, source, outcome, cause))
     }
+
+    fun logInference(ticket: LiveTicket, call: MobileSamCall) = runLog.record(
+        LogEntry.Inference(
+            Clock.System.now(), OrderId(ticket.id), ticket.photo?.shot?.meta?.captureId, CaptureMode.AI, call.stage,
+            call.model, call.preprocessMs, call.postprocessMs, call.prompts, call.facts, call.figures,
+        ),
+    )
 
     private suspend fun write(
         id: OrderId,
@@ -594,7 +609,8 @@ private fun ClothScan.openings(): String? {
 
 private fun LiveTicket.planBasis(): String? {
     val openings = scan?.openings()
-    val photo = input.photo ?: return openings
+    val by = readBy?.let { "Outline by $it" }
+    val photo = input.photo ?: return listOfNotNull(openings, by).joinToString(". ").ifEmpty { null }
     val sheet = checkNotNull(LivePlanning.sheet(input))
     fun mm(size: Um) = size.value / 1000
     val planned = if (photo.outline == null) {
@@ -602,7 +618,7 @@ private fun LiveTicket.planBasis(): String? {
     } else {
         "Planned on the audited outline, squared to ${mm(sheet.length)} x ${mm(sheet.width)} mm"
     }
-    return listOfNotNull("$planned, ${mm(sheet.margin)} mm kept from edges", openings).joinToString(". ")
+    return listOfNotNull("$planned, ${mm(sheet.margin)} mm kept from edges", openings, by).joinToString(". ")
 }
 
 // Search effort differs between phones and runs, so it never goes into a hashed document.

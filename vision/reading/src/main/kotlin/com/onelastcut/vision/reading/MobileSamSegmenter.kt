@@ -1,31 +1,23 @@
 package com.onelastcut.vision.reading
 
+import com.onelastcut.core.model.DecodeFigures
 import com.onelastcut.core.model.InferenceFacts
 import com.onelastcut.core.model.InferenceStage
 import com.onelastcut.core.model.ModelId
 import com.onelastcut.core.model.ModelRuntime
 import com.onelastcut.core.model.Tensor
 import com.onelastcut.core.model.TensorType
+import com.onelastcut.ml.MobileSamAbi
+import com.onelastcut.ml.MobileSamAbi.Companion.INPUT_SIDE
+import com.onelastcut.ml.MobileSamAbi.Companion.MASK_SIDE
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.max
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-
-/**
- * The decoder ABI this integration expects: SAM's two-corner box (labels 2 and 3) plus points, multimask output with
- * mask channels before height and width. The inspected AI Hub release does not match it (plans/12), so no shipped
- * file is assumed; a model that disagrees is refused, never reinterpreted.
- */
-data class MobileSamAbi(
-    val inputSide: Int,
-    val embeddingShape: List<Int>,
-    val imageInput: String = "image",
-    val embeddingName: String = "image_embeddings",
-    val coordsName: String = "point_coords",
-    val labelsName: String = "point_labels",
-    val masksName: String = "masks",
-    val scoresName: String = "scores",
-)
 
 /** Box in crop pixels at 0.5 mm/px, from the inner hull of the tag sheets (section 3.1 step 1). */
 data class PromptBox(val left: Double, val top: Double, val right: Double, val bottom: Double) {
@@ -45,44 +37,77 @@ data class MobileSamCall(
     val postprocessMs: Double,
     val prompts: Int,
     val facts: InferenceFacts,
+    val figures: DecodeFigures?,
 )
 
 sealed interface MobileSamResult {
-    /** Candidate masks upsampled to the crop: logits > 0 is foreground. Highest score first. */
-    data class Masks(val width: Int, val height: Int, val candidates: List<Candidate>) : MobileSamResult
+    /** The admitted candidate, still at the decoder's resolution. [maskAt] reads it on the crop's own pixels. */
+    class Mask internal constructor(
+        val predictedIou: Double,
+        val stability: Double,
+        private val logits: FloatArray,
+        private val frame: ModelFrame,
+    ) : MobileSamResult {
+        /** Side of one mask cell on the crop. An edge cannot be placed much better than this from the mask alone. */
+        val cellPx: Double get() = max(frame.width, frame.height).toDouble() / MASK_SIDE
 
-    data class Candidate(val mask: BooleanArray, val score: Double)
-
-    sealed interface Refusal : MobileSamResult {
-        val action: String
+        /** Foreground probability at the centre of crop pixel ([x], [y]): bilinear on the logits, then the sigmoid. */
+        fun maskAt(x: Int, y: Int): Float {
+            val u = ((x + 0.5) * frame.scaleX / CELL - 0.5).coerceIn(0.0, MASK_SIDE - 1.0)
+            val v = ((y + 0.5) * frame.scaleY / CELL - 0.5).coerceIn(0.0, MASK_SIDE - 1.0)
+            val x0 = minOf(u.toInt(), MASK_SIDE - 2)
+            val y0 = minOf(v.toInt(), MASK_SIDE - 2)
+            val fx = u - x0
+            val fy = v - y0
+            val i = y0 * MASK_SIDE + x0
+            val top = logits[i] * (1 - fx) + logits[i + 1] * fx
+            val low = logits[i + MASK_SIDE] * (1 - fx) + logits[i + MASK_SIDE + 1] * fx
+            return sigmoid(top * (1 - fy) + low * fy)
+        }
     }
+
+    sealed interface Refusal : MobileSamResult
 
     /** The self-test chose no backend for this model: the files are absent, unpinned or failed their check. */
-    data class ModelNotInstalled(val missing: List<ModelId>) : Refusal {
-        override val action = "AI reading is not available on this phone. Use the mat (classic) or manual mode."
-    }
+    data class ModelNotInstalled(val missing: List<ModelId>) : Refusal
 
-    /** Output tensors do not match [MobileSamAbi]. */
-    data class ContractMismatch(val model: ModelId, val detail: String) : Refusal {
-        override val action = "The installed model does not match this app. Use classic or manual mode."
-    }
+    /** The model was run and gave nothing. [status] is the runtime's own `failed:<reason>`. */
+    data class RunFailed(val model: ModelId, val status: String) : Refusal
+
+    /** Output tensors do not match [MobileSamAbi], or there are more prompts than its slots. */
+    data class ContractMismatch(val model: ModelId, val detail: String) : Refusal
+
+    /** No candidate passed [ModelMaskAdmission]. */
+    data object OutlineAmbiguous : Refusal
+}
+
+/** How a crop lies in the encoder's square input: scaled to fit the long side, against the top-left corner. */
+internal class ModelFrame(val width: Int, val height: Int) {
+    val fittedWidth = fitted(width)
+    val fittedHeight = fitted(height)
+
+    // Each axis has its own scale because the fitted size is a whole number of pixels.
+    val scaleX = fittedWidth.toDouble() / width
+    val scaleY = fittedHeight.toDouble() / height
+
+    private fun fitted(side: Int) = max(1, Math.rint(side.toDouble() * INPUT_SIDE / max(width, height)).toInt())
 }
 
 /**
  * Encoder once per crop, decoder once per prompt set (section 3.2, 3.3). Builds on the public [ModelRuntime]; the
- * runtime picks and logs the backend, and every call is reported to [record] with its timings.
+ * runtime picks and reports the backend, and every call is reported to [record] with its timings. Preprocessing is
+ * revision 1 of `tools/models/fixture.py`, which also made the reference tensors.
  */
 class MobileSamSegmenter(
     private val runtime: ModelRuntime,
     private val abi: MobileSamAbi,
     private val record: (MobileSamCall) -> Unit,
 ) {
-    private var embedding: Tensor? = null
-    private var geometry: Geometry? = null
+    private class Encoded(val embedding: Tensor, val frame: ModelFrame)
 
-    private class Geometry(val width: Int, val height: Int, val scale: Double)
+    private var encoded: Encoded? = null
 
-    /** Null when both models are installed; otherwise the refusal to show. */
+    /** Null when both models can run; otherwise the refusal to show. */
     suspend fun availability(): MobileSamResult.ModelNotInstalled? {
         val chosen = runtime.selfTest().chosen
         val missing = listOf(ModelId.MOBILESAM_ENC, ModelId.MOBILESAM_DEC).filter { chosen[it] == null }
@@ -91,124 +116,188 @@ class MobileSamSegmenter(
 
     /** Encodes [rgb] (0.5 mm/px crop, packed RGB). A later [decode] reuses the embedding until the next encode. */
     suspend fun encode(width: Int, height: Int, rgb: IntArray): MobileSamResult.Refusal? {
+        encoded = null
         availability()?.let { return it }
-        require(rgb.size == width * height)
-        val pre = TimeSource.Monotonic.markNow()
-        val side = abi.inputSide
-        // Fit the long side, pad bottom and right; area sampling keeps thin edges from aliasing.
-        val scale = max(width, height).toDouble() / side
-        val image = ByteBuffer.allocateDirect(side * side * 3 * 4).order(ByteOrder.nativeOrder())
-        for (v in 0 until side) {
-            for (u in 0 until side) {
-                val x0 = (u * scale).toInt()
-                val y0 = (v * scale).toInt()
-                val x1 = minOf(width, max(x0 + 1, ((u + 1) * scale).toInt()))
-                val y1 = minOf(height, max(y0 + 1, ((v + 1) * scale).toInt()))
-                var r = 0.0
-                var g = 0.0
-                var b = 0.0
-                var n = 0
-                for (y in y0 until y1) {
-                    for (x in x0 until x1) {
-                        val c = rgb[y * width + x]
-                        r += (c ushr 16) and 255
-                        g += (c ushr 8) and 255
-                        b += c and 255
-                        n++
-                    }
-                }
-                val k = if (n == 0) 0.0 else 1.0 / (255.0 * n)
-                image.putFloat((r * k).toFloat()).putFloat((g * k).toFloat()).putFloat((b * k).toFloat())
-            }
+        require(width > 0 && height > 0 && rgb.size == width * height)
+        val start = TimeSource.Monotonic.markNow()
+        val frame = ModelFrame(width, height)
+        val image = Tensor(TensorType.FLOAT32, MobileSamAbi.IMAGE_SHAPE, modelImage(frame, rgb))
+        val preMs = start.ms()
+        val result = runtime.run(ModelId.MOBILESAM_ENC, mapOf(abi.image to image))
+        val after = TimeSource.Monotonic.markNow()
+        val out = result.outputs[abi.embeddingOut]
+        val refusal = when {
+            result.facts.delegateStatus != OK ->
+                MobileSamResult.RunFailed(ModelId.MOBILESAM_ENC, result.facts.delegateStatus)
+            out == null || out.type != TensorType.FLOAT32 || out.shape != MobileSamAbi.EMBEDDING_SHAPE ->
+                MobileSamResult.ContractMismatch(ModelId.MOBILESAM_ENC, "embedding ${out?.shape}")
+            else -> null
         }
-        image.rewind()
-        val input = Tensor(TensorType.FLOAT32, listOf(1, side, side, 3), image)
-        val preMs = pre.elapsedNow().inWholeMicroseconds / 1000.0
-        val result = runtime.run(ModelId.MOBILESAM_ENC, mapOf(abi.imageInput to input))
-        val post = TimeSource.Monotonic.markNow()
-        val out = result.outputs[abi.embeddingName]
-        val refusal = if (out == null || out.type != TensorType.FLOAT32 || out.shape != abi.embeddingShape) {
-            MobileSamResult.ContractMismatch(ModelId.MOBILESAM_ENC, "embedding ${out?.shape}")
-        } else {
-            null
-        }
-        embedding = out.takeIf { refusal == null }
-        geometry = Geometry(width, height, scale).takeIf { refusal == null }
+        if (refusal == null) encoded = Encoded(checkNotNull(out), frame)
         record(
             MobileSamCall(
-                InferenceStage.ENCODE, ModelId.MOBILESAM_ENC, preMs,
-                post.elapsedNow().inWholeMicroseconds / 1000.0, 0, result.facts,
+                InferenceStage.ENCODE, ModelId.MOBILESAM_ENC, preMs, after.ms(), 0, result.facts, figures = null,
             ),
         )
         return refusal
     }
 
+    /** The best candidate that lies inside [box] and passes [ModelMaskAdmission], or why there is none. */
     suspend fun decode(box: PromptBox, points: List<PromptPoint> = emptyList()): MobileSamResult {
-        val emb = checkNotNull(embedding) { "encode first" }
-        val geo = geometry!!
-        val pre = TimeSource.Monotonic.markNow()
-        val n = 2 + points.size
-        val coords = ByteBuffer.allocateDirect(n * 2 * 4).order(ByteOrder.nativeOrder())
-        val labels = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
+        val (embedding, frame) = checkNotNull(encoded) { "encode first" }.let { it.embedding to it.frame }
+        val used = 2 + points.size
+        if (used > abi.points) {
+            return MobileSamResult.ContractMismatch(ModelId.MOBILESAM_DEC, "$used prompts for ${abi.points} slots")
+        }
+        val start = TimeSource.Monotonic.markNow()
+        val coords = floats(abi.points * 2)
+        val labels = floats(abi.points)
         fun put(x: Double, y: Double, label: Float) {
-            coords.putFloat((x / geo.scale).toFloat()).putFloat((y / geo.scale).toFloat())
+            coords.putFloat((x * frame.scaleX).toFloat()).putFloat((y * frame.scaleY).toFloat())
             labels.putFloat(label)
         }
-        put(box.left, box.top, BOX_TOP_LEFT)
-        put(box.right, box.bottom, BOX_BOTTOM_RIGHT)
-        points.forEach { put(it.x, it.y, if (it.onCloth) 1f else 0f) }
-        coords.rewind()
-        labels.rewind()
+        put(box.left, box.top, MobileSamAbi.BOX_TOP_LEFT)
+        put(box.right, box.bottom, MobileSamAbi.BOX_BOTTOM_RIGHT)
+        for (point in points) {
+            put(point.x, point.y, if (point.onCloth) MobileSamAbi.POSITIVE else MobileSamAbi.NEGATIVE)
+        }
+        repeat(abi.points - used) { put(0.0, 0.0, MobileSamAbi.PADDING) }
         val inputs = mapOf(
-            abi.embeddingName to emb.also { it.data.rewind() },
-            abi.coordsName to Tensor(TensorType.FLOAT32, listOf(1, n, 2), coords),
-            abi.labelsName to Tensor(TensorType.FLOAT32, listOf(1, n), labels),
+            abi.embeddingIn to Tensor(embedding.type, embedding.shape, embedding.data.rewound()),
+            abi.coords to Tensor(TensorType.FLOAT32, listOf(1, abi.points, 2), coords.apply { flip() }),
+            abi.labels to Tensor(TensorType.FLOAT32, listOf(1, abi.points), labels.apply { flip() }),
         )
-        val preMs = pre.elapsedNow().inWholeMicroseconds / 1000.0
+        val preMs = start.ms()
         val result = runtime.run(ModelId.MOBILESAM_DEC, inputs)
-        val post = TimeSource.Monotonic.markNow()
-        val parsed = parse(result.outputs, geo)
+        val after = TimeSource.Monotonic.markNow()
+        val chosen = if (result.facts.delegateStatus == OK) {
+            choose(result.outputs, frame, box)
+        } else {
+            MobileSamResult.RunFailed(ModelId.MOBILESAM_DEC, result.facts.delegateStatus)
+        }
+        val figures = (chosen as? MobileSamResult.Mask)?.let {
+            DecodeFigures(it.predictedIou, it.stability, null, null, null)
+        }
         record(
             MobileSamCall(
-                InferenceStage.DECODE, ModelId.MOBILESAM_DEC, preMs,
-                post.elapsedNow().inWholeMicroseconds / 1000.0, n, result.facts,
+                InferenceStage.DECODE, ModelId.MOBILESAM_DEC, preMs, after.ms(), used, result.facts, figures,
             ),
         )
-        return parsed
+        return chosen
     }
 
-    private fun parse(outputs: Map<String, Tensor>, geo: Geometry): MobileSamResult {
-        val masks = outputs[abi.masksName]
-        val scores = outputs[abi.scoresName]
-        fun mismatch(d: String) = MobileSamResult.ContractMismatch(ModelId.MOBILESAM_DEC, d)
-        if (masks == null || scores == null) return mismatch("missing outputs ${outputs.keys}")
+    private fun choose(outputs: Map<String, Tensor>, frame: ModelFrame, box: PromptBox): MobileSamResult {
+        fun mismatch(detail: String) = MobileSamResult.ContractMismatch(ModelId.MOBILESAM_DEC, detail)
+        val masks = outputs[abi.masks] ?: return mismatch("no masks")
+        val scores = outputs[abi.scores] ?: return mismatch("no scores")
         if (masks.type != TensorType.FLOAT32 || scores.type != TensorType.FLOAT32) return mismatch("non-float outputs")
-        if (masks.shape.size != 4 || masks.shape[0] != 1) return mismatch("masks ${masks.shape}")
-        val count = masks.shape[1]
-        val mh = masks.shape[2]
-        val mw = masks.shape[3]
-        if (scores.shape != listOf(1, count)) return mismatch("scores ${scores.shape} for masks ${masks.shape}")
-        val m = masks.data.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer()
-        val s = scores.data.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer()
-        if (m.remaining() != count * mh * mw || s.remaining() != count) return mismatch("buffer size")
-        // Low-res mask covers the padded square input; map each crop pixel through the same scale.
-        val cellPerCropPx = mw / (abi.inputSide * geo.scale)
-        val candidates = (0 until count).map { c ->
-            val score = s.get(c).toDouble()
-            if (!score.isFinite()) return mismatch("non-finite score")
-            val mask = BooleanArray(geo.width * geo.height) { i ->
-                val u = ((i % geo.width + 0.5) * cellPerCropPx).toInt().coerceIn(0, mw - 1)
-                val v = ((i / geo.width + 0.5) * cellPerCropPx * mh / mw).toInt().coerceIn(0, mh - 1)
-                m.get(c * mh * mw + v * mw + u) > 0f
-            }
-            MobileSamResult.Candidate(mask, score)
-        }.sortedByDescending { it.score }
-        return MobileSamResult.Masks(geo.width, geo.height, candidates)
+        if (masks.shape != MobileSamAbi.MASKS_SHAPE) return mismatch("masks ${masks.shape}")
+        if (scores.shape != MobileSamAbi.SCORES_SHAPE) return mismatch("scores ${scores.shape}")
+        val m = masks.data.rewound().asFloatBuffer()
+        val s = scores.data.rewound().asFloatBuffer()
+        if (m.remaining() != MobileSamAbi.CANDIDATES * MASK_SIDE * MASK_SIDE ||
+            s.remaining() != MobileSamAbi.CANDIDATES
+        ) {
+            return mismatch("buffer size")
+        }
+        // Only the cells that hold the crop take part; what the model says about the padding means nothing.
+        val columns = ceil(frame.fittedWidth / CELL).toInt()
+        val rows = ceil(frame.fittedHeight / CELL).toInt()
+        val grid = ModelMaskAdmissionRegistration(columns, rows)
+        val bounds = ModelMaskAdmissionBox(
+            floor(box.left * frame.scaleX / CELL).toInt().coerceAtLeast(0),
+            floor(box.top * frame.scaleY / CELL).toInt().coerceAtLeast(0),
+            ceil(box.right * frame.scaleX / CELL).toInt().coerceAtMost(columns),
+            ceil(box.bottom * frame.scaleY / CELL).toInt().coerceAtMost(rows),
+        )
+        val logits = List(MobileSamAbi.CANDIDATES) { FloatArray(MASK_SIDE * MASK_SIDE).also(m::get) }
+        val candidates = logits.map { values ->
+            ModelMaskAdmissionCandidate(
+                grid, s.get().toDouble(),
+                FloatArray(columns * rows) { sigmoid(values[it / columns * MASK_SIDE + it % columns].toDouble()) },
+            )
+        }
+        return when (val result = ModelMaskAdmission.select(grid, bounds, candidates)) {
+            is ModelMaskAdmissionResult.Incomplete -> mismatch("${result.reason}")
+            is ModelMaskAdmissionResult.Refused -> MobileSamResult.OutlineAmbiguous
+            is ModelMaskAdmissionResult.Proposal -> MobileSamResult.Mask(
+                result.candidate.predictedIou, result.stability, logits[result.candidateIndex], frame,
+            )
+        }
     }
 
     private companion object {
-        const val BOX_TOP_LEFT = 2f
-        const val BOX_BOTTOM_RIGHT = 3f
+        const val OK = "ok"
+    }
+}
+
+/** Encoder pixels per mask cell. */
+private const val CELL = INPUT_SIDE.toDouble() / MASK_SIDE
+
+/** The source's mean colour in 0..1. The graph turns it into the zeros the source pads with. */
+private val PADDING_RGB = floatArrayOf(123.675f / 255f, 116.28f / 255f, 103.53f / 255f)
+
+private fun sigmoid(logit: Double) = (1 / (1 + exp(-logit))).toFloat()
+
+private fun floats(count: Int) = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder())
+
+private fun ByteBuffer.rewound() = duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }
+
+private fun TimeMark.ms() = elapsedNow().inWholeMicroseconds / 1000.0
+
+/** The crop as the encoder takes it: RGB planes in 0..1, area-averaged like Pillow's BOX filter, then padded. */
+internal fun modelImage(frame: ModelFrame, rgb: IntArray): ByteBuffer {
+    val across = spans(frame.width, frame.fittedWidth)
+    val down = spans(frame.height, frame.fittedHeight)
+    // Pillow averages rows first and rounds to whole levels after each pass.
+    val rows = Array(3) { ByteArray(frame.fittedWidth * frame.height) }
+    for (y in 0 until frame.height) {
+        for (u in 0 until frame.fittedWidth) {
+            var r = 0
+            var g = 0
+            var b = 0
+            for (x in across[u]) {
+                val color = rgb[y * frame.width + x]
+                r += color ushr 16 and 255
+                g += color ushr 8 and 255
+                b += color and 255
+            }
+            val count = across[u].count()
+            val i = y * frame.fittedWidth + u
+            rows[0][i] = mean(r, count)
+            rows[1][i] = mean(g, count)
+            rows[2][i] = mean(b, count)
+        }
+    }
+    val image = floats(3 * INPUT_SIDE * INPUT_SIDE)
+    val out = image.asFloatBuffer()
+    for (channel in 0..2) {
+        val plane = rows[channel]
+        for (v in 0 until INPUT_SIDE) {
+            for (u in 0 until INPUT_SIDE) {
+                if (u >= frame.fittedWidth || v >= frame.fittedHeight) {
+                    out.put(PADDING_RGB[channel])
+                    continue
+                }
+                var sum = 0
+                for (y in down[v]) sum += plane[y * frame.fittedWidth + u].toInt() and 255
+                out.put((mean(sum, down[v].count()).toInt() and 255) / 255f)
+            }
+        }
+    }
+    return image
+}
+
+private fun mean(sum: Int, count: Int) = ((2 * sum + count) / (2 * count)).toByte()
+
+/** The source pixels behind each output pixel, chosen by their centres as Pillow does. */
+private fun spans(from: Int, to: Int): List<IntRange> {
+    val scale = from.toDouble() / to
+    val reach = max(scale, 1.0) / 2
+    return List(to) {
+        val centre = (it + 0.5) * scale
+        val first = (centre - reach + 0.5).toInt().coerceIn(0, from - 1)
+        first until (centre + reach + 0.5).toInt().coerceIn(first + 1, from)
     }
 }
 

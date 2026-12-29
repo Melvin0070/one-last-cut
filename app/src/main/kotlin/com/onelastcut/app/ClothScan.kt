@@ -8,14 +8,15 @@ import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.Refused
 import com.onelastcut.core.model.TagId
+import com.onelastcut.core.model.Um
 import com.onelastcut.vision.capture.SurveyInput
 import com.onelastcut.vision.capture.SurveyResult
 import com.onelastcut.vision.capture.TagPair
 import com.onelastcut.vision.capture.solveSurvey
 import com.onelastcut.vision.reading.ClassicMatResult
-import com.onelastcut.vision.reading.ClassicMatSegmenter
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -76,10 +77,20 @@ internal data class ClothScan(
     val cause: String? = null,
     /** The hand-drawn box the tailor confirmed as covering every damaged opening. */
     val boxed: FlawBox? = null,
+    /** Null for a photo nothing was read from, and for scans saved before there was a choice. */
+    val reading: ReadingFacts? = null,
+    /** The traced outline on the photo, for comparing readings. [corners] are the sized rectangle inside it. */
+    val trace: List<ImageFraction> = emptyList(),
+    /** How far the real edge may lie from the traced one. Null in scans saved before readings could differ in it. */
+    val edge: Um? = null,
+    /** The other readings of this photo, with their sizes or why they gave none. None of them is used. */
+    val others: List<ClothScan> = emptyList(),
 ) {
     /** Turns corners found on the unrotated still to match the preview, which is rotated clockwise by [degrees]. */
-    fun turned(degrees: Int) = copy(
+    fun turned(degrees: Int): ClothScan = copy(
         corners = corners.map { it.turned(degrees) },
+        trace = trace.map { it.turned(degrees) },
+        others = others.map { it.turned(degrees) },
         skipped = skipped.map { gap -> gap.copy(corners = gap.corners.map { it.turned(degrees) }) },
     )
 
@@ -91,8 +102,21 @@ internal data class ClothScan(
 // The fallback where a photo cannot be audited (no lens data, no marker detector) or has no table. Always labelled
 // an estimate, and never used after an audit refused the photo (decision 0028).
 internal object ClothScanner {
-    fun read(photo: Bitmap, table: ScanTable?): ClothScan = try {
-        estimate(photo, table)
+    /** The classic reading alone. */
+    fun read(photo: Bitmap, table: ScanTable?): ClothScan = guarded {
+        when (val found = view(photo, table)) {
+            is ScanView.None -> found.scan
+            is ScanView.Table -> classicReading(found.view)
+        }
+    }
+
+    suspend fun read(photo: Bitmap, table: ScanTable?, readings: ClothReadings): ClothScan =
+        guarded { readings.read(view(photo, table)) }
+
+    private inline fun guarded(read: () -> ClothScan) = try {
+        read()
+    } catch (e: CancellationException) {
+        throw e
     } catch (_: RuntimeException) {
         ClothScan("Scanner unavailable. Enter tape measurements.")
     }
@@ -112,7 +136,8 @@ internal object ClothScanner {
         return points.indices.map { ScanPoint(xy[2 * it].toDouble(), xy[2 * it + 1].toDouble()) }
     }
 
-    private fun estimate(photo: Bitmap, table: ScanTable?): ClothScan {
+    private fun view(photo: Bitmap, table: ScanTable?): ScanView {
+        fun none(message: String) = ScanView.None(ClothScan(message))
         fun frame() = KitCorners(photo.width, photo.height) { y, row ->
             photo.getPixels(row, 0, photo.width, 0, y, photo.width, 1)
         }
@@ -120,16 +145,16 @@ internal object ClothScanner {
         if (solved == null) {
             val possible = frame().unscaledOutline()
             val message = if (possible.isEmpty()) "No scale" else "Possible edges · No scale"
-            return ClothScan("$message. Set up markers or enter tape measurements.", possible)
+            return ScanView.None(ClothScan("$message. Set up markers or enter tape measurements.", possible))
         }
-        val missing = ClothScan("Show all six markers clearly or enter tape measurements.")
+        val missing = none("Show all six markers clearly or enter tape measurements.")
         val tags = frame().find() ?: return missing
         val centres = tags.map { centre(it) ?: return missing }
         val world = tags.indices.map { id ->
             val p = solved.centres.getValue(TagId(id))
             ScanPoint(p.x.value, p.y.value)
         }
-        val invalid = ClothScan("Check marker positions and camera angle. Retake or use a tape.")
+        val invalid = none("Check marker positions and camera angle. Retake or use a tape.")
         val indices = listOf(0, 2, 5, 3)
         val h = Matrix()
         if (!h.setPolyToPoly(
@@ -156,7 +181,7 @@ internal object ClothScanner {
         val w = ((right - left) * 2).toInt()
         val height = ((far - near) * 2).toInt()
         if (w !in 121..4096 || height !in 121..4096 || w * height > 8_100_000) {
-            return ClothScan(SCAN_RANGE)
+            return none(SCAN_RANGE)
         }
         val region =
             listOf(ScanPoint(left, far), ScanPoint(right, far), ScanPoint(right, near), ScanPoint(left, near))
@@ -172,7 +197,7 @@ internal object ClothScanner {
         val needed = w * height * 20L + 32_000_000
         // The marker search leaves up to 96 MB of garbage, which the runtime still counts as used until it collects.
         if (needed > availableHeap()) System.gc()
-        if (needed > availableHeap()) return ClothScan(SCAN_LOW_MEMORY)
+        if (needed > availableHeap()) return none(SCAN_LOW_MEMORY)
         val crop = Bitmap.createBitmap(w, height, Bitmap.Config.ARGB_8888)
         val rgb = try {
             Canvas(crop).drawBitmap(photo, warp, Paint(Paint.FILTER_BITMAP_FLAG))
@@ -180,23 +205,35 @@ internal object ClothScanner {
         } finally {
             crop.recycle()
         }
-        val shape = ClassicMatSegmenter.segment(w, height, rgb, matPresent = true)
-            as? ClassicMatResult.Outline ?: return ClothScan(SCAN_UNCLEAR)
+        val size = photo.width to photo.height
+        fun onPhoto(points: List<ScanPoint>) = project(points.map { ScanPoint(left + it.x, far - it.y) }, inverse)
+            .map { ImageFraction(it.x / size.first, it.y / size.second) }
+        return ScanView.Table(
+            TopView(w, height, rgb) { shape, edge ->
+                size(shape, edge, w, height, table, ::onPhoto).copy(trace = shape.trace(edge, ::onPhoto))
+            },
+        )
+    }
+
+    private fun size(
+        shape: ClassicMatResult.Outline,
+        edge: Um,
+        w: Int,
+        height: Int,
+        table: ScanTable,
+        onPhoto: (List<ScanPoint>) -> List<ImageFraction>,
+    ): ClothScan {
         if (shape.outer.any { it.x.value !in 30.0..(w * 0.5 - 30) || it.y.value !in 30.0..(height * 0.5 - 30) }) {
             return ClothScan(SCAN_BARE)
         }
         if (shape.skipped.size > MAX_GAPS) return ClothScan(SCAN_GAPS)
-        fun onPhoto(points: List<ScanPoint>) = project(points.map { ScanPoint(left + it.x, far - it.y) }, inverse)
-            .map { ImageFraction(it.x / photo.width, it.y / photo.height) }
-        val gaps = shape.gaps(::onPhoto)
-        val box = rectangularBounds(shape) ?: return ClothScan(SCAN_HOLES, skipped = gaps)
+        val gaps = shape.gaps(onPhoto)
+        val box = rectangularBounds(shape, edge.beyondClassic() / 1e3) ?: return ClothScan(SCAN_HOLES, skipped = gaps)
         return ClothScan(
             "Camera estimate", onPhoto(box), (box[1].x - box[0].x).toInt(), (box[2].y - box[1].y).toInt(), table,
             skipped = gaps, origin = box[0].um(),
         )
     }
-
-    private fun availableHeap() = Runtime.getRuntime().run { maxMemory() - totalMemory() + freeMemory() }
 
     private fun distance(a: ScanPoint, b: ScanPoint) = hypot(a.x - b.x, a.y - b.y)
 
@@ -217,14 +254,15 @@ internal object ClothScanner {
 internal const val MAX_INSET_MM = 5
 
 // The grain runs parallel to the marker rows. Take the inner limit of each edge, never an enclosing box.
-internal fun rectangularBounds(shape: ClassicMatResult.Outline): List<ScanPoint>? {
+// [doubt] is taken off all round, for an edge known less well than the classic reading knows it.
+internal fun rectangularBounds(shape: ClassicMatResult.Outline, doubt: Double = 0.0): List<ScanPoint>? {
     val ring = shape.outer
     if (shape.holes.isNotEmpty() || ring.size < 4) return null
     val l = ring.minOf { it.x.value }
     val r = ring.maxOf { it.x.value }
     val t = ring.minOf { it.y.value }
     val b = ring.maxOf { it.y.value }
-    if (r - l < 50 || b - t < 50) return null
+    if (r - l < 50 + 2 * doubt || b - t < 50 + 2 * doubt) return null
     var inset = 0.0
     for (i in ring.indices) {
         val a = ring[i]
@@ -236,6 +274,7 @@ internal fun rectangularBounds(shape: ClassicMatResult.Outline): List<ScanPoint>
         inset = maxOf(inset, minOf(x - l, r - x, y - t, b - y), minOf(mx - l, r - mx, my - t, b - my))
     }
     if (inset > MAX_INSET_MM) return null
+    inset += doubt
     return listOf(
         ScanPoint(l + inset, t + inset), ScanPoint(r - inset, t + inset),
         ScanPoint(r - inset, b - inset), ScanPoint(l + inset, b - inset),

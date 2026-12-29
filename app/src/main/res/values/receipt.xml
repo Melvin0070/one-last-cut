@@ -23,4 +23,5 @@
     <string name="receipt_audited">Audited photo confirmed by the tailor · Accuracy not measured</string>
     <string name="receipt_basis_estimate">Checked on a photo estimate, not audited · %1$s mm edge margin · %2$s mm gap</string>
     <string name="receipt_basis_audited">Checked on the photographed outline · %1$s mm edge margin · %2$s mm gap</string>
+    <string name="receipt_ai">AI outline, test model not approved</string>
 </resources>

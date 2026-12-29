@@ -109,13 +109,15 @@ internal fun LiveTicket.hold(): ClothBlock? {
  */
 internal fun ClothScan.photoCloth(input: TapeInput): PhotoCloth? {
     if (!placedOn(input)) return null
-    val damage = skipped.filter { it.blocks }.map { it.area.grown(EDGE_UM, EDGE_UM) }
+    val reach = edge?.value ?: EDGE_UM
+    val damage = skipped.filter { it.blocks }.map { it.area.grown(reach, reach) }
     if (outline != null) return PhotoCloth(outline, damage)
     val from = checkNotNull(origin)
     val length = input.length.toLong() * 1_000
     val width = input.width.toLong() * 1_000
-    // The tailor measures from the real edge. That is up to the inset outside the rectangle, give or take the edge.
-    val outside = MAX_INSET_MM * 1_000L + EDGE_UM
+    // The tailor measures from the real edge. That is up to the inset outside the rectangle, give or take the edge,
+    // and the rectangle was already drawn in by what the edge is worse than the classic one.
+    val outside = MAX_INSET_MM * 1_000L + Um(reach).beyondClassic() + reach
     val areas = damage.mapNotNull { area ->
         val left = (area.left.value - from.x.value - EDGE_UM).coerceAtLeast(0)
         val top = (area.top.value - from.y.value - EDGE_UM).coerceAtLeast(0)
@@ -132,8 +134,7 @@ internal sealed interface SquaredPhoto {
     data class Refused(val message: String, val cause: String) : SquaredPhoto
 }
 
-internal fun squarePhoto(shape: ClassicMatResult.Outline, guard: Um): SquaredPhoto {
-    val edge = Um(EDGE_UM)
+internal fun squarePhoto(shape: ClassicMatResult.Outline, guard: Um, edge: Um = Um(EDGE_UM)): SquaredPhoto {
     fun simple(ring: List<ClassicMatPoint>) = simplifiedRing(PolygonUm(ring.map { it.um() }), edge, TRACE_TOLERANCE)
     val outer = simple(shape.outer) ?: return SquaredPhoto.Refused(SCAN_SQUARE, "No outline left")
     val holes = shape.holes.map { simple(it) ?: return SquaredPhoto.Refused(SCAN_SQUARE, "Unusable cut-out") }
@@ -141,7 +142,7 @@ internal fun squarePhoto(shape: ClassicMatResult.Outline, guard: Um): SquaredPho
         outer.ring.vertices, holes.map { it.ring.vertices }, outer.uncertainty.first(), guard,
     )
     // Every opening is tried as an obstacle now, so no answer can make the cloth unusable later.
-    val all = shape.skipped.map { it.area().grown(EDGE_UM, EDGE_UM) }
+    val all = shape.skipped.map { it.area().grown(edge.value, edge.value) }
     val cloth = when (val squaring = squareCloth(outline.measured(all))) {
         is ClothSquaring.Refused -> return SquaredPhoto.Refused(SCAN_SQUARE, squaring.reason)
         is ClothSquaring.Squared -> squaring.cloth
@@ -199,10 +200,25 @@ private fun Mm.um() = value.um()
 
 private fun Double.um() = Um((this * 1_000).roundToLong())
 
+/** How much less well an edge is known than the classic reading knows it. */
+internal fun Um.beyondClassic() = maxOf(0L, value - EDGE_UM)
+
+/** The outline with few enough points to save and draw. Empty when it cannot be placed on the photo. */
+internal fun ClassicMatResult.Outline.trace(
+    edge: Um,
+    place: (List<ScanPoint>) -> List<ImageFraction>?,
+): List<ImageFraction> {
+    val ring = simplifiedRing(PolygonUm(outer.map { it.um() }), edge, DRAWN_TOLERANCE)?.ring?.vertices.orEmpty()
+    return place(ring.map { ScanPoint(it.x.value / 1e3, it.y.value / 1e3) }).orEmpty()
+}
+
 private val EDGE_UM = (CLASSIC_EDGE_UNCERTAINTY.value * 1_000).roundToLong()
 
 /** One raster pixel, which is as fine as the trace itself. */
 private val TRACE_TOLERANCE = Um(500)
+
+/** Under a pixel on the photo as shown. */
+private val DRAWN_TOLERANCE = Um(1_500)
 
 /** The tailor lays the grain along the marker rows. The photo cannot tell. */
 private val ALONG_ROWS = VecUm(Um(1), Um(0))

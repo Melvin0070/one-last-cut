@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reading_title">Compare the readings</string>
+    <string name="reading_classic">Colour reading</string>
+    <string name="reading_ai">AI reading</string>
+    <string name="reading_tape">Tape</string>
+    <string name="reading_tape_help">Your own measurements. The photo is then not used.</string>
+    <string name="reading_use_tape">Use a tape instead</string>
+    <string name="reading_test_model">Test model, not approved</string>
+    <string name="reading_none">No size from this reading</string>
+    <string name="reading_edge">Edge taken as known to ±%1$.1f mm. Not measured on real cloth.</string>
+    <string name="reading_time">%1$.1f s on this phone · %2$s</string>
+    <string name="reading_used">Used for the plan</string>
+    <string name="reading_use">Use this reading</string>
+    <string name="reading_note_ai">AI outline · Test model, not approved</string>
+    <string name="reading_note_classic">Outline from the colour reading</string>
+    <string name="reading_not_in_build">AI reading is not part of this version of the app.</string>
+    <string name="reading_missing">No AI model is installed on this phone.</string>
+    <string name="reading_mismatch">The installed AI model does not match what the app expects, so it was not used.</string>
+    <string name="reading_failed">The AI model did not run.</string>
+    <string name="reading_ambiguous">The AI model found no single clear outline.</string>
+    <string name="reading_vague">The AI outline is too vague along part of the edge.</string>
+</resources>

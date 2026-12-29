@@ -37,6 +37,7 @@ internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioRec
             }
             for (area in photo.avoid) appendLine("avoid|$area")
         }
+        if (ticket.readBy == ReadBy.AI) appendLine("read|AI|${ticket.scan?.reading?.model?.hex}")
         for (piece in shapes) {
             append(piece.id)
             for (point in piece.outline.vertices) append("|${point.x.value},${point.y.value}")
@@ -47,7 +48,7 @@ internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioRec
         .toHexString().take(12).uppercase().chunked(4).joinToString("-")
     return StudioReceipt(
         code, approved, option.sleeve, original, input.length, input.width,
-        ticket.basis, basis.guard, basis.pieceGap, shapes, input.flaw, sheet,
+        ticket.basis, basis.guard, basis.pieceGap, shapes, input.flaw, sheet, ticket.readBy,
     )
 }
 
@@ -64,6 +65,7 @@ internal class StudioReceipt(
     private val shapes: List<Outline>,
     private val flaw: FlawBox?,
     private val sheet: PlanSheet,
+    private val readBy: ReadBy?,
 ) {
     internal data class Line(val text: String, val y: Float, val size: Float = 11f, val bold: Boolean = false)
 
@@ -88,6 +90,7 @@ internal class StudioReceipt(
             SizeBasis.ESTIMATE -> R.string.receipt_basis_estimate
             SizeBasis.AUDITED -> R.string.receipt_basis_audited
         }
+        val outline = if (readBy == ReadBy.AI) getString(R.string.receipt_ai) else null
         listOf(
             Line("One Last Cut · $version", 39f, 12f, true),
             Line(getString(R.string.receipt_title), 71f, 23f, true),
@@ -96,7 +99,7 @@ internal class StudioReceipt(
             Line(change, 151f),
             Line(getString(R.string.receipt_cloth, length, width), 179f, 12f, true),
             Line(getString(R.string.receipt_orientation), 410f),
-            Line(getString(source), 428f),
+            Line(listOfNotNull(getString(source), outline).joinToString(" · "), 428f),
             Line(getString(checked, mm(guard), mm(gap)), 446f),
             Line(getString(R.string.receipt_check), 473f, 12f, true),
             Line(getString(R.string.receipt_code, code), 516f, 14f, true),

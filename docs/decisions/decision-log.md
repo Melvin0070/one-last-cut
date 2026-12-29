@@ -35,6 +35,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0027 | A nearly rectangular cloth is squared to its grain: an inner rectangle for FITS, an outer one for NO FIT | Accepted 27 Dec 2026 by Melvin |
 | 0028 | One still tolerance in millimetres on the table; an unchecked lens is measured and labelled | Accepted 27 Dec 2026 by Melvin |
 | 0029 | Chalk two lines on a photographed cloth, and charge their error to the plan | Accepted 27 Dec 2026 by Melvin |
+| 0030 | An installed test model may read cloth in an opt-in debug build; openings come from colour, and the tailor picks | Proposed |
 
 ---
 
@@ -331,3 +332,18 @@ Accepted 27 Dec 2026 by Melvin. Extends 0025 and 0027 and changes no `core:model
 - **Not covered.** A misread tape or a slip of the hand stays in the seam allowance (0007). So does the small change in a piece's shape when the lines are not quite square: the reach keeps the piece on the cloth, it does not keep its angles. The uncertainty of 2.5 mm is the segmenter's own geometry, not a measurement on cloth.
 - **Consequences.** In the drawn test scenes each side gives up about 18 mm (guard, reach and rounding), so an order that just fits by tape can read NOT DECIDED from a photo.
 - **Revisit when.** The chalked lines have been measured on real cloth, or the edge uncertainty has been measured.
+
+## 0030 An installed test model may read cloth in an opt-in debug build, and the tailor picks
+
+Proposed 28 Dec 2026 for ticket W7 (#300). Nobody has accepted it. Extends 0005, 0006 and 0025 and changes no `core:model` type.
+
+- **Context.** 0006 names MobileSAM and is still Proposed. The team's own export exists outside the repository and is not approved, and there is no reference from the team's own cloth. Without a way to run it, nobody can take the phone readings an approval would rest on. On drawn scenes the model outlined the cloth well and **filled in every cut-out**.
+- **Decision proposed.**
+  1. **Installed, never shipped.** The app reads a pair only from its private `no_backup/models/mobilesam` folder, and only in a debug build made with `-Polc.enableLiteRtCpu=true`. A person puts the files there. The manifest must match the tensor layout the app binds, each file must match its SHA-256, and the self-test must pass. Any miss is a refusal with its reason, and nothing else is tried in its place.
+  2. **A synthetic self-test reference is allowed here only.** It shows that the phone computes what the laptop computed. It says nothing about cloth. Whatever comes from the folder is therefore labelled "Test model, not approved" on every screen that uses it and on the receipt.
+  3. **Colour finds the openings.** The model gives the outer edge. Mat showing through inside it gives the cut-outs, and small, closed or doubtful places are put to the tailor as in 0025. If the mat cannot be sampled, or the cloth is within 10 of it in colour, the AI reading is refused.
+  4. **One stated doubt for the whole outline.** The larger of one mask cell and the widest 0.3 to 0.7 band on any 50 mm of edge, plus the 2.5 mm a classic edge carries, rounded up to 0.5 mm. A band over 10 mm is refused.
+  5. **Classic stays the default.** Both readings and the tape are shown together. The AI outline is used only when the tailor picks it, and it goes through the same squaring, chalk and planning checks. A photo the audit refused is not read by the model either (0028).
+- **Consequences.** The AI outline gives up more cloth at the edge than the classic one, about 4 mm a side on the drawn scenes. The architecture's rule that AI is the default mode does not hold until 0006 is accepted.
+- **Not covered.** Snapping the mask to the photo's edge (section 4 of the architecture), taps, GPU and NPU. All thresholds are starting values set on drawn scenes.
+- **Revisit when.** The model and an own-cloth reference are approved, or readings of real cloth on a phone exist.

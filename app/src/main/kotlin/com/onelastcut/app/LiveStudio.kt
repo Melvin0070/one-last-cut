@@ -213,6 +213,10 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                             } ?: stringResource(R.string.live_direction),
                         )
                     }
+                    ReadingComparison(scan, model.preview, !blocked, {
+                        confirmed = false
+                        model.pick(it)
+                    }, model::dropPhoto)
                     ClothOpenings(scan?.skipped.orEmpty(), !blocked) { index, answer ->
                         confirmed = false
                         model.answer(index, answer)
@@ -331,6 +335,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     )
                     Detail(stringResource(R.string.live_basis, source, input.length, input.width))
                     if (ticket.scan?.grain != null) Detail(stringResource(R.string.live_accuracy))
+                    ReadingNote(ticket)
                     SquaredNote(input)
                     val texture = previewTexture(ticket, model.preview)
                     val comparable = ticket.options.size == 2 && model.layouts.size == 2
@@ -393,6 +398,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     PlanDrawing(input, shapes, texture = texture)
                     Detail(stringResource(R.string.live_layer, input.length, input.width))
                     if (ticket.basis in setOf(SizeBasis.ESTIMATE, SizeBasis.AUDITED)) VerifiedPill(ticket.basis)
+                    ReadingNote(ticket)
                     SquaredNote(input)
                     if (step == LiveStep.CHECK) {
                         if (ticket.photo != null) OrderImage(model.preview)
@@ -424,6 +430,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                 }
                 LiveStep.MARK -> {
                     if (ticket.basis in setOf(SizeBasis.ESTIMATE, SizeBasis.AUDITED)) VerifiedPill(ticket.basis)
+                    ReadingNote(ticket)
                     LiveGuide(ticket, shapes, guide, model::advance) { point, pieceId ->
                         PlanDrawing(ticket.input, shapes, point, pieceId)
                     }
@@ -687,7 +694,7 @@ private fun PlanDrawing(
 }
 
 @Composable
-private fun scanMessage(scan: ClothScan) = stringResource(
+internal fun scanMessage(scan: ClothScan) = stringResource(
     when (scan.message) {
         "No scale. Set up markers or enter tape measurements." -> R.string.live_no_scale
         "Possible edges · No scale. Set up markers or enter tape measurements." -> R.string.live_possible
@@ -702,6 +709,12 @@ private fun scanMessage(scan: ClothScan) = stringResource(
         SCAN_GAPS -> R.string.opening_too_many
         SCAN_SQUARE -> R.string.live_square
         SCAN_CHALK -> R.string.live_chalk
+        AI_NOT_IN_BUILD -> R.string.reading_not_in_build
+        AI_MISSING -> R.string.reading_missing
+        AI_REFUSED -> R.string.reading_mismatch
+        AI_FAILED -> R.string.reading_failed
+        AI_AMBIGUOUS -> R.string.reading_ambiguous
+        AI_EDGE -> R.string.reading_vague
         else -> R.string.live_failed
     },
 )

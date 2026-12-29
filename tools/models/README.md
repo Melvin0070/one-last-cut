@@ -69,3 +69,36 @@ Preprocessing, revision 1: RGB in `[0, 1]`, area interpolation so the long side 
 The tool refuses when `--out` is inside a git repository, when a model file's hash differs from the export manifest, when the files' own tensors do not bind to the roles the manifest records, when a provenance field is missing, when the box is not inside the crop, when an output is not finite, the embedding is all zero, no candidate has a foreground pixel or a score is outside `[0, 1]`, and when the second pass misses the self-test limits (cosine 0.995, mask IoU 0.98, score error 0.02).
 
 The self-test compares all four candidates. Whether the weakest candidate is stable enough across backends to hold that limit is unknown until a phone runs it.
+
+## Run a pair through the app's own reader on a laptop
+
+`LocalModelPairTest` in `:vision:reading` runs the app's folder check, self-test, preprocessing, prompts, mask choice, opening search and uncertainty on the drawn scenes in `testdata/scenes`. Only the interpreter differs: `serve_model.py` runs the same `.tflite` on the laptop's CPU, because LiteRT's Android library has no laptop build. The test does not exist for an ordinary build or in CI. Gradle includes it only when both properties are set:
+
+```sh
+./gradlew :vision:reading:testDebugUnitTest --tests '*LocalModelPairTest*' \
+    -Polc.modelFolder=/path/to/pair-and-reference -Polc.modelPython="$PWD/tools/.venv/bin/python"
+```
+
+The folder holds the export's three files and the reference tensors together, as [`:ml` lists them](../../ml/README.md#installing-a-mobilesam-pair-for-a-test). `-Polc.modelScenes=/path` points it at other scenes from `tools/scenes`.
+
+Result on 28 Dec 2026, unapproved export of 25 Dec, reference from a drawn pattern, Mac laptop. **These are synthetic scenes. They are not evidence about cloth, a camera or a phone.**
+
+| Scene | Reading | IoU with the drawn cloth | Edge off by at most | States | Cut-outs found |
+|---|---|---|---|---|---|
+| `classic-clean-seed12` | AI | 0.9936 | 4.72 mm | ±6.5 mm | 2 of 2, by colour |
+| | Colour | 0.9942 | 2.03 mm | ±2.5 mm | 2 of 2 |
+| `classic-default-seed12` | AI | 0.9945 | 4.61 mm | ±6.5 mm | 2 of 2, by colour |
+| | Colour | 0.9937 | 2.00 mm | ±2.5 mm | 2 of 2 |
+
+## Open: the reference from the team's own cloth
+
+**Empty until a person does it.** No tool or agent may fill this in, and a synthetic reference must not take its place.
+
+1. Photograph a cloth the team owns on the surveyed table, with nobody's customer data in the picture.
+2. Take the rectified crop the app reads and write `crop.json` with the fields above.
+3. Run `make_reference.py --crop ... --box ... --provenance crop.json`. `reference.json` must then say `"usable_as_reference": true`.
+4. A team member reviews the crop, the box and the drawn mask, and records the approval in decision 0006 and in this table.
+
+| Cloth | Cleared by | Captured on | `reference.json` SHA-256 | Approved by |
+|---|---|---|---|---|
+| none yet | | | | |
