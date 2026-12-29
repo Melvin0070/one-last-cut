@@ -20,6 +20,14 @@ The run log records each cloth size: a camera estimate, a refused scan with its 
 
 LivePlanning puts the order to `OrderPlanner` in `core:planning`, which drafts the bundled plain darted blouse and unfolds four single-layer pieces. Each candidate must pass a placement check with a 10 mm edge guard and 3 mm gap. On a refused row, **What would fit?** looks for a shorter sleeve, the shortest plain length at this width and the pieces that clash. It runs only when tapped and can be stopped. Reopening checks the photo digest and replays the geometry. A timeout gives no approval action.
 
+## Signed approval
+
+Approving signs the step with a key in the Android Keystore. The check screen then shows whether that signature verifies, the key's protection level, the approval code and the key ID. Marking starts only from an approval that is signed and verifies (decision 0031, proposed). An unsigned one, including any made before signing existed, asks for a new approval. A record or signature that does not verify is named "Not verified" with the step at fault, and the order is not continued.
+
+**Share approval card** makes one A5 page as a picture or PDF from the record and hands it to another app. It prints the order number, not the name. **Share signature file** sends the signed step and the public key. **Check a card**, on the orders screen, scans or opens a card made on this phone, or a signature file from any phone. A second phone can check which key signed, not whose phone it is, nor the picture or the sizes. The files are derived and are cleared at the next start.
+
+OpenCV draws and reads the code. Where it does not load, the card says it has no QR code and scanning says the card was not checked. The Android Keystore, OpenCV and the PDF writer do not run in JVM tests, so those tests use keys in memory, expect no code, and draw the page to a bitmap.
+
 ## Camera measurement
 
 From the order camera, choose **Set up automatic measurement**. Save the marker PDF, print at 100%, tape down all six sheets and enter the six check bars and eleven centre distances. Repeat setup if the markers move. Use a flat contrasting mat. Keep the grain parallel to the marker rows, at least 70 mm between the cloth and each sheet and 30 mm inside the left and right marker centres. Photograph all six tags from overhead.

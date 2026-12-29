@@ -89,7 +89,7 @@ Wave 1 as merged on 27 Dec, and what each left open:
 | ID | Merged | Still open |
 |---|---|---|
 | W1 | #316 | Joins (no blouse piece qualifies yet); results are not streamed to the screen |
-| W2 | #314, decision 0026 | The database migration and the import of old orders have not run on a phone; approvals are unsigned until W9 |
+| W2 | #314, decision 0026 | The database migration and the import of old orders have not run on a phone; approvals made before W9 are unsigned |
 | W3 | #315 | Flat layouts only: folds, borders and joins are refused; no dart height on the front |
 | W4 | #317, decision 0028 | No audited size has been accepted on any device; the auto-shutter has not been seen firing; stock OpenCV crashes on the emulator |
 | W5 | #313, decision 0027 | Used by the studio for audited photos (decision 0029). Nobody has chalked a squared rectangle on real cloth; border and fold tolerances have no caller |

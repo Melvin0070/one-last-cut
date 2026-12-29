@@ -64,11 +64,12 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
     var creating by rememberSaveable { mutableStateOf(false) }
     val ticket = model.active
     var setup by rememberSaveable { mutableStateOf(false) }
+    var checking by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(ticket?.id) {
         if (ticket != null) creating = false
     }
     val activity = androidx.activity.compose.LocalActivity.current
-    val light = setup || creating || ticket != null
+    val light = setup || checking || creating || ticket != null
     androidx.compose.runtime.SideEffect {
         activity?.let {
             androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView)
@@ -77,6 +78,10 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
     }
     if (setup) {
         ScanSetup(model) { setup = false }
+        return
+    }
+    if (checking) {
+        CardCheckScreen(model.cards) { checking = false }
         return
     }
     BackHandler(enabled = ticket != null || creating || model.busy) {
@@ -103,6 +108,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(onDemo, enabled = !model.busy) { Text(stringResource(R.string.live_four)) }
                 TextButton({ setup = true }, enabled = !model.busy) { Text(stringResource(R.string.live_setup)) }
+                TextButton({ checking = true }, enabled = !model.busy) { Text(stringResource(R.string.card_check)) }
                 TextButton(onProbe, enabled = !model.busy) { Text(stringResource(R.string.story_action_probe)) }
             }
         }
@@ -192,7 +198,13 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         Text(stringResource(label))
                     }
                     val table = model.table
-                    if (table == null) OrderCamera(false, model::capture) else GuidedCapture(table, model::capture)
+                    if (table ==
+                        null
+                    ) {
+                        OrderCamera(false, onPhoto = model::capture)
+                    } else {
+                        GuidedCapture(table, model::capture)
+                    }
                     if (ticket.photo == null && ticket.consentAt != null) {
                         SecondaryAction(model::switchToTape) { Text(stringResource(R.string.live_tape)) }
                     }
@@ -419,7 +431,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     }
                     if (step == LiveStep.DONE) Text(stringResource(R.string.live_pattern))
                     if (!ticket.practice && step in setOf(LiveStep.CHECK, LiveStep.DONE)) {
-                        LiveReceipt(ticket, shapes)
+                        SignedCardPanel(model.cards, ticket, shapes)
                     }
                 }
                 LiveStep.MARK -> {

@@ -84,6 +84,8 @@ internal class StudioStore(
     private val files: TicketFiles,
     private val notice: () -> StudioNotice,
 ) {
+    val cards = ApprovalCards(store, filesDir)
+
     @Serializable
     private data class Draft(
         val headSeq: Int,
@@ -133,9 +135,9 @@ internal class StudioStore(
         null
     }
 
-    /** True when every step, hash and stored document of the order still matches what was recorded. */
-    suspend fun intact(id: String): Boolean = withContext(Dispatchers.IO) {
-        store.verify(OrderId(id), deep = true) is ChainStatus.Ok
+    /** Null when every step, hash, signature and stored document of the order still matches what was recorded. */
+    suspend fun problem(id: String): Int? = withContext(Dispatchers.IO) {
+        (store.verify(OrderId(id), deep = true) as? ChainStatus.Broken)?.problem()
     }
 
     /** The store names the order, so the returned ticket has a different id. */
@@ -436,8 +438,12 @@ internal class StudioStore(
         val history = checkNotNull(store.history(row.id))
         val recorded = project(row.id.value, row.name(), history)
         val draft = store.draft(row.id)?.let { json.decodeFromString<Draft>(it) } ?: return recorded
-        // An event written after the draft replaces it.
-        if (draft.headSeq != history.last().event.seq || draft.step > LiveStep.LAYOUT) return recorded
+        // A step written after the draft replaces it. A shared card is not one.
+        if (draft.headSeq < history.last { it.payload !is Payload.CardIssued }.event.seq ||
+            draft.step > LiveStep.LAYOUT
+        ) {
+            return recorded
+        }
         val back = recorded.revise(draft.step).copy(
             input = draft.input, photo = draft.photo, scan = draft.scan, tapeOnly = draft.tapeOnly,
         )
@@ -492,7 +498,7 @@ internal class StudioStore(
                 is Payload.MarkingProgressed -> ticket.copy(
                     step = if (payload.finished) LiveStep.DONE else LiveStep.CHECK, point = payload.step,
                 )
-                is Payload.FlawAdded -> ticket
+                is Payload.FlawAdded, is Payload.CardIssued -> ticket
                 else -> error("The studio does not write ${event.type}")
             }
         }
@@ -542,8 +548,8 @@ internal class StudioStore(
             val failed = MutableStateFlow(false)
             val log = openRunLog(app, scope) { failed.value = true }
             return StudioStore(
-                // The studio takes no surveyed photo and issues no card, so it has neither a survey nor a shop name.
-                openOrderStore(app, surveyHash = { null }, shopName = { "" }), log, app.filesDir,
+                // The studio takes no surveyed photo and asks for no shop name.
+                openOrderStore(app, { null }, { "" }, (app as OneLastCutApp).approvalKeys), log, app.filesDir,
                 TicketFiles(File(app.noBackupFilesDir, "tape-orders")), { studioNotice(app) },
             ).also { it.logFailures = failed.asStateFlow() }
         }

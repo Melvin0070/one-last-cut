@@ -35,6 +35,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0027 | A nearly rectangular cloth is squared to its grain: an inner rectangle for FITS, an outer one for NO FIT | Accepted 27 Dec 2026 by Melvin |
 | 0028 | One still tolerance in millimetres on the table; an unchecked lens is measured and labelled | Accepted 27 Dec 2026 by Melvin |
 | 0029 | Chalk two lines on a photographed cloth, and charge their error to the plan | Accepted 27 Dec 2026 by Melvin |
+| 0031 | Marking starts only from a signed approval; the QR code names the signature and a separate file carries it | Proposed 27 Dec 2026 |
 
 ---
 
@@ -331,3 +332,19 @@ Accepted 27 Dec 2026 by Melvin. Extends 0025 and 0027 and changes no `core:model
 - **Not covered.** A misread tape or a slip of the hand stays in the seam allowance (0007). So does the small change in a piece's shape when the lines are not quite square: the reach keeps the piece on the cloth, it does not keep its angles. The uncertainty of 2.5 mm is the segmenter's own geometry, not a measurement on cloth.
 - **Consequences.** In the drawn test scenes each side gives up about 18 mm (guard, reach and rounding), so an order that just fits by tape can read NOT DECIDED from a photo.
 - **Revisit when.** The chalked lines have been measured on real cloth, or the edge uncertainty has been measured.
+
+## 0031 Marking starts only from a signed approval, and the signature travels in its own file
+
+Proposed 27 Dec 2026. Would close open item 1 of the data model. Changes no `core:model` type.
+
+- **Context.** The data model lets an approval go ahead unsigned when the phone cannot make a key, and labels it. #302 asks that marking never start from an approval that cannot be verified. The QR payload is 134 characters and holds two hashes, not the signature or the public key. The data model also asks for key attestation.
+- **Decision.**
+  1. **Record, but do not mark.** An approval the phone cannot sign is still recorded, with key level `NONE` and "Not signed" on screen and card. The studio does not start marking from it. The customer approves again once signing works.
+  2. **Older approvals are treated the same.** An order approved before signing existed, and not yet finished, needs a new approval.
+  3. **The QR payload stays as it is.** It names the signed event by its hash. The phone that holds the order finds the signature and checks it.
+  4. **A signature file for other phones.** It carries the signed step, its payload, the signature and the public key, and is shared separately from the card.
+  5. **No attestation is requested or stored.**
+- **Why.** A label alone lets cloth be cut on a record nobody can check. The signature and key would add over 160 bytes to the code and make its squares smaller on an A5 page. Attestation shows which app made a key, nothing here checks it, and some phones fetch attestation certificates over the network.
+- **What a second phone can tell.** That the key with this ID signed this approval step, with its time, layout hash and approval code. It cannot tell whose phone the key is in, who tapped, or whether the picture and sizes match. The file is evidence only together with a key ID the customer saw on the shop's phone.
+- **Consequences.** A phone whose Keystore is broken cannot mark in the studio at all. That is the price of the rule, and the screen says so. A key held in software signs and lets marking start, with a warning. Clearing the app's data destroys the key and the record together, after which old cards can no longer be checked here.
+- **Revisit when.** A real phone fails to make a key, or a customer needs to check a card without the shop's phone.

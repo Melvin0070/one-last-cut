@@ -1,6 +1,5 @@
 package com.onelastcut.app
 
-import android.app.Application
 import android.os.Looper
 import java.io.File
 import kotlin.test.AfterTest
@@ -21,7 +20,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], application = TestApp::class)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class LiveMarkingTest {
     private val app = RuntimeEnvironment.getApplication()

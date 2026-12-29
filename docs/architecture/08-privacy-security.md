@@ -38,8 +38,8 @@ The approval is the thing a shop pays for, so it must be hard to alter quietly.
 
 - Each order keeps an append-only event list: captured, read, planned, approval shown, approved or refused, cut recorded, re-planned.
 - Each event stores the SHA-256 of its payload (photo bytes, plan JSON in canonical form, the image the customer was shown) and the hash of the previous event. Changing anything breaks the chain.
-- The approval event is signed with a device key held in the Android Keystore (non-exportable, hardware-backed where the phone supports it).
-- The approval card and PDF print the short hash, the time and the app version, with a QR code of the full hash. The app can re-verify any card against its own record.
+- The approval event is signed with a device key held in the Android Keystore (non-exportable, hardware-backed where the phone supports it). The card names the key's protection level. An approval the phone could not sign says so and is not one to mark from.
+- The approval card and PDF print the short hash, the time and the app version, with a QR code of the full hash. The app can re-verify any card against its own record. A separate signature file, shared only when the shop chooses, holds the public key and the signed step, and no name, measurements or photo.
 
 Limits, stated on the card's help screen and in the pitch: the time is the phone's clock, not a trusted timestamp; the record shows what was shown and tapped on that phone, not who tapped; it supports a shop's account of events and guarantees no legal outcome.
 

@@ -303,6 +303,7 @@ internal class LiveOrders(
     var approvalsToRepeat by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     val logFailures get() = studio.logFailures
+    val cards get() = studio.cards
     var active by mutableStateOf<LiveTicket?>(null)
         private set
     var preview by mutableStateOf<Bitmap?>(null)
@@ -453,8 +454,8 @@ internal class LiveOrders(
     }
 
     fun open(ticket: LiveTicket) = runTask(R.string.live_verify_error) {
-        if (!studio.intact(ticket.id)) {
-            error = R.string.studio_chain_broken
+        studio.problem(ticket.id)?.let {
+            error = it
             return@runTask
         }
         val image = withContext(Dispatchers.IO) { if (ticket.photo != null) files.preview(ticket) else null }
@@ -613,6 +614,12 @@ internal class LiveOrders(
         val item = active ?: return
         if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts && !held(item)) {
             runTask(R.string.live_save_error) {
+                if (!item.practice) {
+                    cards.markingProblem(item.id)?.let {
+                        error = it
+                        return@runTask
+                    }
+                }
                 commit(item.copy(step = LiveStep.MARK))
                 val photographed = item.input.photo != null
                 // The guide says so on screen. Without an entry nobody could tell later why the cloth went unmarked.
