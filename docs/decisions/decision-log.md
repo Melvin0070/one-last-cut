@@ -35,6 +35,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0027 | A nearly rectangular cloth is squared to its grain: an inner rectangle for FITS, an outer one for NO FIT | Accepted 27 Dec 2026 by Melvin |
 | 0028 | One still tolerance in millimetres on the table; an unchecked lens is measured and labelled | Accepted 27 Dec 2026 by Melvin |
 | 0029 | Chalk two lines on a photographed cloth, and charge their error to the plan | Accepted 27 Dec 2026 by Melvin |
+| 0032 | After a cut, the plan goes on only when every piece still to cut is verified again; otherwise the rest is planned and approved again | Proposed 29 Dec 2026 |
 
 ---
 
@@ -331,3 +332,21 @@ Accepted 27 Dec 2026 by Melvin. Extends 0025 and 0027 and changes no `core:model
 - **Not covered.** A misread tape or a slip of the hand stays in the seam allowance (0007). So does the small change in a piece's shape when the lines are not quite square: the reach keeps the piece on the cloth, it does not keep its angles. The uncertainty of 2.5 mm is the segmenter's own geometry, not a measurement on cloth.
 - **Consequences.** In the drawn test scenes each side gives up about 18 mm (guard, reach and rounding), so an order that just fits by tape can read NOT DECIDED from a photo.
 - **Revisit when.** The chalked lines have been measured on real cloth, or the edge uncertainty has been measured.
+
+## 0032 After a cut, check the cloth again before the plan goes on
+
+Proposed 29 Dec 2026. Adds three event types to `core:model`. Changes no existing type and no database schema.
+
+- **Context.** Solver spec section 10 says what a cut does to the plan. The studio has neither the surveyed `INTAKE_CAPTURED` nor the `CUT_RECORDED` and `REPLANNED` pair that need one, and a taped order has no photo at all. A photo is also coarser than the 3 mm the pieces are planned apart.
+- **Decision.**
+  1. **Three events.** `CUT_CHECKED`: these pieces are cut and usable, and the approved plan stands. `REMNANT_INTAKE`: the plan no longer holds. It returns the order from CUTTING to READ, replaces the cloth, drops the board, the choice and the approval, and keeps the cut pieces as done. The next `ORDER_ENTERED` must name the same pieces in `done`. Both need a standing approval and hold `source`, `pieceIds`, the furthest each cut was read from its line, ref `cloth`, and refs `still` and `scan` for a photo. After either, `MANUAL_INTAKE` is refused, because the cloth is cut. `CUT_DISPUTED` is written as soon as a photo shows cloth missing where the plan needs it, or that nothing explains. It stops marking, through a restart too, until another photo clears it or the rest is planned again. A tape cannot clear it.
+  2. **The plan holds** only when every piece still to cut is verified again. On a photo each keeps, on top of the reading's uncertainty, the doubt of lining the photos up and the chalk's reach: half a guard from an edge that was there before, and a whole guard from any other new edge.
+  3. **Beside a cut the tailor's word is needed.** Pieces can lie 3 mm apart, which a photo cannot resolve. If the edge of a cut is all that leaves a piece unproven, it holds only when the photo finds the cut on its line and the tailor has said that it stayed within 3 mm. This holds for earlier cuts too, and the photo must not show more than 3 mm plus the doubt.
+  4. **A cut is on its line** when its furthest edge, plus the doubt, is within the base guard. Anything else is reported with its distance. An off-line cut whose piece is usable, and which leaves every other piece verified, keeps the plan. Solver spec section 10 would search again there; a new layout and a new approval would add no safety.
+  5. **A cut in the wrong place, a spoiled piece or a piece without a proven place** leads to a new plan. Cut pieces need no cloth. If one of a pair is cut, the other keeps its turn, and its length if it is a sleeve.
+  6. **Only cloth that is certainly gone can prove NO FIT**: a cut on its line, shrunk by the 5 mm† allowance, or a hole that the photo shows. Boxes, slits and doubtful areas only limit FITS.
+  7. **Tape.** The tailor measures the length and width again and says whether every cut stayed within 3 mm and nothing else was cut or torn. A photographed cloth is compared at its longest and widest, not with the planned rectangle. Within half a guard, the size counts as the same. Shorter, a taped order is planned again on the new size, with each hole widened to cover a trim at either end. Shorter, a photographed order is undecided, because the tape does not say which edge is gone. Longer is always undecided. A cut past its line is boxed by hand.
+  8. **Undecided changes nothing** and is logged. This covers a refused audit, an unreadable outline, a cloth that does not line up, a cloth that matches as well or better turned round, a cut that is not found, and missing cloth that nothing explains, which also locks the plan as in point 1.
+- **What one photo from above cannot prove.** That the piece taken away is whole, or is the piece named; a cut in a lower layer; a slit under about 4 mm; a stretched or lifted cloth; a cut nearer to its neighbour than the doubt; that the same cloth was not turned round, when neither its outline nor its holes show it.
+- **Consequences.** The check is offered and not forced. An order finished with unchecked cuts says so in the run log. The lining-up doubt is the 95th percentile of the distance left between the outlines, not a bound. If no photo can clear a disputed plan, what is left of the cloth needs a new order. The surveyed events stay for the surveyed path.
+- **Revisit when.** Cuts have been checked on real cloth against a rule, or orders are cut from folded cloth.

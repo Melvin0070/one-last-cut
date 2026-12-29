@@ -20,12 +20,40 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+sealed interface ClothRegistration {
+    /**
+     * [move] takes the planned photo's frame to the new one's. [doubt] is the 95th percentile of the distance left
+     * between the two outlines, as an estimate of how far the move may be out. It is not a proven bound.
+     */
+    data class Registered(val move: Rigid2D, val doubt: Mm) : ClothRegistration
+
+    data class Refused(val reason: Reason) : ClothRegistration
+
+    enum class Reason {
+        UNREADABLE,
+
+        /** The outline is no longer the planned one, so nothing says where the plan lies on it. */
+        NO_MATCH,
+
+        /** The cloth matches as well or better after turning it round, so the photo does not say which way it lies. */
+        TURNED,
+    }
+
+    companion object {
+        internal val UNREADABLE = Refused(Reason.UNREADABLE)
+        internal val NO_MATCH = Refused(Reason.NO_MATCH)
+        internal val TURNED = Refused(Reason.TURNED)
+    }
+}
+
 /**
  * Aligns the new outline and holes rigidly onto the planned ones (capture and measurement, section 9; decision 0015).
  *
  * `Slid.move` maps the planned photo's table frame onto the new photo's table frame; `Changed.where` is in the new
- * photo's table frame. `Same` and `Slid` carry the 95th-percentile residual of the spec. `Changed` carries the worst
- * boundary deviation instead, because a fold can be too short to move the percentile.
+ * photo's table frame. `Same` and `Slid` carry the 95th-percentile residual of the spec, which leaves out what either
+ * read's own uncertainty explains. The worst deviation leaves out nothing and must also stay within half the guard, or
+ * two uncertain reads could excuse a local change of a whole guard and more. `Changed` carries that one, because a fold
+ * can be too short to move the percentile.
  *
  * Kept free of other `vision:reading` code: the system architecture places this check in `vision:rectify`.
  */
@@ -54,12 +82,54 @@ class RigidStalePlanCheck(private val sampleStep: Mm = Mm(2.0)) : StalePlanCheck
                 scored.filter { it.p95 <= floor + TIE_MM }.minBy { it.motion }
             }
 
-        if (best.p95 > g / 2 || best.worst > g) {
+        if (best.p95 > g / 2 || best.worst > g / 2) {
             return StaleResult.Changed(best.worst, PointMm(Mm(best.whereX), Mm(best.whereY)))
         }
         if (best.motion <= g / 2) return StaleResult.Same(best.p95)
         val deg = normaliseDeg(Math.toDegrees(best.move.angle))
         return StaleResult.Slid(Rigid2D(deg, VecMm(Mm(best.move.tx), Mm(best.move.ty))), best.p95)
+    }
+
+    /**
+     * Where the [planned] cloth lies in the photo of [now], from the outline alone, for a cloth that kept its way round.
+     * Unlike [compare] it allows holes that differ, so that a wrong cut can be found and measured.
+     *
+     * [planned] should already have the holes the cuts were meant to leave: they show a cloth that was turned round,
+     * which the outline of a rectangle cannot.
+     */
+    fun register(planned: ClothRecord, now: ClothRecord, guard: Mm): ClothRegistration {
+        val g = guard.value
+        if (!g.isFinite() || g <= 0 || planned.partial || now.partial) return ClothRegistration.UNREADABLE
+        val from = boundary(planned) ?: return ClothRegistration.UNREADABLE
+        val to = boundary(now) ?: return ClothRegistration.UNREADABLE
+        val outline = boundary(planned.copy(holes = emptyList())) ?: return ClothRegistration.UNREADABLE
+        val seen = Index(boundary(now.copy(holes = emptyList())) ?: return ClothRegistration.UNREADABLE)
+
+        val starts = candidates(outline, seen.boundary)
+        val (upright, turned) = starts.partition { abs(normaliseDeg(Math.toDegrees(it.angle))) <= UPRIGHT_DEG }
+        val best = upright.mapNotNull { align(outline, seen, it) }
+            .filter { abs(normaliseDeg(Math.toDegrees(it.angle))) <= UPRIGHT_DEG }
+            .map { move ->
+                val off = outline.samples.map { p ->
+                    seen.distance(seen.boundary, move.x(p.x, p.y), move.y(p.x, p.y)).first
+                }.sorted()
+                Triple(move, off, off[max(0, ceil(off.size * 0.95).toInt() - 1)])
+            }
+            .minByOrNull { it.third }
+        val all = Index(to)
+        val asLaid = best?.let { score(from, to, all, it.first) }
+        if (asLaid == null || asLaid.worst > g / 2) {
+            // A wrong cut fits neither way, so the turned cloth need only explain the holes better.
+            val round = turned.mapNotNull { align(outline, seen, it) }.map { score(from, to, all, it) }
+                .filter { it.outlineP95 <= g / 2 }
+            if (round.any { asLaid == null || it.mean < asLaid.mean }) return ClothRegistration.TURNED
+        }
+        if (best == null || best.third > g / 2) return ClothRegistration.NO_MATCH
+        val move = best.first
+        return ClothRegistration.Registered(
+            Rigid2D(normaliseDeg(Math.toDegrees(move.angle)), VecMm(Mm(move.tx), Mm(move.ty))),
+            Mm(best.third),
+        )
     }
 
     private class Sample(val x: Double, val y: Double, val nx: Double, val ny: Double, val band: Double)
@@ -81,6 +151,8 @@ class RigidStalePlanCheck(private val sampleStep: Mm = Mm(2.0)) : StalePlanCheck
         val whereX: Double,
         val whereY: Double,
         val motion: Double,
+        val mean: Double,
+        val outlineP95: Double,
     )
 
     private fun boundary(record: ClothRecord): Boundary? {
@@ -202,6 +274,7 @@ class RigidStalePlanCheck(private val sampleStep: Mm = Mm(2.0)) : StalePlanCheck
         val placedIndex = Index(placed)
         val deviations = ArrayList<Double>(placed.samples.size + to.samples.size)
         var worst = -1.0
+        var total = 0.0
         var whereX = 0.0
         var whereY = 0.0
         fun visit(source: Boundary, target: Boundary, index: Index) {
@@ -210,8 +283,9 @@ class RigidStalePlanCheck(private val sampleStep: Mm = Mm(2.0)) : StalePlanCheck
                 // Deviation inside either read's own uncertainty band cannot be told from a misread edge.
                 val excess = max(0.0, d - p.band - band)
                 deviations += excess
-                if (excess > worst) {
-                    worst = excess
+                total += d
+                if (d > worst) {
+                    worst = d
                     whereX = p.x
                     whereY = p.y
                 }
@@ -221,8 +295,10 @@ class RigidStalePlanCheck(private val sampleStep: Mm = Mm(2.0)) : StalePlanCheck
         visit(to, placed, placedIndex)
         deviations.sort()
         val p95 = deviations[max(0, ceil(deviations.size * 0.95).toInt() - 1)]
+        val outline = placed.samples.take(placed.outlineCount).map { toIndex.distance(to, it.x, it.y).first }.sorted()
+        val outlineP95 = outline[max(0, ceil(outline.size * 0.95).toInt() - 1)]
         val motion = from.samples.maxOf { hypot(move.x(it.x, it.y) - it.x, move.y(it.x, it.y) - it.y) }
-        return Scored(move, p95, worst, whereX, whereY, motion)
+        return Scored(move, p95, worst, whereX, whereY, motion, total / deviations.size, outlineP95)
     }
 
     /** A uniform grid over one boundary's samples. */
@@ -334,6 +410,7 @@ class RigidStalePlanCheck(private val sampleStep: Mm = Mm(2.0)) : StalePlanCheck
         // Chosen here: alignments closer than this are indistinguishable at a 2 mm sample step.
         const val TIE_MM = 0.25
         const val ISOTROPIC_RATIO = 0.8
+        const val UPRIGHT_DEG = 45.0
         const val MIN_AREA_MM2 = 1.0
 
         // A refusal with nothing measured still has to serialise into the run log, which rejects infinities.

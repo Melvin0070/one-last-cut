@@ -52,6 +52,6 @@ Not done here: no Keystore signing (T-603). Signed types get `keyLevel` `NONE` w
 
 ## Studio orders in the store (decision 0026, proposed)
 
-The app's `StudioStore` is the store's caller in the product. A taped or photographed studio order enters through `MANUAL_INTAKE` and records marking with `MARKING_PROGRESSED`. `openImported` opens an order saved before the store held it, under its old id. `history` returns the decoded steps for rebuilding a view; it replays them but does not check hashes, so call `verify` first. `setDraft` keeps typed input that is not yet a step.
+The app's `StudioStore` is the store's caller in the product. A taped or photographed studio order enters through `MANUAL_INTAKE` and records marking with `MARKING_PROGRESSED`. A check after a cut is `CUT_CHECKED`, `CUT_DISPUTED` or `REMNANT_INTAKE` (decision 0032, proposed). `openImported` opens an order saved before the store held it, under its old id. `history` returns the decoded steps for rebuilding a view; it replays them but does not check hashes, so call `verify` first. `setDraft` keeps typed input that is not yet a step.
 
 Database version 2 adds the draft and deletion-receipt tables with a Room auto-migration. A test rebuilds a version 1 file and migrates it with native SQLite. No migration has run on a phone.

@@ -189,6 +189,8 @@ The board holds the order as written, each variant the order allows (acceptable 
 
 The piece just cut becomes a hole: the union of its planned cut line, grown by the guard and a cutting allowance of 5 mm†, and the hole found in the new photo. If the new cloth record matches the plan within the guard, the remaining layout is verified again and kept; no search runs. A new flaw, a cut outside its line, or a changed shape starts a new search on what is left, with the pieces already cut removed from the order. A changed answer returns the order to the board and needs a new approval.
 
+The studio keeps the plan after a cut outside its line when the piece is usable and every remaining piece is verified against the cloth as cut (decision 0032, proposed).
+
 ## 11. Contract changes this spec needs
 
 Applied to [01-system-architecture.md](01-system-architecture.md) on 17 Dec 2026.

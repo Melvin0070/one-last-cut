@@ -217,6 +217,9 @@ class ReplayCheckpointTest {
             is Payload.OrderStopped -> ORDER_STOPPED
             is Payload.ManualIntake -> EventType.MANUAL_INTAKE
             is Payload.MarkingProgressed -> EventType.MARKING_PROGRESSED
+            is Payload.CutChecked -> EventType.CUT_CHECKED
+            is Payload.CutDisputed -> EventType.CUT_DISPUTED
+            is Payload.RemnantIntake -> EventType.REMNANT_INTAKE
             is Payload.OrderImported -> EventType.ORDER_IMPORTED
         }
         // Test placeholders model opaque identifiers only. They are not canonical hashes or verified signatures.

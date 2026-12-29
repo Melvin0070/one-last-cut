@@ -370,6 +370,9 @@ class RoomOrderStore internal constructor(
             is Payload.OrderStopped -> payload.copy(keyLevel = KeyLevel.NONE)
             is Payload.ManualIntake -> payload.copy(refs = refs)
             is Payload.OrderImported -> payload.copy(refs = refs)
+            is Payload.CutChecked -> payload.copy(refs = refs)
+            is Payload.CutDisputed -> payload.copy(refs = refs)
+            is Payload.RemnantIntake -> payload.copy(refs = refs)
             is Payload.FlawAdded, is Payload.OrderEntered, is Payload.MarkingProgressed -> payload
         }
 

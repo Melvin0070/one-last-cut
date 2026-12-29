@@ -145,10 +145,14 @@ Every transition in the state machine appends one event. Seq 0 is `CONSENT_TICKE
 | `ORDER_STOPPED` | READ, ORDERED, DECIDED or CUTTING to STOPPED | `reason` (`NO_FIT`, `ALL_REFUSED`, `ABANDONED`, `TAILOR_STOPPED`), `basis{}` and `shortfallMm` summary when the reason is `NO_FIT`, `keyLevel` | **Yes** |
 | `MANUAL_INTAKE` | INTAKE to READ; READ, ORDERED, DECIDED or CUTTING back to READ | `source` (`TAPE`, `PHOTO_ESTIMATE`, `PHOTO_CORRECTED`), `length` and `width` in µm; refs `cloth`, and `still` with `scan` when there is a photo (required for the photo sources) | No |
 | `MARKING_PROGRESSED` | none (CUTTING) | `step` of the tape guide on screen (from 0), `finished` | No |
+| `CUT_CHECKED` | none (CUTTING) | `pieceIds[]` (not empty), `source`, `maxDeviation{pieceId: µm}`; refs `cloth` (what is gone from the planned cloth), and `still` with `scan` for a photo | No |
+| `CUT_DISPUTED` | none (CUTTING, marking locked) | `claimed[]` (not empty); refs `still`, `scan` | No |
+| `REMNANT_INTAKE` | CUTTING to READ | as `CUT_CHECKED`; `pieceIds[]` is empty when the only cut spoiled its piece | No |
 | `ORDER_IMPORTED` | `[*]` to INTAKE | `createdMs`, `consentMs` and `approvedMs` as the old file claimed them, `layoutsKept`; refs `imported` | No |
 
 Notes.
-- The last three types are proposed in decision 0026. A `MANUAL_INTAKE` stands for both the photo and the cloth confirmation. A later one drops the board, the choice and the approval, and is rejected once a cut is recorded or while a stale-plan check or a new flaw is open. `MARKING_PROGRESSED` needs a standing approval and records no cut. `ORDER_IMPORTED` grants no approval.
+- `CUT_CHECKED` and `REMNANT_INTAKE` are proposed in decision 0032. So is `CUT_DISPUTED`, which only a photo `CUT_CHECKED` or `REMNANT_INTAKE` clears. The first two need a standing approval, add their pieces to `done`, and rule out any later `MANUAL_INTAKE`.
+- `MANUAL_INTAKE`, `MARKING_PROGRESSED` and `ORDER_IMPORTED` are from decision 0026. A `MANUAL_INTAKE` stands for both the photo and the cloth confirmation. A later one drops the board, the choice and the approval, and is rejected once a cut is recorded or while a stale-plan check or a new flaw is open. `MARKING_PROGRESSED` needs a standing approval and records no cut. `ORDER_IMPORTED` grants no approval.
 - For a studio order the `cloth` document holds the confirmed size and any excluded area as typed, and for a photographed cloth the outline or damaged areas it was planned on, `pieces` the placed outlines of each option that fits, `board` the options, `layout` the chosen `Layout`, and `image` a PNG drawn from the approved outlines.
 - `CUT_RECORDED` for a re-check includes a new `raster` and `cloth`; the new still is discarded after rectification (section 9).
 - A new photo after a cut that finds the shape changed appends `STALE_PLAN_REFUSED`. When the tailor retakes, the photo is an `INTAKE_CAPTURED` with `phase` `RECHECK` (state stays CUTTING), followed by `CUT_RECORDED` if the cloth now matches the plan, or `REPLANNED` with reason `CLOTH_CHANGED` (back to DECIDED, new approval needed) if it does not.

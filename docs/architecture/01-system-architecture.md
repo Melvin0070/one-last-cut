@@ -275,7 +275,8 @@ stateDiagram-v2
   Ordered --> Read: size entered by hand again
   Decided --> Read: size entered by hand again
   Cutting --> Read: size entered by hand again, before any cut
-  Cutting --> Cutting: marking progress or cut recorded, re-plan unchanged
+  Cutting --> Cutting: marking progress, cut recorded or checked, plan unchanged
+  Cutting --> Read: check after a cut finds the plan stale (studio)
   Cutting --> Decided: re-plan changes option or adds a join
   Cutting --> Done: all pieces cut
   Cutting --> Stopped: tailor stops the order
@@ -286,7 +287,7 @@ stateDiagram-v2
   Stopped --> [*]
 ```
 
-Every transition appends an event. The moves for a size entered by hand are proposed in decision 0026. Instructions are available only in `Cutting`. When a re-plan finds no fit, the order returns to `Decided` with a new board of relaxations and joins; it becomes `Stopped` only when the tailor chooses to stop. `Stopped` carries a reason: `NO_FIT`, `ALL_REFUSED`, `ABANDONED` or `TAILOR_STOPPED`. A refusal and a stale-plan refusal are events that change no state. The event list, canonical form, chain and signing rules are in [06-data-model.md](06-data-model.md).
+Every transition appends an event. The moves for a size entered by hand are from decision 0026, and the check after a cut from decision 0032 (proposed). Instructions are available only in `Cutting`. When a re-plan finds no fit, the order returns to `Decided` with a new board of relaxations and joins; it becomes `Stopped` only when the tailor chooses to stop. `Stopped` carries a reason: `NO_FIT`, `ALL_REFUSED`, `ABANDONED` or `TAILOR_STOPPED`. A refusal and a stale-plan refusal are events that change no state. The event list, canonical form, chain and signing rules are in [06-data-model.md](06-data-model.md).
 
 ## Refusals
 

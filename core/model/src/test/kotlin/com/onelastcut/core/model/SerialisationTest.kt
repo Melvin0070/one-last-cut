@@ -223,6 +223,9 @@ class SerialisationTest {
             Payload.OrderStopped(StopReason.NO_FIT, statedBasis, Um(41_275), KeyLevel.SOFTWARE),
             Payload.ManualIntake(ClothSizeSource.TAPE, Um(1_800_000), Um(1_300_000), refs),
             Payload.MarkingProgressed(3, finished = false),
+            Payload.CutChecked(setOf(piece), ClothSizeSource.PHOTO_ESTIMATE, mapOf(piece to Um(1200)), refs),
+            Payload.CutDisputed(setOf(piece), refs),
+            Payload.RemnantIntake(emptySet(), ClothSizeSource.TAPE, emptyMap(), refs),
             Payload.OrderImported(1, 2, null, layoutsKept = true, refs),
         )
         everyCase(Payload::class, payloads)
