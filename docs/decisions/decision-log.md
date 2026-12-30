@@ -35,7 +35,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0027 | A nearly rectangular cloth is squared to its grain: an inner rectangle for FITS, an outer one for NO FIT | Accepted 27 Dec 2026 by Melvin |
 | 0028 | One still tolerance in millimetres on the table; an unchecked lens is measured and labelled | Accepted 27 Dec 2026 by Melvin |
 | 0029 | Chalk two lines on a photographed cloth, and charge their error to the plan | Accepted 27 Dec 2026 by Melvin |
-| 0030 | An installed test model cross-checks the colour reading in an opt-in debug build; it is never the outline, and a disagreement holds the cloth until answered | Proposed |
+| 0030 | An installed test model cross-checks the colour reading in an opt-in debug build; it is never the outline, and a disagreement holds the cloth until answered | Accepted 30 Dec 2026 by Melvin |
 | 0031 | Marking starts only from a signed approval; the QR code names the signature and a separate file carries it | Accepted 30 Dec 2026 by Melvin |
 | 0032 | After a cut, the plan goes on only when every piece still to cut is verified again; otherwise the rest is planned and approved again | Accepted 30 Dec 2026 by Melvin |
 
@@ -337,7 +337,7 @@ Accepted 27 Dec 2026 by Melvin. Extends 0025 and 0027 and changes no `core:model
 
 ## 0030 An installed test model cross-checks the colour reading, and is never the outline
 
-Proposed 30 Dec 2026 for ticket W7 (#300). Extends 0005, 0006 and 0025 and changes no `core:model` type.
+Accepted 30 Dec 2026 by Melvin, for ticket W7 (#300). Extends 0005, 0006 and 0025 and changes no `core:model` type.
 
 - **Context.** 0006 names MobileSAM and is still Proposed. The team's own export exists outside the repository and is not approved, and there is no reference from the team's own cloth. On drawn scenes the model fills in every cut-out, and its edge is up to 4.7 mm from the drawn one, where the colour reading's is up to 2.0 mm. It is a poorer outline than colour, but it fails in other ways, so it can notice what colour gets wrong.
 - **Decision proposed.**

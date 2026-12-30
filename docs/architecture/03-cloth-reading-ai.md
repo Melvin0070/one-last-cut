@@ -46,7 +46,7 @@ The first-launch self-test does open the models; it is logged separately as `sel
 
 ## 3. AI path, step by step
 
-**What is built (proposed decision 0030).** The model is a cross-check on the colour reading and never the outline: everything below about the AI outline becoming geometry is not built. `ClothCrossCheck` follows this section except where the exported pair or a drawn-scene test showed otherwise:
+**What is built (decision 0030).** The model is a cross-check on the colour reading and never the outline: everything below about the AI outline becoming geometry is not built. `ClothCrossCheck` follows this section except where the exported pair or a drawn-scene test showed otherwise:
 
 - The input is 1024 × 1024, channels first, RGB in 0..1. The crop goes to the top-left without rotation, and the rest is filled with the source's mean colour. Black changes the scores.
 - The prompt box is the crop less its 30 mm of bare mat. A box on the crop's border gave wrong masks with high scores. A second decode uses the first mask's bounds grown by 20 mm; if the two masks overlap by less than 0.9 there is no check, because the outline is ambiguous.

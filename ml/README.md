@@ -37,7 +37,7 @@ This shows the adapter and the chain work together. It says nothing about the iQ
 
 ## Installing a MobileSAM pair for a test
 
-**Nothing is approved. Whatever is installed this way is shown as "test model, not approved".** See proposed decision 0030.
+**Nothing is approved. Whatever is installed this way is shown as "test model, not approved".** See decision 0030.
 
 `openModelFolder` opens `/data/data/com.onelastcut.app/no_backup/models/mobilesam`. It answers *not in this build*, *missing*, *refused* with the reason, or *ready*. It refuses a manifest whose image layout, normalisation, prompt labels or slots, candidate order, tensor names or shapes differ from `MobileSamAbi`, and a reference made for other files. Each file's SHA-256 is compared with the manifest before it is loaded, and the self-test runs before the first check. The pair is opened for each photo and closed after it. The CPU is the only backend asked for.
 
