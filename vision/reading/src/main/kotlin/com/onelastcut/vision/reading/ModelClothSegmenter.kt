@@ -19,6 +19,9 @@ enum class ModelClothFault {
 
     /** Some stretch of the edge is known to no better than 10 mm (section 4). */
     EDGE_UNCLEAR,
+
+    /** The mat's colour shows inside the edge, or something else outside it, further than the stated uncertainty. */
+    OUTLINE_CONTRADICTED,
     UNSAFE_SHAPE,
     MODEL_UNAVAILABLE,
     MODEL_FAILED,
@@ -119,7 +122,10 @@ class ModelClothSegmenter(runtime: ModelRuntime, abi: MobileSamAbi, record: (Mob
         // Halfway between mat and cloth, where a blurred cut edge crosses from one to the other.
         val matLimit = max(ClassicMatSegmenter.MIN_CLOTH_CONTRAST, median / 2.0)
         for (i in cloth.indices) if (delta[i] <= matLimit) cloth[i] = 0
-        val result = ClassicMatSegmenter.interior(pixels, closed, cloth, delta, uncertainty, byColour = true)
+        pixels.contradiction(closed, cloth, delta, uncertainty)?.let {
+            return refused(ModelClothFault.OUTLINE_CONTRADICTED, it)
+        }
+        val result = ClassicMatSegmenter.interior(pixels, closed, cloth, delta, byColour = true)
         val shape = result as? ClassicMatResult.Outline ?: return refused(ModelClothFault.UNSAFE_SHAPE)
         return ModelClothResult.Outline(shape, uncertainty, mask.predictedIou, mask.stability)
     }

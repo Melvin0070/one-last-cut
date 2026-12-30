@@ -81,14 +81,16 @@ The self-test compares all four candidates. Whether the weakest candidate is sta
 
 The folder holds the export's three files and the reference tensors together, as [`:ml` lists them](../../ml/README.md#installing-a-mobilesam-pair-for-a-test). `-Polc.modelScenes=/path` points it at other scenes from `tools/scenes`.
 
-Result on 28 Dec 2026, unapproved export of 25 Dec, reference from a drawn pattern, Mac laptop. **These are synthetic scenes. They are not evidence about cloth, a camera or a phone.**
+Result on 30 Dec 2026, unapproved export of 25 Dec, reference from a drawn pattern, Mac laptop. **These are synthetic scenes. They are not evidence about cloth, a camera or a phone.**
 
 | Scene | Reading | IoU with the drawn cloth | Edge off by at most | States | Cut-outs found |
 |---|---|---|---|---|---|
-| `classic-clean-seed12` | AI | 0.9936 | 4.72 mm | ±6.5 mm | 2 of 2, by colour |
+| `classic-clean-seed12` | AI | **refused**: 0.75 mm² of colour over 6.5 mm outside the edge | | | |
 | | Colour | 0.9942 | 2.03 mm | ±2.5 mm | 2 of 2 |
-| `classic-default-seed12` | AI | 0.9945 | 4.61 mm | ±6.5 mm | 2 of 2, by colour |
+| `classic-default-seed12` | AI | **refused**: 2.0 mm² of colour over 6.5 mm outside the edge | | | |
 | | Colour | 0.9937 | 2.00 mm | ±2.5 mm | 2 of 2 |
+
+The colour check refuses both (decision 0030, point 5). The outlines it refused had an IoU of 0.9936 and 0.9945, and were off by up to 4.72 and 4.61 mm against a stated ±6.5 mm. The colour in question is faint, 10 to 15 from the mat's, and reaches 7.0 and 7.25 mm from the AI edge. The test passes on this refusal and prints it; any other refusal fails it.
 
 ## Open: the reference from the team's own cloth
 

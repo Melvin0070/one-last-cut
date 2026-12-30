@@ -43,6 +43,7 @@ internal const val AI_REFUSED = "The installed AI model does not match what the 
 internal const val AI_FAILED = "The AI model did not run."
 internal const val AI_AMBIGUOUS = "The AI model gave no single clear outline."
 internal const val AI_EDGE = "The AI outline is too vague along part of the edge."
+internal const val AI_CONTRADICTED = "The colours on the table do not agree with the AI outline."
 
 /** The bare part of the table seen from above at 0.5 mm per pixel, and how an outline on it becomes a size. */
 internal class TopView(
@@ -125,22 +126,31 @@ internal class InstalledModel(
             is ModelInstall.Ready -> opened
         }
         try {
-            if (view.rgb.size * BYTES_PER_PIXEL + MODEL_BYTES > availableHeap()) System.gc()
-            if (view.rgb.size * BYTES_PER_PIXEL + MODEL_BYTES > availableHeap()) return none(SCAN_LOW_MEMORY)
+            val needed = heapNeeded(view.rgb.size, weightBytes(folder))
+            if (needed > availableHeap()) System.gc()
+            if (needed > availableHeap()) return none(SCAN_LOW_MEMORY)
             return read(view, ready, record, start::elapsedNow)
         } finally {
             withContext(NonCancellable) { ready.close() }
         }
     }
-
-    private companion object {
-        /** Labels, distances and the flood queue of [ModelClothSegmenter], with its closing buffers. */
-        const val BYTES_PER_PIXEL = 16L
-
-        /** The input, the embedding and the self-test's copies of both. Weights are mapped, not on the heap. */
-        const val MODEL_BYTES = 64_000_000L
-    }
 }
+
+internal fun weightBytes(folder: File) = folder.listFiles { file ->
+    file.extension == "tflite"
+}.orEmpty().sumOf { it.length() }
+
+/**
+ * [weights] counts twice: the verified files stay in memory, and the runtime gets a direct copy of each, which Android
+ * also takes from the heap. Reading a file needs a third copy for a moment, but before the pixels' share is in use.
+ */
+internal fun heapNeeded(pixels: Int, weights: Long) = pixels * BYTES_PER_PIXEL + TENSOR_BYTES + 2 * weights
+
+/** Labels, distances and the flood queue of [ModelClothSegmenter], with its closing buffers. */
+private const val BYTES_PER_PIXEL = 16L
+
+/** The input, the embedding and the self-test's copies of both. */
+private const val TENSOR_BYTES = 64_000_000L
 
 /** Reads [view] with a pair that opened, and says which backend ran. The caller closes the pair. */
 internal suspend fun read(
@@ -172,6 +182,7 @@ private fun ModelClothFault.message() = when (this) {
     ModelClothFault.INVALID_CROP -> SCAN_RANGE
     ModelClothFault.OUTLINE_AMBIGUOUS -> AI_AMBIGUOUS
     ModelClothFault.EDGE_UNCLEAR -> AI_EDGE
+    ModelClothFault.OUTLINE_CONTRADICTED -> AI_CONTRADICTED
     ModelClothFault.CONTRACT_MISMATCH -> AI_REFUSED
     ModelClothFault.MODEL_UNAVAILABLE, ModelClothFault.MODEL_FAILED -> AI_FAILED
 }
@@ -198,9 +209,11 @@ internal fun ClothScan.readings(): String? {
     return (listOf("Outline by ${used.by} on ${used.backend}, ${used.millis} ms") + rest).joinToString(". ")
 }
 
-/** The outline the order's sizes rest on, or null once they are the tailor's own. */
+/** Whose outline the order still uses. Null only once both the length and the width are the tailor's own. */
 internal val LiveTicket.readBy: ReadBy?
-    get() = scan?.reading?.by?.takeIf { basis == SizeBasis.ESTIMATE || basis == SizeBasis.AUDITED }
+    get() = scan?.takeIf {
+        it.grain != null && (input.length == "${it.grain}" || input.width == "${it.width}")
+    }?.reading?.by
 
 internal fun availableHeap() = Runtime.getRuntime().run { maxMemory() - totalMemory() + freeMemory() }
 

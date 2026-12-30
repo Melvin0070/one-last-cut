@@ -20,4 +20,5 @@
     <string name="reading_failed">The AI model did not run.</string>
     <string name="reading_ambiguous">The AI model found no single clear outline.</string>
     <string name="reading_vague">The AI outline is too vague along part of the edge.</string>
+    <string name="reading_contradicted">The colours on the table do not agree with the AI outline, so it is not used.</string>
 </resources>

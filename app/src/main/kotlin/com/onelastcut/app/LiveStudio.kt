@@ -715,6 +715,7 @@ internal fun scanMessage(scan: ClothScan) = stringResource(
         AI_FAILED -> R.string.reading_failed
         AI_AMBIGUOUS -> R.string.reading_ambiguous
         AI_EDGE -> R.string.reading_vague
+        AI_CONTRADICTED -> R.string.reading_contradicted
         else -> R.string.live_failed
     },
 )

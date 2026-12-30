@@ -58,7 +58,7 @@ class ModelClothSegmenterTest {
     }
 
     @Test
-    fun slitsNicksAndDoubtfulAreasAreAllPutToTheTailor() = runTest {
+    fun slitsAndDoubtfulAreasAreAllPutToTheTailor() = runTest {
         val slit = assertIs<ModelClothResult.Outline>(
             read(crop { x, y -> if (x in 500 until 504 && y in 400 until 500) mat else null }),
         ).shape.skipped.single()
@@ -75,16 +75,63 @@ class ModelClothSegmenterTest {
         ).shape
         assertEquals(SkippedKind.UNCLEAR, doubtful.skipped.single().kind)
         assertTrue(doubtful.holes.isEmpty())
+    }
 
-        // The mask runs straight across a notch in the edge. A big one is a cut-out, a small one is asked about.
-        val big = assertIs<ModelClothResult.Outline>(
-            read(crop { x, y -> if (x in 500 until 560 && y < 300) mat else null }),
-        ).shape
-        assertTrue(big.holes.single().maxOf { it.y.value } >= 149.5)
-        val nick = assertIs<ModelClothResult.Outline>(
-            read(crop { x, y -> if (x in 500 until 530 && y < 280) mat else null }),
-        ).shape.skipped.single()
-        assertTrue(nick.bottomRight.y.value >= 139.5, "$nick")
+    private suspend fun refusal(rgb: IntArray, fake: FakeSam = filled()) =
+        assertIs<ModelClothResult.Refusal>(read(rgb, fake)).fault
+
+    @Test
+    fun matShowingInsideTheOuterEdgeRefusesTheOutlineInsteadOfBecomingAHole() = runTest {
+        // 60 x 20 mm is missing at the top left corner, and the mask fills it.
+        val corner = crop { x, y -> if (x in 200 until 320 && y in 240 until 280) mat else null }
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(corner))
+        val nick = crop { x, y -> if (x in 500 until 530 && y < 280) mat else null }
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(nick))
+        val overshoot = crop { x, _ -> if (x >= 760) mat else null }
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(overshoot))
+        // 3 mm in from the edge, less than the 4.5 mm the edge is known to: it may be open to it.
+        val beside = crop { x, y -> if (x in 206 until 260 && y in 400 until 500) mat else null }
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(beside))
+        val within = crop { x, _ -> if (x >= 794) mat else null }
+        assertTrue(assertIs<ModelClothResult.Outline>(read(within)).shape.skipped.isEmpty())
+    }
+
+    @Test
+    fun clothOutsideTheMaskRefusesTheOutline() = runTest {
+        fun border(color: Int, from: Int = 800) = crop { x, y ->
+            if (x in from until 900 && y in 240 until 760) color else null
+        }
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(border(0x3050c0)))
+        // Not the cloth's colour and not the mat's either.
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(border(motif)))
+        // A stripe of the mat's colour does not hide the border behind it.
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(border(0x3050c0, from = 804)))
+        val thin = crop { x, y -> if (x in 800 until 806 && y in 240 until 760) cloth else null }
+        assertIs<ModelClothResult.Outline>(read(thin))
+    }
+
+    @Test
+    fun anAnswerThatLeavesTheBoxCountsUnlessTheMatShowsWhereItReaches() = runTest {
+        val rival = FakeSam { candidate, u, v ->
+            val right = if (candidate == 3) 224 else 199
+            if (candidate >= 2 && u in 50..right && v in 60..189) 9f else -9f
+        }
+        assertIs<ModelClothResult.Outline>(read(crop { _, _ -> null }, rival))
+        val apart = crop { x, y -> if (x in 830 until 900 && y in 240 until 760) cloth else null }
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(apart, rival))
+    }
+
+    @Test
+    fun anOpeningNearAVagueEdgeIsStillPutToTheTailor() = runTest {
+        // The edge is known to about 12 mm, but a plan on an estimate keeps only 10 mm from it.
+        val vague = filled(slope = 0.38f)
+        val slit = crop { x, y -> if (x in 220 until 223 && y in 400 until 500) mat else null }
+        val outline = assertIs<ModelClothResult.Outline>(read(slit, vague))
+        assertTrue(outline.uncertainty.value >= 11.5, "${outline.uncertainty}")
+        assertEquals(ClassicMatPoint(Mm(110.0), Mm(200.0)), outline.shape.skipped.single().topLeft)
+        // Open to the edge it moves the edge itself, by 9 mm of the 10 with 2.5 mm of doubt.
+        val nick = crop { x, y -> if (x < 218 && y in 400 until 420) mat else null }
+        assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, refusal(nick, vague))
     }
 
     @Test

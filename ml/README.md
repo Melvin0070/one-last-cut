@@ -41,6 +41,10 @@ This shows the adapter and the chain work together. It says nothing about the iQ
 
 `openModelFolder` opens `/data/data/com.onelastcut.app/no_backup/models/mobilesam`. It answers *not in this build*, *missing*, *refused* with the reason, or *ready*. It refuses a manifest whose image layout, normalisation, prompt labels or slots, candidate order, tensor names or shapes differ from `MobileSamAbi`, and a reference made for other files. Each file's SHA-256 is compared with the manifest before it is loaded, and the self-test runs before the first reading. The pair is opened for each photo and closed after it. The CPU is the only backend asked for.
 
+A pair that loads can still give no reading. The outline is refused when the colours on the table contradict it by more than its stated uncertainty, and the screen says so. The run log then has `OUTLINE_CONTRADICTED` with which side of the edge and how much. Decision 0030, point 5, has the rule. On both drawn scenes the current export is refused this way, so expect it on a phone.
+
+**Memory.** The files are not mapped. The app keeps the verified bytes of both, and LiteRT gets a direct copy of each, so the 49 MB export takes about 98 MB, plus about 64 MB for tensors and 16 bytes per pixel of the view. The app checks for that much free heap before it starts and otherwise says there is not enough memory. Nobody has measured it on a phone.
+
 The folder holds the export and its reference tensors, in one directory:
 
 ```

@@ -53,7 +53,7 @@ object ClassicMatSegmenter {
     private const val MAX_SIDE_PX = 4096
     private const val MAX_PIXELS = 8_100_000
     private const val MAX_HOLES = 128
-    private const val HOLE_MIN_PIXELS = 1600 // 4 cm² = 400 mm² at 0.25 mm²/px.
+    internal const val HOLE_MIN_PIXELS = 1600 // 4 cm² = 400 mm² at 0.25 mm²/px.
     private const val OPEN: Byte = 2 // Outside the cloth, or inside a reported hole.
     private const val SMALL: Byte = 3
     private const val DOUBT: Byte = 4
@@ -102,7 +102,7 @@ object ClassicMatSegmenter {
         if ((0 until MIN_CLOTH_CONTRAST.toInt()).sumOf { histogram[it] } >= (clothPixels + 1) / 2) {
             return ClassicMatResult.AmbiguousColor
         }
-        return interior(mask, component, gaps, delta, CLASSIC_EDGE_UNCERTAINTY, byColour = false)
+        return interior(mask, component, gaps, delta, byColour = false)
     }
 
     internal fun accepts(width: Int, height: Int, rgb: IntArray) =
@@ -115,20 +115,19 @@ object ClassicMatSegmenter {
      * colour. Both masks are overwritten.
      *
      * With [byColour] the outline came from something that does not see openings, and [cloth] leaves out what has the
-     * mat's colour. Openings are then taken from [cloth], and a doubtful one is asked about instead of refused.
+     * mat's colour. Openings are then taken from [cloth], and a doubtful one is asked about instead of refused. The
+     * outer edge is not corrected here, so [contradiction] must have found none first.
      */
     internal fun interior(
         mask: ClassicMatMask,
         component: ByteArray,
         cloth: ByteArray,
         delta: FloatArray,
-        uncertainty: Mm,
         byColour: Boolean,
     ): ClassicMatResult {
         val outer = mask.trace(component, component.indexOf(1), hole = false) ?: return ClassicMatResult.UnsafeShape
         mask.flood(component, 0, 0, OPEN)
-        val edgePx = uncertainty.value / CLASSIC_MM_PER_PIXEL
-        if (byColour) openByColour(mask, component, cloth, edgePx)
+        if (byColour) openByColour(mask, component, cloth)
         val holes = ArrayList<List<ClassicMatPoint>>()
         for (i in component.indices) {
             if (component[i].toInt() != 0) continue
@@ -148,17 +147,11 @@ object ClassicMatSegmenter {
             if (matPixels <= count / 2 || holes.size == MAX_HOLES) return ClassicMatResult.UnsafeShape
             holes += mask.trace(component, i, hole = true) ?: return ClassicMatResult.UnsafeShape
         }
-        return ClassicMatResult.Outline(outer, holes, skippedRegions(mask, component, cloth, edgePx))
+        return ClassicMatResult.Outline(outer, holes, skippedRegions(mask, component, cloth))
     }
 
     /** Clears from [component] what is not cloth by colour, closed first as the classic mask is. */
-    private fun openByColour(mask: ClassicMatMask, component: ByteArray, cloth: ByteArray, edgePx: Double) {
-        for (i in component.indices) {
-            // Mat this close to the outer edge is inside the edge's own uncertainty, which planning already keeps off.
-            if (component[i].toInt() == 1 && cloth[i].toInt() == 0 && mask.near(component, i, OPEN, edgePx)) {
-                cloth[i] = 1
-            }
-        }
+    private fun openByColour(mask: ClassicMatMask, component: ByteArray, cloth: ByteArray) {
         val closed = cloth.copyOf()
         mask.close(closed, CLOSE_RADIUS_PX)
         for (i in component.indices) {
@@ -171,8 +164,8 @@ object ClassicMatSegmenter {
         mask: ClassicMatMask,
         component: ByteArray,
         gaps: ByteArray,
-        edgePx: Double,
     ): List<SkippedRegion> {
+        val edgePx = CLASSIC_EDGE_UNCERTAINTY.value / CLASSIC_MM_PER_PIXEL
         for (i in gaps.indices) {
             val asked = component[i] == SMALL || component[i] == DOUBT
             gaps[i] = if (asked || (component[i].toInt() == 1 && gaps[i].toInt() == 0)) 1 else 0

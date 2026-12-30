@@ -50,8 +50,9 @@ The first-launch self-test does open the models; it is logged separately as `sel
 
 - The input is 1024 × 1024, channels first, RGB in 0..1. The crop goes to the top-left without rotation, and the rest is filled with the source's mean colour. Black changes the scores.
 - The prompt box is the crop less its 30 mm of bare mat. A box on the crop's border gave wrong masks with high scores. A second decode uses the first mask's bounds grown by 20 mm; if the two masks overlap by less than 0.9 the reading is refused as ambiguous.
-- Candidates are compared on the decoder's own 256 × 256 grid, without the padding. One that spills outside the box is passed over. Only the chosen mask is upscaled.
+- Candidates are compared on the decoder's own 256 × 256 grid, without the padding. One that spills outside the box is passed over, and the colour check below settles whether it was right. Only the chosen mask is upscaled.
 - The model fills cut-outs in, so holes come from the mat's colour inside the outline (3.5), not from the mask. There is no hole-point decode, and no edge snapping (section 4) yet: one uncertainty covers the whole outline.
+- The table's colour is evidence about the model's error. Mat inside the outer edge, or something else outside it, further than the stated uncertainty refuses the reading. The edge is never moved to fit.
 
 ### 3.1 Preprocessing from the metric raster
 

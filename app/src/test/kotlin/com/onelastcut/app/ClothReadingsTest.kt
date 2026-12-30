@@ -32,6 +32,7 @@ import com.onelastcut.vision.capture.CameraJpeg
 import com.onelastcut.vision.capture.TagPair
 import com.onelastcut.vision.reading.ClassicMatResult
 import com.onelastcut.vision.reading.ClassicMatSegmenter
+import com.onelastcut.vision.reading.ESTIMATE_KEEP_OFF_MM
 import com.onelastcut.vision.reading.MobileSamCall
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -39,6 +40,7 @@ import kotlin.math.hypot
 import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -258,12 +260,49 @@ class ClothReadingsTest {
     }
 
     @Test
-    fun `a size the tailor corrects is no longer the AI's`() {
+    fun `the AI stays named until nothing of its outline is used`() {
         val order = photographed(reader).run { pick(ReadBy.AI) }
         val ticket = assertNotNull(order.active)
         val confirmed = ticket.input.copy(photo = ticket.scan?.photoCloth(ticket.input))
         assertEquals(ReadBy.AI, ticket.copy(input = confirmed).readBy)
-        assertNull(ticket.copy(input = ticket.input.copy(length = "900")).readBy)
+        val length = ticket.input.copy(length = "900")
+        assertEquals(ReadBy.AI, ticket.copy(input = length).readBy)
+        assertEquals(ReadBy.AI, ticket.copy(input = ticket.input.copy(width = "700")).readBy)
+        assertNull(ticket.copy(input = length.copy(width = "700")).readBy)
+    }
+
+    @Test
+    fun `a plan with one corrected size still says the AI gave the other`() {
+        // Only an estimate can be corrected; an audited outline keeps its own sizes.
+        val estimate =
+            ModelReading { view, record -> reader.read(view, record).copy(outline = null, basis = ScanBasis.ESTIMATE) }
+        val order = photographed(estimate).run { pick(ReadBy.AI) }
+        order.run { cloth(assertNotNull(active).input.copy(width = "1000")) }
+            .run { plan(assertNotNull(active).input.copy(values = sampleSizeM, alternate = "6")) }
+        val causes = order.log(4).filterIsInstance<LogEntry.ClothSize>().map { it.cause.orEmpty() }
+        assertTrue(causes.last().endsWith("Outline by AI"), "$causes")
+        order.run { choose(layouts.keys.first()) }.run { respond(true) }
+        val ticket = assertNotNull(order.active)
+        assertEquals(SizeBasis.CORRECTED, ticket.basis)
+        val layout = order.layouts.getValue(assertNotNull(ticket.selection))
+        val receipt = assertNotNull(studioReceipt(ticket, layout))
+        assertTrue(receipt.lines(app).any { "AI outline, test model not approved" in it.text })
+        val classic = ticket.scan?.copy(reading = ReadingFacts(ReadBy.CLASSIC, 0))
+        assertNotEquals(receipt.code, studioReceipt(ticket.copy(scan = classic), layout)?.code)
+    }
+
+    @Test
+    fun `the plan keeps off the edge as far as the reading takes it to`() {
+        assertEquals(ESTIMATE_KEEP_OFF_MM, LivePlanning.guard.value / 1e3)
+    }
+
+    @Test
+    fun `the memory check counts the weights twice, as the app holds them`() {
+        val folder = File(app.cacheDir, "weights").apply { mkdirs() }
+        for (name in listOf("a.tflite", "b.tflite", "ref.bin")) File(folder, name).writeBytes(ByteArray(1_000))
+        assertEquals(2_000, weightBytes(folder))
+        assertEquals(0, weightBytes(File(folder, "missing")))
+        assertEquals(98_000_000, heapNeeded(2_000_000, 49_000_000) - heapNeeded(2_000_000, 0))
     }
 
     @Test

@@ -20,4 +20,5 @@
     <string name="reading_failed">AI मॉडल नहीं चला।</string>
     <string name="reading_ambiguous">AI मॉडल को एक साफ़ किनारा नहीं मिला।</string>
     <string name="reading_vague">किनारे के कुछ हिस्से में AI की रेखा साफ़ नहीं है।</string>
+    <string name="reading_contradicted">मेज़ पर दिख रहे रंग AI के किनारे से मेल नहीं खाते, इसलिए उसका इस्तेमाल नहीं हुआ।</string>
 </resources>

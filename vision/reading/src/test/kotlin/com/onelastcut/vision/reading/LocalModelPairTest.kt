@@ -132,6 +132,11 @@ class LocalModelPairTest {
         println("${scene.name} classic: ${(classic as? ClassicMatResult.Outline)?.let(::figures) ?: classic}")
         val outline = result as? ModelClothResult.Outline
         println("${scene.name} AI: ${outline?.let { figures(it.shape) } ?: result}")
+        if (result is ModelClothResult.Refusal) {
+            // The mat's colour may overrule the model. Any other refusal means the binding is broken.
+            assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, result.fault, result.detail)
+            return
+        }
         assertIs<ModelClothResult.Outline>(result)
         val solid = iou(mask(spots(result.shape.outer), emptyList()), mask(scene.outer, emptyList()))
         println(
