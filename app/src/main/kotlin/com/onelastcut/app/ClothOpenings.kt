@@ -66,6 +66,7 @@ internal fun ClothBlockNote(block: ClothBlock, onPhotoSizes: () -> Unit, onDropP
         ClothBlock.UNANSWERED -> R.string.opening_unanswered
         ClothBlock.DAMAGE_NOT_PLACED -> R.string.opening_not_placed
         ClothBlock.SCAN_OUTDATED -> R.string.scan_outdated
+        ClothBlock.MODEL_DISAGREES -> R.string.check_unanswered
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(text), color = OlcColors.Warning)

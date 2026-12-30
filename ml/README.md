@@ -35,6 +35,45 @@ Checked on an Android 16 arm64 emulator on 26 Dec 2026, with the unapproved cand
 
 This shows the adapter and the chain work together. It says nothing about the iQOO 16's GPU, where OpenCL may take a different share of the encoder, and it is not a self-test record: the model is not approved and the reference is not a cloth.
 
+## Installing a MobileSAM pair for a test
+
+**Nothing is approved. Whatever is installed this way is shown as "test model, not approved".** See decision 0030.
+
+`openModelFolder` opens `/data/data/com.onelastcut.app/no_backup/models/mobilesam`. It answers *not in this build*, *missing*, *refused* with the reason, or *ready*. It refuses a manifest whose image layout, normalisation, prompt labels or slots, candidate order, tensor names or shapes differ from `MobileSamAbi`, and a reference made for other files. Each file's SHA-256 is compared with the manifest before it is loaded, and the self-test runs before the first check. The pair is opened for each photo and closed after it. The CPU is the only backend asked for.
+
+The pair only cross-checks the colour reading. Its outline is never a size or a plan. A pair that loads can still give no check, when its outline is ambiguous or too vague, and the screen says so. Decision 0030 has the rules.
+
+A run is given up after 30 seconds, a starting value nobody has measured on a phone. A native crash or hang cannot be caught. After one that stopped the app, the model is skipped until "Scan again" is tapped.
+
+**Memory.** The files are not mapped. The app keeps the verified bytes of both, and LiteRT gets a direct copy of each, so the 49 MB export takes about 98 MB, plus about 64 MB for tensors and 16 bytes per pixel of the view. The app checks for that much free heap before it starts and otherwise says there is not enough memory. Nobody has measured it on a phone.
+
+The folder holds the export and its reference tensors, in one directory:
+
+```
+manifest.json  mobilesam_encoder_fp32.tflite  mobilesam_decoder_fp32.tflite
+reference.json ref_input.bin ref_embed.bin ref_point_coords.bin ref_point_labels.bin ref_mask.bin ref_scores.bin
+```
+
+1. Make the reference tensors with `tools/models/make_reference.py` ([how](../tools/models/README.md)). `--synthetic` is enough for a first run on a phone. It proves the arithmetic, not the model's outline.
+2. Build and install the opt-in debug app on a development phone, not the frozen demo: `./gradlew -Polc.enableLiteRtCpu=true :app:installDebug`.
+3. Put all ten files in one folder outside the repository, then:
+
+```sh
+PACK=/path/to/that/folder
+adb shell rm -rf /data/local/tmp/mobilesam
+adb push "$PACK" /data/local/tmp/mobilesam
+adb shell run-as com.onelastcut.app mkdir -p no_backup/models/mobilesam
+adb shell 'run-as com.onelastcut.app cp /data/local/tmp/mobilesam/* no_backup/models/mobilesam/'
+adb shell run-as com.onelastcut.app ls -l no_backup/models/mobilesam
+adb shell rm -rf /data/local/tmp/mobilesam
+```
+
+4. Take a photo of a cloth in the studio with the table set up. The cloth step first saves the colour reading, then says whether the model agrees with the colour reading, disagrees and where, or could not check and why.
+
+To remove it: `adb shell run-as com.onelastcut.app rm -r no_backup/models/mobilesam`.
+
+These steps have not been run on a phone.
+
 ## NPU: not started
 
 Qualcomm's libraries are needed on either route. `com.google.ai.edge.litert:litert-npu-runtime-qualcomm` 2.5.0 holds only a compiler plugin and a dispatch library; Google's guide fetches Qualcomm's runtime separately, one set per Hexagon version. Qualcomm's `qnn-runtime` and `qnn-litert-delegate` 2.53.0 on Maven Central are 84 MB and 0.7 MB, under the "Qualcomm AI Hub Model License", whose redistribution terms have not been read (decision 0005). None is added. Still needed:
@@ -47,8 +86,8 @@ LiteRT's GPU delegate must be created and run on the same thread, so the binder'
 
 ## Opt-in LiteRT CPU adapter
 
-`-Polc.enableLiteRtCpu=true` adds the bundled LiteRT 2.5.0 adapter to `:ml` debug only. It does not connect the app to ML, add models, modify release variants, or change the frozen demo. Inside `:ml`, `bundledLiteRtCpuBinder` takes the trusted tensor contract, then binds a packaged model with its trusted pin and packaged reference fixture. Preflight and fixture checks happen before native loading. Every load uses the authenticated in-memory bytes and checks the Interpreter's input and output ABI by name, type, fixed shape, and byte count. The runtime is application-only, with no external delegates, model lookup, or network path. CPU selection still requires the existing reference comparison.
+`-Polc.enableLiteRtCpu=true` adds the bundled LiteRT 2.5.0 adapter to `:ml` debug only. It adds no model, changes no release variant and does not touch the frozen demo. The studio then looks for an installed pair, as described below. Inside `:ml`, `bundledLiteRtCpuBinder` takes the trusted tensor contract, then binds a packaged model with its trusted pin and packaged reference fixture. Preflight and fixture checks happen before native loading. Every load uses the authenticated in-memory bytes and checks the Interpreter's input and output ABI by name, type, fixed shape, and byte count. The runtime is application-only, with no external delegates, model lookup, or network path. CPU selection still requires the existing reference comparison.
 
-There is no approved checked-in `.tflite` and reference pair, so the JVM tests exercise the verified-byte and Interpreter boundary with synthetic doubles. They do not establish a successful Android model load, MobileSAM support, delegated coverage, GPU or NPU execution, or either of the handset reports required by #52.
+There is no approved checked-in `.tflite` and reference pair, so the ordinary JVM tests exercise the verified-byte and Interpreter boundary with synthetic doubles. `LocalModelPairTest` runs a real pair on a laptop when it is pointed at one ([how](../tools/models/README.md)). They do not establish a successful Android model load, MobileSAM support, delegated coverage, GPU or NPU execution, or either of the handset reports required by #52.
 
 For an opt-in build, run `./gradlew -Polc.enableLiteRtCpu=true :ml:testDebugUnitTest :app:assembleDebug :app:checkDebugOfflineManifest`. Use `-Polc.enableLiteRtGpu=true` for the GPU build. Run `tools/check_16kb.py` and `zipalign -c -P 16 4` on the resulting debug APK. Only test on a separate development install, not the frozen demo.

@@ -254,7 +254,7 @@ internal class TicketFiles(
     suspend fun scan(
         ticket: LiveTicket,
         table: ScanTable?,
-        read: (Bitmap, ScanTable?) -> ClothScan = ClothScanner::read,
+        read: suspend (Bitmap, ScanTable?) -> ClothScan = { photo, survey -> ClothScanner.read(photo, survey) },
     ): ClothScan = when (val still = withContext(Dispatchers.IO) { still(ticket) }) {
         StillDecode.OutOfMemory -> ClothScan(SCAN_LOW_MEMORY)
         StillDecode.Unreadable -> ClothScan(SCAN_UNREADABLE)
@@ -274,14 +274,24 @@ internal class TicketFiles(
     }
 
     /** Audited wherever the camera gave the facts to audit with; otherwise [scan], with the reason on the result. */
-    suspend fun measure(ticket: LiveTicket, table: ScanTable?, audit: PhotoAudit = StillAudit): ClothScan {
+    suspend fun measure(ticket: LiveTicket, table: ScanTable?, audit: PhotoAudit = StillAudit): ClothScan =
+        measure(ticket, table, audit) {}
+
+    /** [seen] gets the traced cloth, for a second look after the photo's own memory is free. */
+    suspend fun measure(
+        ticket: LiveTicket,
+        table: ScanTable?,
+        audit: PhotoAudit,
+        seen: (CheckedView) -> Unit,
+    ): ClothScan {
         val photo = checkNotNull(ticket.photo)
         if (table == null) return scan(ticket, null)
         val shot = photo.shot
         if (shot?.meta == null || shot.notAudited != null) {
-            return scan(ticket, table).copy(estimated = shot?.notAudited ?: EstimateReason.NO_SHOT_DATA)
+            return scan(ticket, table) { still, survey -> ClothScanner.read(still, survey, seen) }
+                .copy(estimated = shot?.notAudited ?: EstimateReason.NO_SHOT_DATA)
         }
-        return AuditedScanner.read(folder(ticket.id), photo, shot, table, audit)
+        return AuditedScanner.read(folder(ticket.id), photo, shot, table, audit, seen)
     }
 
     /** Traces a photo taken after a cut. Never an estimate: without the facts to audit it with, there is no trace. */
@@ -305,8 +315,9 @@ internal class LiveOrders(
     app: Application,
     private val studio: StudioStore,
     private val audit: PhotoAudit = StillAudit,
+    private val checker: ClothChecker = ClothChecker(),
 ) : AndroidViewModel(app) {
-    constructor(app: Application) : this(app, (app as OneLastCutApp).studio)
+    constructor(app: Application) : this(app, (app as OneLastCutApp).studio, checker = app.clothChecker)
 
     private val setup = AtomicFile(File(app.noBackupFilesDir, "scan-table.json"))
     var table by mutableStateOf<ScanTable?>(null)
@@ -441,7 +452,7 @@ internal class LiveOrders(
             ClothBlock.SCAN_OUTDATED -> "Scan from an earlier version, cloth not used"
             ClothBlock.SIZE_DIFFERS -> "Typed size differs from the photographed outline, cloth not used"
             ClothBlock.DAMAGE_NOT_PLACED -> "Damage the photo cannot place, box needed"
-            ClothBlock.UNANSWERED, ClothBlock.BOX_NOT_CONFIRMED, null -> return
+            ClothBlock.UNANSWERED, ClothBlock.BOX_NOT_CONFIRMED, ClothBlock.MODEL_DISAGREES, null -> return
         }
         if (noted == item.scan to hold) return
         noted = item.scan to hold
@@ -605,7 +616,9 @@ internal class LiveOrders(
         runTask(R.string.live_save_error) {
             val cleared = item.input.copy(length = "", width = "", flaw = null, photo = null)
             commit(item.revise(LiveStep.CLOTH).copy(tapeOnly = true, photo = null, scan = null, input = cleared))
-            studio.logSize(item, ClothSizeOutcome.SWITCHED_TO_TAPE, "Tape chosen over the photo")
+            val doubt = item.scan?.check?.takeIf { it.outcome == CheckOutcome.DISAGREES }?.logged()
+            val left = listOfNotNull("Tape chosen over the photo", doubt).joinToString(". ")
+            studio.logSize(item, ClothSizeOutcome.SWITCHED_TO_TAPE, left)
             preview = null
             withContext(Dispatchers.IO) { files.removePrevious(item) }
         }
@@ -615,32 +628,65 @@ internal class LiveOrders(
         val old = active?.takeIf { it.step == LiveStep.PHOTO } ?: return
         runTask(R.string.live_photo_error) {
             val next = withContext(Dispatchers.IO) { files.attach(old, image, shot) }
+            var view: CheckedView? = null
             val (picture, result) = try {
-                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table, audit)
+                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table, audit) { view = it }
             } catch (failure: Exception) {
                 if (failure !is CancellationException) withContext(Dispatchers.IO) { files.removePrevious(next) }
                 throw failure
             }
             // Once an atomic replacement starts, a readback failure does not imply the old record survived.
             val read = next.copy(scan = result, input = result.applyTo(next.input))
-            commit(read)
-            logScan(read)
-            preview = picture
-            withContext(Dispatchers.IO) { files.removePrevious(old) }
+            keepAndCheck(read, view, again = false) {
+                preview = picture
+                withContext(Dispatchers.IO) { files.removePrevious(old) }
+            }
         }
     }
 
     fun scanAgain() {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null } ?: return
         runTask(R.string.live_scan_error) {
-            val result = files.measure(item, table, audit)
+            var view: CheckedView? = null
+            val result = files.measure(item, table, audit) { view = it }
             val input = draft ?: item.input
             val stale = item.scan?.grain != null && item.scan.applyTo(input) == input
             val revised = if (result.grain != null || stale) result.applyTo(input) else input
-            val read = item.copy(scan = result, input = revised)
-            commit(read)
-            logScan(read)
+            keepAndCheck(item.copy(scan = result.copy(check = item.scan?.check), input = revised), view, again = true)
         }
+    }
+
+    /**
+     * Saves what colour read before the model runs, so that a run which ends the app costs only the check. The check
+     * [read] comes with is an earlier one of the same photo.
+     */
+    private suspend fun keepAndCheck(
+        read: LiveTicket,
+        view: CheckedView?,
+        again: Boolean,
+        saved: suspend () -> Unit = {},
+    ) {
+        val scan = checkNotNull(read.scan)
+        fun with(check: ClothCheck?) = read.copy(scan = scan.copy(check = scan.check.then(check)))
+        val seen = view?.takeIf { scan.grain != null }
+        if (seen != null && checker.installed) {
+            commit(with(InterruptedCheck))
+            saved()
+            studio.logSize(read.copy(scan = scan.copy(check = null)), ClothSizeOutcome.ESTIMATED, "Model check started")
+        }
+        val check = seen?.let { checker.check(it, again) { call -> studio.logInference(read, call) } }
+        val whole = with(check?.turned(checkNotNull(read.photo).rotation))
+        commit(whole)
+        if (seen == null || !checker.installed) saved()
+        logScan(whole)
+    }
+
+    /** The tailor's word on one place where the model disagrees. It stays with the scan and the size shown. */
+    fun answerCheck(index: Int, right: Boolean) {
+        val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
+        val input = draft ?: item.input
+        val scan = item.scan?.answered(index, right, input) ?: return
+        save(item.copy(scan = scan, input = input))
     }
 
     /** An answer to one opening of the photo. It stays with the scan, so a new scan asks again. */
@@ -776,7 +822,14 @@ internal class LiveOrders(
         if (recheck != null) return leaveRecheck()
         when (item.step) {
             LiveStep.PHOTO, LiveStep.CHECK, LiveStep.DONE -> home()
-            LiveStep.CLOTH -> if (item.tapeOnly) home() else save(item.revise(LiveStep.PHOTO))
+            LiveStep.CLOTH -> if (item.tapeOnly) {
+                home()
+            } else {
+                save(item.revise(LiveStep.PHOTO))
+                item.scan?.takeIf { it.checkBlock(draft ?: item.input) != null }?.check?.let {
+                    studio.logSize(item, ClothSizeOutcome.REFUSED, "Left for another photo. ${it.logged()}")
+                }
+            }
             LiveStep.SIZE -> if (item.remnant != null) {
                 home()
             } else {

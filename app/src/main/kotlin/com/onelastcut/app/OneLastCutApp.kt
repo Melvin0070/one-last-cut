@@ -45,18 +45,26 @@ open class OneLastCutApp : Application() {
     /** The tailor studio's real orders and their run log. One per process, since each owns its database. */
     internal val studio by lazy { StudioStore.open(this, applicationScope) }
 
+    /** The model that cross-checks the cloth, from files a person installed (ml/README.md). It says when it cannot. */
+    internal val clothChecker by lazy {
+        val model = InstalledClothModel(
+            File(noBackupFilesDir, "models/mobilesam"), soc, Build.FINGERPRINT, applicationScope, ::device,
+        )
+        ClothChecker(model, File(noBackupFilesDir, "model-check-running"))
+    }
+
+    private fun device() = DeviceFacts(
+        pssMbPeak = null,
+        thermalStatus = null,
+        thermalHeadroom = null,
+        batteryPct = null,
+        socModel = soc,
+        deviceModel = Build.MODEL,
+        pageSize = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE).toInt() }.getOrDefault(0),
+    )
+
     private fun models() = deviceModelRuntime(
-        device = {
-            DeviceFacts(
-                pssMbPeak = null,
-                thermalStatus = null,
-                thermalHeadroom = null,
-                batteryPct = null,
-                socModel = soc,
-                deviceModel = Build.MODEL,
-                pageSize = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE).toInt() }.getOrDefault(0),
-            )
-        },
+        device = ::device,
         soc = soc,
         fingerprint = Build.FINGERPRINT,
         releaseScope = applicationScope,

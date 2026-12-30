@@ -204,12 +204,14 @@ internal object AuditedScanner {
         shot: ShotRecord,
         table: ScanTable,
         audit: PhotoAudit = StillAudit,
+        seen: (CheckedView) -> Unit = {},
     ): ClothScan = withContext(Dispatchers.Default) {
         val survey = table.survey() ?: return@withContext ClothScan(SCAN_RANGE)
         try {
             when (val result = audit.audit(folder, photo, shot, survey)) {
                 is AuditedPhoto.No -> ClothScan(SCAN_REFUSED, basis = ScanBasis.AUDITED, refusal = result.refusal)
-                is AuditedPhoto.Yes -> measure(result, survey, table, checkNotNull(shot.meta)).turned(photo.rotation)
+                is AuditedPhoto.Yes ->
+                    measure(result, survey, table, checkNotNull(shot.meta), seen).turned(photo.rotation)
             }
         } catch (_: OutOfMemoryError) {
             ClothScan(SCAN_LOW_MEMORY)
@@ -237,7 +239,12 @@ internal object AuditedScanner {
         }
     }
 
-    private fun trace(photo: AuditedPhoto.Yes, survey: TableSurvey, meta: CaptureMeta): ClothTrace {
+    private fun trace(
+        photo: AuditedPhoto.Yes,
+        survey: TableSurvey,
+        meta: CaptureMeta,
+        seen: (CheckedView) -> Unit = {},
+    ): ClothTrace {
         fun refuse(message: String) = ClothTrace.Refused(ClothScan(message))
         val raster = photo.raster
         val region = ClothRegion.of(survey.tagPositions) ?: return refuse(SCAN_RANGE)
@@ -265,17 +272,19 @@ internal object AuditedScanner {
         if (shape.outer.any { it.x.value !in bare..(wide - bare) || it.y.value !in bare..(high - bare) }) {
             return refuse(SCAN_BARE)
         }
-        fun onTable(p: ScanPoint) = ScanPoint(
-            raster.origin.x.value + x0 * raster.mmPerPx + p.x,
-            raster.origin.y.value - y0 * raster.mmPerPx - p.y,
-        )
+        // What maps points outlives this call with [seen], and must not hold the raster.
+        val left = raster.origin.x.value + x0 * raster.mmPerPx
+        val far = raster.origin.y.value - y0 * raster.mmPerPx
+        val imageToTable = photo.plan.imageToTable
+        fun onTable(p: ScanPoint) = ScanPoint(left + p.x, far - p.y)
         // Outside the markers' inner corners the transform is extrapolated, and nothing there was audited.
         if (shape.outer.any { !inside(photo.plan.tagHull.vertices, onTable(ScanPoint(it.x.value, it.y.value))) }) {
             return refuse(SCAN_BARE)
         }
         if (shape.skipped.size > MAX_GAPS) return refuse(SCAN_GAPS)
-        fun onPhoto(points: List<ScanPoint>) = photoPoints(photo.plan.imageToTable, points.map(::onTable))
+        fun onPhoto(points: List<ScanPoint>) = photoPoints(imageToTable, points.map(::onTable))
             ?.map { ImageFraction((it.x + 0.5) / meta.widthPx, (it.y + 0.5) / meta.heightPx) }
+        seen(CheckedView(w, h, rgb, shape, ::onPhoto))
         return ClothTrace.Traced(shape, shape.gaps(::onPhoto), ::onPhoto)
     }
 
@@ -284,8 +293,9 @@ internal object AuditedScanner {
         survey: TableSurvey,
         table: ScanTable,
         meta: CaptureMeta,
+        seen: (CheckedView) -> Unit,
     ): ClothScan {
-        val traced = when (val result = trace(photo, survey, meta)) {
+        val traced = when (val result = trace(photo, survey, meta, seen)) {
             is ClothTrace.Refused -> return result.scan
             is ClothTrace.Traced -> result
         }

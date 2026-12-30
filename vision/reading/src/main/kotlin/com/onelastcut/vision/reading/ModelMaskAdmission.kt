@@ -45,7 +45,6 @@ enum class ModelMaskAdmissionIncomplete {
     INVALID_RASTER_SIZE,
     INVALID_PREDICTED_IOU,
     INVALID_PROBABILITY,
-    FOREGROUND_OUTSIDE_BOX,
 }
 
 enum class ModelMaskAdmissionRefusal(val cause: String, val action: String) {
@@ -74,16 +73,18 @@ sealed interface ModelMaskAdmissionResult {
 
 /** Selection only, per 03-cloth-reading-ai §3.4. Does not run a model or prove registration/provenance. */
 object ModelMaskAdmission {
-    private const val MAX_CANDIDATES = 3
+    private const val MAX_CANDIDATES = 4
     private const val LOW = 0.3f
     private const val FOREGROUND = 0.5f
     private const val HIGH = 0.7f
     private const val MIN_SCORE = 0.6
 
     /**
-     * Supply the complete ordered set (one through three decoder masks) for this prompt and grid.
+     * Supply the complete ordered set (one through four decoder masks) for this prompt and grid.
      * Keep the list stable for this call. No candidate is returned if any input is invalid.
-     * Stability counts the entire supplied raster; foreground outside the box is not silently clipped.
+     * Stability counts the entire supplied raster. A candidate with foreground outside the box cannot be chosen: it is
+     * never clipped to fit. It may still be the truer one, so the caller must not plan on the proposal, but compare it
+     * with another reading, as [ClothCrossCheck] does.
      * For exact score ties the earlier candidate wins.
      */
     fun select(
@@ -112,6 +113,7 @@ object ModelMaskAdmission {
             val scan = scan(candidate, registration, box)
             val error = scan.error
             if (error != null) return ModelMaskAdmissionResult.Incomplete(error, index)
+            if (scan.outsideBox) continue
             val stability = scan.stability
             val score = candidate.predictedIou * stability
             if (score < MIN_SCORE || (best != null && score <= best.score)) continue
@@ -130,7 +132,11 @@ object ModelMaskAdmission {
         return best ?: ModelMaskAdmissionResult.Refused(ModelMaskAdmissionRefusal.OUTLINE_AMBIGUOUS)
     }
 
-    private class Scan(val error: ModelMaskAdmissionIncomplete? = null, val stability: Double = 0.0)
+    private class Scan(
+        val error: ModelMaskAdmissionIncomplete? = null,
+        val stability: Double = 0.0,
+        val outsideBox: Boolean = false,
+    )
 
     private fun scan(
         candidate: ModelMaskAdmissionCandidate,
@@ -145,19 +151,20 @@ object ModelMaskAdmission {
 
         var lowerArea = 0
         var upperArea = 0
+        var outside = false
         var index = 0
         for (y in 0 until registration.height) {
             for (x in 0 until registration.width) {
                 val p = candidate.probabilityAtIndex(index++)
                 if (!p.isFinite() || p !in 0f..1f) return Scan(ModelMaskAdmissionIncomplete.INVALID_PROBABILITY)
                 if (p >= FOREGROUND && (x < box.left || x >= box.right || y < box.top || y >= box.bottom)) {
-                    return Scan(ModelMaskAdmissionIncomplete.FOREGROUND_OUTSIDE_BOX)
+                    outside = true
                 }
                 if (p >= LOW) lowerArea++
                 if (p >= HIGH) upperArea++
             }
         }
-        return Scan(stability = if (lowerArea == 0) 0.0 else upperArea.toDouble() / lowerArea)
+        return Scan(null, if (lowerArea == 0) 0.0 else upperArea.toDouble() / lowerArea, outside)
     }
 
     private class Component(val pixels: Int, val perimeterSides: Int)

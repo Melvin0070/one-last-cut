@@ -1,8 +1,6 @@
 package com.onelastcut.vision.reading
 
-import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.test.Test
@@ -31,33 +29,6 @@ class GoldenSceneReadingTest {
         p.jsonArray.let { it[0].jsonPrimitive.double to it[1].jsonPrimitive.double }
     }
 
-    /** Bilinear 0.5 mm/px crop with x right and y down from (XMIN, YMAX), the same frame as warpMetricRaster. */
-    private fun crop(image: BufferedImage, h: List<Double>): IntArray {
-        val out = IntArray(WIDTH * HEIGHT)
-        for (row in 0 until HEIGHT) {
-            for (col in 0 until WIDTH) {
-                val x = XMIN + (col + 0.5) * MM_PER_PX
-                val y = YMAX - (row + 0.5) * MM_PER_PX
-                val w = h[6] * x + h[7] * y + h[8]
-                val u = (h[0] * x + h[1] * y + h[2]) / w
-                val v = (h[3] * x + h[4] * y + h[5]) / w
-                val u0 = floor(u).toInt()
-                val v0 = floor(v).toInt()
-                var rgb = 0
-                for (shift in intArrayOf(16, 8, 0)) {
-                    fun c(px: Int, py: Int) = (image.getRGB(px, py) shr shift) and 255
-                    val fu = u - u0
-                    val fv = v - v0
-                    val top = c(u0, v0) * (1 - fu) + c(u0 + 1, v0) * fu
-                    val bottom = c(u0, v0 + 1) * (1 - fu) + c(u0 + 1, v0 + 1) * fu
-                    rgb = rgb or ((top * (1 - fv) + bottom * fv + 0.5).toInt() shl shift)
-                }
-                out[row * WIDTH + col] = rgb
-            }
-        }
-        return out
-    }
-
     private fun segmentDistance(p: Pair<Double, Double>, a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
         val dx = b.first - a.first
         val dy = b.second - a.second
@@ -78,9 +49,9 @@ class GoldenSceneReadingTest {
             r.jsonArray.map { it.jsonPrimitive.double }
         }
         val image = ImageIO.read(javaClass.getResource("/$name/scene.png") ?: fail("missing $name"))
-        val result = ClassicMatSegmenter.segment(WIDTH, HEIGHT, crop(image, h), matPresent = true)
+        val result = ClassicMatSegmenter.segment(SCENE_WIDTH, SCENE_HEIGHT, sceneCrop(image, h), matPresent = true)
         val outline = assertIs<ClassicMatResult.Outline>(result, "$name: $result")
-        fun table(ring: List<ClassicMatPoint>) = ring.map { XMIN + it.x.value to YMAX - it.y.value }
+        fun table(ring: List<ClassicMatPoint>) = ring.map { SCENE_XMIN + it.x.value to SCENE_YMAX - it.y.value }
         val cloth = truth.getValue("cloth").jsonObject
         val outerError = hausdorff(table(outline.outer), cloth.getValue("outer_mm").jsonArray.ring())
         assertTrue(outerError <= MAX_EDGE_ERROR_MM, "$name: outer outline off by $outerError mm")
@@ -104,12 +75,6 @@ class GoldenSceneReadingTest {
     fun `classic reading recovers outline and cut-outs under blur and glare`() = assertReads("classic-default-seed12")
 
     private companion object {
-        const val MM_PER_PX = 0.5
-        const val XMIN = 150.0
-        const val YMAX = 845.0
-        const val WIDTH = 1810 // 905 mm
-        const val HEIGHT = 1300 // 650 mm
-
         // Regression ceiling, not an accuracy claim. Pixel-edge tracing at 0.5 mm, the generator's documented
         // fill bias of up to one 1 mm texel and the 2 mm closing radius at sharp corners. When added, the worst
         // symmetric distance was about 2.24 mm (a cut-out corner, blurred scene). Raw classic output has no

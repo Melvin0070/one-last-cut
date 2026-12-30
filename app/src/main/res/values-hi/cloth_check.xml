@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="check_title">AI से दोबारा जाँच · परीक्षण मॉडल, मंज़ूर नहीं</string>
+    <string name="check_agrees">AI का किनारा और रंग से मिला किनारा एक-दूसरे से %1$.1f मिमी के अंदर हैं।</string>
+    <string name="check_changes_nothing">नाप रंग से मिली पहचान का ही है। इस जाँच से वह ज़्यादा पक्का नहीं होता।</string>
+    <string name="check_disagrees">AI को कपड़ा अलग दिख रहा है। नंबर वाली टूटी रेखाओं की हर जगह को कपड़े पर देखें।</string>
+    <string name="check_beyond">%1$d. AI ज़्यादा कपड़ा मान रहा है: ताने की ओर %2$.0f मिमी, चौड़ाई में %3$.0f मिमी, %4$.0f मिमी तक गहरा।</string>
+    <string name="check_short">%1$d. गिने गए कपड़े में से AI यह हिस्सा छोड़ रहा है: ताने की ओर %2$.0f मिमी, चौड़ाई में %3$.0f मिमी, %4$.0f मिमी तक गहरा।</string>
+    <string name="check_opening">%1$d. AI को एक खुली जगह दिख रही है जो रंग से नहीं मिली: ताने की ओर %2$.0f मिमी, चौड़ाई में %3$.0f मिमी।</string>
+    <string name="check_retake">फ़ोटो फिर लें</string>
+    <string name="check_looked">मैंने जगह %1$d देख ली। दिखाया गया किनारा सही है।</string>
+    <string name="check_unanswered">AI की जाँच मेल नहीं खाती। हर नंबर वाली जगह का जवाब दें, फ़ोटो फिर लें या सिर्फ़ टेप से नापें।</string>
+    <string name="check_time">इस फ़ोन पर %1$.1f सेकंड · %2$s</string>
+    <string name="check_none">रंग से मिले नाप की दोबारा जाँच नहीं हुई। आप आगे बढ़ सकते हैं।</string>
+    <string name="check_not_in_build">ऐप के इस संस्करण में AI मॉडल नहीं है।</string>
+    <string name="check_not_installed">इस फ़ोन पर कोई AI मॉडल नहीं है।</string>
+    <string name="check_refused_files">फ़ोन पर रखा AI मॉडल ऐप से मेल नहीं खाता, इसलिए उसका इस्तेमाल नहीं हुआ।</string>
+    <string name="check_self_test">AI मॉडल इस फ़ोन पर अपनी जाँच में सही नहीं निकला, इसलिए उसका इस्तेमाल नहीं हुआ।</string>
+    <string name="check_low_memory">AI मॉडल के लिए फ़ोन में खाली मेमोरी कम है।</string>
+    <string name="check_run_failed">AI मॉडल नहीं चला।</string>
+    <string name="check_no_outline">AI मॉडल को इस कपड़े का साफ़ किनारा नहीं मिला।</string>
+    <string name="check_piece">%1$d. AI को एक और टुकड़ा दिख रहा है: ताने की ओर %2$.0f मिमी, चौड़ाई में %3$.0f मिमी।</string>
+    <string name="check_at">यह कपड़े के ऊपर बाएँ कोने से ताने की ओर %1$.0f मिमी और नीचे की ओर %2$.0f मिमी पर शुरू होता है।</string>
+    <string name="check_outside">माइनस का मतलब है कपड़े के बाहर।</string>
+    <string name="check_kept">AI दोबारा नहीं देख सका, इसलिए उसका पहले वाला जवाब बना हुआ है।</string>
+    <string name="check_timed_out">AI मॉडल ने समय पर जवाब नहीं दिया।</string>
+    <string name="check_interrupted">AI मॉडल चलते समय ऐप बंद हो गया। इस फ़ोटो की जाँच के लिए फिर स्कैन करें।</string>
+</resources>

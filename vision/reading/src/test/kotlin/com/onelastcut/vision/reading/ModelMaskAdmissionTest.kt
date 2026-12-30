@@ -143,14 +143,23 @@ class ModelMaskAdmissionTest {
             mask(1.0) { _, _ -> Float.NEGATIVE_INFINITY },
             mask(1.0) { _, _ -> -0.01f },
             mask(1.0) { _, _ -> 1.01f },
-            mask(1.0) { x, y -> if (x == 0 && y == 4) 0.5f else 0f },
         )
-        for (bad in invalid) assertIs<ModelMaskAdmissionResult.Incomplete>(select(good, bad))
-        val outside = assertIs<ModelMaskAdmissionResult.Incomplete>(select(good, invalid.last()))
-        assertEquals(ModelMaskAdmissionIncomplete.FOREGROUND_OUTSIDE_BOX, outside.reason)
-        assertEquals(1, outside.candidateIndex)
+        for (bad in invalid) {
+            assertEquals(1, assertIs<ModelMaskAdmissionResult.Incomplete>(select(good, bad)).candidateIndex)
+        }
         assertIs<ModelMaskAdmissionResult.Incomplete>(select())
-        assertIs<ModelMaskAdmissionResult.Incomplete>(select(good, good, good, good))
+        assertIs<ModelMaskAdmissionResult.Proposal>(select(good, good, good, good))
+        assertIs<ModelMaskAdmissionResult.Incomplete>(select(good, good, good, good, good))
+    }
+
+    @Test
+    fun aCandidateReachingOutsideTheBoxIsNeverChosenNorClipped() {
+        val good = mask(0.8) { x, y -> if (y == 3 && x in 3..7) 1f else 0f }
+        val beyond = mask(1.0) { x, y -> if (y == 4 && x in 0..7) 0.5f + x / 100f else 0f }
+        assertRefused(beyond)
+        val sure = mask(1.0) { x, y -> if (y == 4 && x in 0..7) 1f else 0f }
+        assertRefused(sure)
+        assertSame(good, proposal(sure, good).candidate)
     }
 
     @Test

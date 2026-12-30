@@ -46,6 +46,14 @@ The first-launch self-test does open the models; it is logged separately as `sel
 
 ## 3. AI path, step by step
 
+**What is built (decision 0030).** The model is a cross-check on the colour reading and never the outline: everything below about the AI outline becoming geometry is not built. `ClothCrossCheck` follows this section except where the exported pair or a drawn-scene test showed otherwise:
+
+- The input is 1024 × 1024, channels first, RGB in 0..1. The crop goes to the top-left without rotation, and the rest is filled with the source's mean colour. Black changes the scores.
+- The prompt box is the crop less its 30 mm of bare mat. A box on the crop's border gave wrong masks with high scores. A second decode uses the first mask's bounds grown by 20 mm; if the two masks overlap by less than 0.9 there is no check, because the outline is ambiguous.
+- Candidates are compared on the decoder's own 256 × 256 grid, without the padding. One that spills outside the box is passed over, and the comparison below shows it if that was wrong. Only the chosen mask is upscaled.
+- The model fills cut-outs in, so an opening that colour found and the model covers is not a difference. There is no hole-point decode and no edge snapping (section 4): one uncertainty covers the whole edge.
+- The two outlines are compared in millimetres on the table. A place further apart than both stated uncertainties together is a disagreement, which the tailor has to answer.
+
 ### 3.1 Preprocessing from the metric raster
 
 1. **Prompt box.** The inner hull of the tag sheets in the table frame, as an axis-aligned rectangle. The capture gate already guarantees the cloth lies inside it with at least 20 mm margin (R2 section 4.2). On a re-read after a cut the box is the previous outline's bounding box grown by 50 mm, clipped to the hull.
