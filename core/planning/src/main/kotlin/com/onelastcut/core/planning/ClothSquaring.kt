@@ -151,6 +151,21 @@ class SquaredCloth internal constructor(
         } && scaledFlaws.all { it.isSeparatedFrom(placed, Um(guard.value * frame.d)) } &&
             scaledAvoid.all { (area, spread) -> area.isSeparatedFrom(placed, Um((guard.value + spread) * frame.d)) }
     }
+
+    /** Whether [cut] crosses none of these measured edges and stays at least the given distance from each. Exact. */
+    internal fun staysFrom(cut: PolygonUm, edges: List<Pair<LineUm, Um>>): Boolean {
+        val sides = frame.scaled(cut).sides()
+        return edges.all { (measured, kept) ->
+            val edge = PolygonUm(listOf(measured.from, measured.to)).times(frame.d).vertices.let {
+                LineUm(it[0], it[1])
+            }
+            val distance = Um(kept.value * frame.d)
+            sides.all { side ->
+                !side.crosses(edge) && side.from.isAtLeast(distance, edge) && side.to.isAtLeast(distance, edge) &&
+                    edge.from.isAtLeast(distance, side) && edge.to.isAtLeast(distance, side)
+            }
+        }
+    }
 }
 
 sealed interface ClothSquaring {
@@ -245,7 +260,7 @@ internal fun RectUm.ring(): PolygonUm {
 private operator fun PolygonUm.times(scale: Long) =
     PolygonUm(vertices.map { PointUm(Um(it.x.value * scale), Um(it.y.value * scale)) })
 
-private fun PolygonUm.sides() = vertices.indices.map { LineUm(vertices[it], vertices[(it + 1) % vertices.size]) }
+internal fun PolygonUm.sides() = vertices.indices.map { LineUm(vertices[it], vertices[(it + 1) % vertices.size]) }
 
 private data class Exact(val x: BigInteger, val y: BigInteger) {
     fun dot(other: Exact): BigInteger = x * other.x + y * other.y
@@ -266,6 +281,11 @@ private fun PointUm.isAtLeast(distance: Um, segment: LineUm): Boolean {
         projection >= length -> (this - segment.to).let { it.dot(it) } >= squared
         else -> along.cross(here).pow(2) >= squared * length
     }
+}
+
+private fun LineUm.crosses(other: LineUm): Boolean {
+    fun LineUm.side(p: PointUm) = (to - from).cross(p - from).signum()
+    return side(other.from) * side(other.to) < 0 && other.side(from) * other.side(to) < 0
 }
 
 /** Rounding a point to whole micrometres moves it, and any edge between two such points, by less than this. */

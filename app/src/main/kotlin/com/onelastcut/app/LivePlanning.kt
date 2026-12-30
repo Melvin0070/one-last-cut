@@ -5,6 +5,7 @@ import com.onelastcut.core.drafting.TemplateDrafter
 import com.onelastcut.core.model.CurveMode
 import com.onelastcut.core.model.FoldScheme
 import com.onelastcut.core.model.Order
+import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.Problem
@@ -15,6 +16,7 @@ import com.onelastcut.core.planning.AdviceBudget
 import com.onelastcut.core.planning.ChalkFrame
 import com.onelastcut.core.planning.ChalkFraming
 import com.onelastcut.core.planning.ClothSquaring
+import com.onelastcut.core.planning.CutPiece
 import com.onelastcut.core.planning.KnownSleeve
 import com.onelastcut.core.planning.MeasuredCloth
 import com.onelastcut.core.planning.OrderPlanner
@@ -33,8 +35,12 @@ import com.onelastcut.core.planning.longestSleeveThatFits
 import com.onelastcut.core.planning.replayFit
 import com.onelastcut.core.planning.shortestLengthThatFits
 import com.onelastcut.core.planning.squareCloth
+import com.onelastcut.core.planning.without
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToLong
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -76,6 +82,8 @@ internal data class TapeInput(
     val flaw: FlawBox? = null,
     /** What the photo adds, set when the cloth is confirmed. Null plans the typed rectangle alone. */
     val photo: PhotoCloth? = null,
+    /** What was cut from the cloth before this plan was made. Null plans the whole order. */
+    val remnant: Remnant? = null,
 ) {
     val measured get() = listOf(length, width).all { (it.toIntOrNull() ?: 0) in 1..5000 } &&
         (flaw == null || flaw.buffered(length, width) != null)
@@ -94,6 +102,11 @@ internal data class TapeInput(
         )
     }
 }
+
+/** True for the typed rectangle with nothing photographed on it and nothing cut from it. */
+internal val TapeInput.plainTape get() = photo == null && remnant == null
+
+private val TapeInput.cut get() = remnant?.cut.orEmpty().map { CutPiece(PieceId(it.id), it.turn) }
 
 @Serializable
 internal data class LiveOption(
@@ -150,14 +163,14 @@ internal object LivePlanning {
         val order = input.order(false) ?: return@withContext emptyList()
         val shorter = listOfNotNull(quarterInput(input.alternate)?.mm)
         val asked = order.copy(options = order.options.copy(acceptableSleeveLengths = shorter))
-        val plan = if (input.photo == null) {
+        val plan = if (input.plainTape) {
             planner.plan(cloth(input), asked)
         } else {
-            planner.plan(checkNotNull(stock(input)) { "Confirmed a cloth that cannot be squared" }, asked)
+            planner.plan(checkNotNull(stock(input)) { "Confirmed a cloth that cannot be squared" }, asked, input.cut)
         }
         val sheet = checkNotNull(sheet(input))
         val options = plan.last().options.map { it.outcome }
-        val boxed = input.photo == null && input.flaw != null && options.any { it.isNoFit() }
+        val boxed = input.plainTape && input.flaw != null && options.any { it.isNoFit() }
         // Cloth inside a hand-drawn box may be sound, so only a proof that ignores the box says no fit.
         val open = if (boxed) planner.plan(cloth(input.copy(flaw = null)), asked).last().options else null
         options.mapIndexed { index, outcome ->
@@ -179,9 +192,15 @@ internal object LivePlanning {
         val fit = decided?.verdict as? Verdict.Fits
         if (fit == null) {
             val (reason, minimum) = if (decided == null) LiveDecision.DRAFT to 0L else missDecision(decided)
+            // No single length or width describes what a cloth with cut-out holes would need.
+            if (input.remnant != null && reason in SIZE_MISSES) {
+                return LiveOption(shorter, sleeve, null, LiveDecision.NO_FIT.name, LiveDecision.NO_FIT)
+            }
             return LiveOption(shorter, sleeve, null, reason.name, reason, minimum)
         }
         val route = if (decided.route == PlanRoute.ROWS) LiveDecision.ROWS else LiveDecision.GRID
+        // The holes of the pieces already cut may lie beyond the last one still to cut, so no length is known to be left.
+        if (input.remnant != null) return LiveOption(shorter, sleeve, fit, "Fits", route)
         val right = checkNotNull(replayFit(decided.problem, fit)) { "The planner returned an unchecked fit" }
             .maxOf { piece -> piece.cutLine.vertices.maxOf { it.x.value } }
         val remaining = (sheet.length.value - right - sheet.margin.value) / 1000
@@ -193,10 +212,10 @@ internal object LivePlanning {
         val size = if (option.shorter) input.alternate else input.values[OrderField.SLEEVE_LENGTH] ?: return null
         if (quarterInput(size)?.text != option.sleeve) return null
         val fit = option.fit ?: return null
-        val placed = if (input.photo == null) {
+        val placed = if (input.plainTape) {
             replayFit(planner.problem(cloth(input), order) ?: return null, fit)
         } else {
-            planner.replayFit(stock(input) ?: return null, order, fit)
+            planner.replayFit(stock(input) ?: return null, order, fit, input.cut)
         }
         return placed?.map { Outline(it.id.value, it.cutLine) }
     }
@@ -205,7 +224,7 @@ internal object LivePlanning {
     fun guide(input: TapeInput, option: LiveOption): TapeGuideResult? {
         val fit = option.fit ?: return null
         val order = input.order(option.shorter) ?: return null
-        if (input.photo != null) return planner.tapeGuide(stock(input) ?: return null, order, fit)
+        if (!input.plainTape) return planner.tapeGuide(stock(input) ?: return null, order, fit, input.cut)
         return drafter.tapeGuide(order, planner.problem(cloth(input), order) ?: return null, fit)
     }
 
@@ -214,12 +233,12 @@ internal object LivePlanning {
     /** Null when the sizes are missing, or the photographed cloth cannot be squared and chalked. */
     fun sheet(input: TapeInput): PlanSheet? {
         if (!input.measured) return null
-        if (input.photo == null) {
+        if (input.plainTape) {
             val tape = cloth(input)
             return PlanSheet(tape.outline.vertices[2].x, tape.outline.vertices[2].y, guard, tape.flaws, null)
         }
         val stock = stock(input) ?: return null
-        val outline = if (input.photo.outline == null) null else stock.cloth.outlineInPlan()
+        val outline = if (input.photo?.outline == null) null else stock.cloth.outlineInPlan()
         val margin = Um(stock.guard.value + (stock.chalk?.reserve?.value ?: 0))
         val inner = stock.cloth.inner
         return PlanSheet(inner.width, inner.height, margin, planner.keptClear(stock), outline)
@@ -238,31 +257,66 @@ internal object LivePlanning {
      * The photographed cloth, squared. An outline gives the cloth itself. Without one the typed rectangle is the cloth
      * and its sides are edges to touch, so there is nothing to chalk.
      */
-    private fun stock(input: TapeInput): SquaredStock? {
-        val photo = input.photo ?: return null
+    fun stock(input: TapeInput): SquaredStock? {
+        if (input.plainTape || !input.measured) return null
+        val whole = wholeStock(input) ?: return null
+        val lost = input.remnant?.lost.orEmpty().map { it.area() }
+        if (lost.isEmpty()) return whole
+        val left = (whole.cloth.without(lost) as? ClothSquaring.Squared)?.cloth ?: return null
+        return SquaredStock(left, whole.guard, whole.chalk)
+    }
+
+    /** The plain typed rectangle as a stock, to check what a cut left of it. */
+    fun tapeStock(input: TapeInput): SquaredStock? = if (input.measured) wholeStock(input) else null
+
+    /**
+     * What a tape finds at the longest and widest, which on a photographed cloth is more than the planned rectangle. The
+     * tape follows the cloth's own sides, so they are taken from the smallest rectangle around it, a little turned.
+     */
+    fun tapeSize(input: TapeInput): Pair<Um, Um>? {
+        if (input.photo?.outline == null) return Um(input.length.toLong() * 1000) to Um(input.width.toLong() * 1000)
+        val edge = wholeStock(input)?.cloth?.outlineInPlan()?.vertices ?: return null
+        val (length, width) = (-MAX_TAPE_TURNS..MAX_TAPE_TURNS).map { turn ->
+            val angle = Math.toRadians(turn * TAPE_TURN_DEG)
+            val (c, s) = cos(angle) to sin(angle)
+            fun span(at: (PointUm) -> Double) = edge.maxOf(at) - edge.minOf(at)
+            span { it.x.value * c + it.y.value * s } to span { it.y.value * c - it.x.value * s }
+        }.minBy { it.first * it.second }
+        return Um(length.roundToLong()) to Um(width.roundToLong())
+    }
+
+    private val SIZE_MISSES = setOf(LiveDecision.SHORT, LiveDecision.NARROW, LiveDecision.AREA)
+    private const val TAPE_TURN_DEG = 0.1
+    private const val MAX_TAPE_TURNS = 50
+
+    private fun wholeStock(input: TapeInput): SquaredStock? {
+        val photo = input.photo ?: PhotoCloth(null, emptyList())
         val outline = photo.outline
-        val box = input.flaw?.area()
+        val boxes = (listOfNotNull(input.flaw) + input.remnant?.boxes.orEmpty()).map { it.area() }
         if (outline == null) {
             val zero = Um(0)
             val edges = PhotoArea(zero, zero, Um(input.length.toLong() * 1000), Um(input.width.toLong() * 1000)).known()
-            val avoid = (photo.avoid + listOfNotNull(box)).map { it.known() }
+            val avoid = (photo.avoid + boxes).map { it.known() }
             val exact = MeasuredCloth(
                 edges, emptyList(), emptyList(), VecUm(Um(1), zero), avoid,
             )
             return (squareCloth(exact) as? ClothSquaring.Squared)?.let { SquaredStock(it.cloth, guard, null) }
         }
         val plain = (squareCloth(outline.measured(photo.avoid)) as? ClothSquaring.Squared)?.cloth ?: return null
-        val cloth = if (box == null) {
+        val cloth = if (boxes.isEmpty()) {
             plain
         } else {
             // The tailor measured from the cloth's own edges, which lie up to this far outside the rectangle.
             val from = plain.planArea()
             val (alongSlant, acrossSlant) = plain.slant()
-            val placed = PhotoArea(
-                Um(from.left.value + plain.outer.x.value + box.left.value),
-                Um(from.top.value + plain.outer.y.value + box.top.value),
-                Um(from.left.value + box.right.value + alongSlant), Um(from.top.value + box.bottom.value + acrossSlant),
-            )
+            val placed = boxes.map { box ->
+                PhotoArea(
+                    Um(from.left.value + plain.outer.x.value + box.left.value),
+                    Um(from.top.value + plain.outer.y.value + box.top.value),
+                    Um(from.left.value + box.right.value + alongSlant),
+                    Um(from.top.value + box.bottom.value + acrossSlant),
+                )
+            }
             (squareCloth(outline.measured(photo.avoid + placed)) as? ClothSquaring.Squared)?.cloth ?: return null
         }
         val chalk = (chalkFrame(cloth) as? ChalkFraming.Ready)?.frame ?: return null
@@ -285,7 +339,7 @@ internal object LivePlanning {
     }
 
     internal fun problem(input: TapeInput, shorter: Boolean): Problem? =
-        if (input.photo != null) null else input.order(shorter)?.let { planner.problem(cloth(input), it) }
+        if (!input.plainTape) null else input.order(shorter)?.let { planner.problem(cloth(input), it) }
 
     /** What would make a refused row fit. Slow, so it runs only when asked and stops when its collector is cancelled. */
     fun hints(
@@ -325,7 +379,7 @@ internal object LivePlanning {
     private fun Order.sleeveText() = checkNotNull(quarterInput((options.sleeveLength.value / 25.4).toString())).text
 
     private fun cloth(input: TapeInput): PlanCloth {
-        check(input.photo == null) { "A photographed cloth is not its typed rectangle" }
+        check(input.plainTape) { "A photographed or cut cloth is not its typed rectangle" }
         return PlanCloth.rectangle(
             Um(input.length.toLong() * 1000), Um(input.width.toLong() * 1000), guard,
             listOfNotNull(input.flaw?.buffered(input.length, input.width)),

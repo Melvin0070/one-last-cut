@@ -367,7 +367,11 @@ class SignedCardTest {
                     val facts = CardFacts("#42", 1797502530000, 330, 12, level, Sha256("0".repeat(64)))
                     val kid = "f910152c80be10ee".takeIf { level != KeyLevel.NONE }
                     val flaw = FlawBox("100", "200", "300", "400")
-                    val card = SignedCard(facts, receipt.terms(context), flaw, plan, "CD44-8E66-C457", kid, qr)
+                    val names = listOf("front", "back", "sleeve").map { context.getString(pieceText(it)!!) }
+                    val rest = context.getString(R.string.card_cut_before, names.joinToString(", "))
+                    val card =
+                        SignedCard(facts, receipt.terms(context) + rest, flaw, plan, "CD44-8E66-C457", kid, qr)
+                    assertTrue(card.agreed(context).any { it.text == rest })
                     val page = Bitmap.createBitmap(1260, 1785, Bitmap.Config.ARGB_8888)
                     val end = card.draw(context, Canvas(page).apply { scale(3f, 3f) })
                     assertTrue(end.text <= 595f - 14f, "$language $level ends at ${end.text}")

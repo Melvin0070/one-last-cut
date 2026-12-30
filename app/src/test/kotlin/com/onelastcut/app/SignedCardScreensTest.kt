@@ -12,9 +12,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import com.onelastcut.orders.ApprovalCheck
+import com.onelastcut.orders.shortCode
 import java.time.Duration
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -140,6 +143,32 @@ class SignedCardScreensTest {
             assertTrue(reads(R.string.card_fault_signature, step))
             assertTrue(reads(R.string.studio_chain_broken))
         }
+    }
+
+    @Test
+    fun `after a new plan the check screen shows the new approval and not the old one`() = phone {
+        fun code() = shortCode(
+            assertIs<ApprovalCheck.Signed>(runBlocking { model.cards.approval(model.active!!.id) }).eventHash,
+        )
+        approve()
+        waitFor(R.string.card_signed_tee)
+        val old = code()
+        assertTrue(reads(R.string.card_code, old))
+        run { confirm() }
+        val marking = assertNotNull(StudioMarker.marking(model.active!!))
+        while (model.active!!.uncheckedCuts(marking).isEmpty()) run { advance(1) }
+        run { startRecheck() }
+        val cut = setOf(model.active!!.uncheckedCuts(marking).single().piece)
+        run { checkByTape(CutClaim(cut, true), TapeRemnant("1740", "1300", null)) }
+        run { acceptRecheck() }
+        assertFalse(reads(R.string.card_code, old))
+        run { plan(active!!.input) }
+        run { choose(layouts.keys.first()) }
+        run { respond(true) }
+        waitFor(R.string.card_signed_tee)
+        assertNotEquals(old, code())
+        assertTrue(reads(R.string.card_code, code()))
+        assertFalse(reads(R.string.card_code, old))
     }
 
     @Test

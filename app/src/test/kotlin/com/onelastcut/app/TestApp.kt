@@ -37,6 +37,7 @@ internal class MemoryKeys : ApprovalKeys {
     }
 
     override fun sign(alias: String, body: ByteArray): Signing {
+        if (!available) return Signing.Failed("No keystore")
         if (alias in refused) return Signing.Failed("no such device")
         val pair = pairs[alias] ?: return Signing.KeyMissing
         return Signing.Signed(

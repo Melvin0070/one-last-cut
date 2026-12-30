@@ -35,6 +35,15 @@ enum class EventType {
 
     /** First event of an order that was saved before the store held it. */
     ORDER_IMPORTED,
+
+    /** Pieces were found cut and the approved plan still holds for the rest (decision 0032). */
+    CUT_CHECKED,
+
+    /** A photo after a cut shows a change the plan may not survive. Marking stops until another photo or a new plan. */
+    CUT_DISPUTED,
+
+    /** After a cut the approved plan no longer holds. What is left of the cloth replaces the cloth planned on. */
+    REMNANT_INTAKE,
 }
 
 /**

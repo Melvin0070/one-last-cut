@@ -59,6 +59,7 @@ internal class SignedCard(
         val (garment, change, cloth, orientation, source) = terms
         listOfNotNull(
             Block(garment, 16f, true), Block(change), Block(cloth, 11.5f, true), Block(source), Block(terms[5]),
+            terms.getOrNull(6)?.let { Block(it, bold = true) },
             flaw?.let { Block(getString(R.string.live_excluded, it.left, it.right, it.top, it.bottom)) },
             Block(orientation, 9f),
         )

@@ -126,6 +126,10 @@ internal fun LiveStudio(
         NewOrder(model.busy, model.error, model::create) { creating = false }
         return
     }
+    model.recheck?.let { session ->
+        RecheckScreen(model, ticket, session)
+        return
+    }
     val screen = customerScreen(ticket, customer.visit)
     if (screen != null) {
         CustomerStep(screen, ticket, model, customer, onLanguage)
@@ -174,10 +178,17 @@ internal fun LiveStudio(
                         Text(stringResource(R.string.customer_show))
                     }
                     LiveStep.CHECK -> {
-                        PrimaryAction(model::confirm, confirmed) { Text(stringResource(R.string.live_start)) }
-                        SecondaryAction(model::edit) { Text(stringResource(R.string.live_change)) }
+                        if (ticket.disputed) {
+                            Text(stringResource(R.string.recheck_disputed), color = OlcColors.Negative)
+                            PrimaryAction(model::startRecheck) { Text(stringResource(R.string.recheck_open)) }
+                        } else {
+                            PrimaryAction(model::confirm, confirmed) { Text(stringResource(R.string.live_start)) }
+                        }
+                        if (ticket.remnant == null && !ticket.disputed) {
+                            SecondaryAction(model::edit) { Text(stringResource(R.string.live_change)) }
+                        }
                     }
-                    LiveStep.MARK -> MarkingActions(ticket, guide, blocked, model::advance)
+                    LiveStep.MARK -> MarkingActions(ticket, guide, blocked, model::startRecheck, model::advance)
                     LiveStep.DONE -> PrimaryAction(model::home) { Text(stringResource(R.string.live_all)) }
                     else -> Unit
                 }
@@ -327,12 +338,16 @@ internal fun LiveStudio(
                     }
                 }
                 LiveStep.SIZE -> {
-                    OrderEntryForm(entry) { model.update(input.copy(values = it.values)) }
-                    OutlinedTextField(
-                        input.alternate, { if (it.length <= 8) model.update(input.copy(alternate = it.asciiDigits())) },
-                        Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.live_shorter)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
-                    )
+                    ticket.remnant?.let { RemnantNote(ticket, it) }
+                        ?: OrderEntryForm(entry) { model.update(input.copy(values = it.values)) }
+                    if (ticket.remnant?.sleeveCut != true) {
+                        OutlinedTextField(
+                            input.alternate,
+                            { if (it.length <= 8) model.update(input.copy(alternate = it.asciiDigits())) },
+                            Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.live_shorter)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
+                        )
+                    }
                     if (input.alternate.isNotBlank() && entry.checked().order != null) {
                         if (!input.validSleeves || input.order(true) == null) {
                             Text(stringResource(R.string.live_short_invalid), color = OlcColors.Negative)
@@ -378,7 +393,9 @@ internal fun LiveStudio(
                                     OlcPill(row.statusText(), tone = OlcTone.Warning)
                                     Detail(row.adviceText())
                                     // The hints take a plain rectangle as exact and a hand-drawn box as missing cloth.
-                                    if (input.photo != null || ticket.basis == SizeBasis.ESTIMATE) {
+                                    if (input.remnant != null) {
+                                        Detail(stringResource(R.string.recheck_no_hints))
+                                    } else if (input.photo != null || ticket.basis == SizeBasis.ESTIMATE) {
                                         Detail(stringResource(R.string.live_hint_photo))
                                     } else if (row.decision != LiveDecision.BOXED) {
                                         LiveHints(input, row, ticket.options.filter { it.fit != null })
@@ -417,11 +434,15 @@ internal fun LiveStudio(
                                 },
                             ),
                         )
-                        val check = if (ticket.practice) R.string.live_rehearse else R.string.live_recheck
+                        val check = when {
+                            ticket.practice -> R.string.live_rehearse
+                            ticket.remnant != null -> R.string.recheck_same_cloth
+                            else -> R.string.live_recheck
+                        }
                         ConfirmLine(stringResource(check), confirmed) {
                             confirmed = it
                         }
-                        Detail(stringResource(R.string.live_refresh))
+                        if (ticket.remnant == null) Detail(stringResource(R.string.live_refresh))
                     }
                     if (step == LiveStep.DONE) Text(stringResource(R.string.live_pattern))
                     if (!ticket.practice && step in setOf(LiveStep.CHECK, LiveStep.DONE)) {
@@ -494,7 +515,7 @@ private fun NewOrder(busy: Boolean, error: Int?, create: (String, Boolean) -> Un
 }
 
 @Composable
-private fun Dimension(label: String, value: String, modifier: Modifier = Modifier, change: (String) -> Unit) {
+internal fun Dimension(label: String, value: String, modifier: Modifier = Modifier, change: (String) -> Unit) {
     OutlinedTextField(
         value, { if (it.length <= 4 && it.all(Char::isDigit)) change(it.asciiDigits()) }, modifier,
         label = {
@@ -504,7 +525,7 @@ private fun Dimension(label: String, value: String, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun ConfirmLine(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun ConfirmLine(label: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically,
@@ -526,7 +547,7 @@ private fun OrderImage(photo: android.graphics.Bitmap?) {
 }
 
 @Composable
-private fun Detail(text: String) {
+internal fun Detail(text: String) {
     Text(text, color = OlcColors.MutedInk, style = MaterialTheme.typography.bodySmall)
 }
 
@@ -593,7 +614,7 @@ private fun SquaredNote(input: TapeInput) {
 
 @Composable
 private fun planSheet(input: TapeInput): PlanSheet? {
-    if (input.photo == null) return remember(input) { LivePlanning.sheet(input) }
+    if (input.plainTape) return remember(input) { LivePlanning.sheet(input) }
     return androidx.compose.runtime.produceState<PlanSheet?>(null, input) {
         value = withContext(Dispatchers.Default) { LivePlanning.sheet(input) }
     }.value
@@ -692,7 +713,7 @@ private fun PlanDrawing(
 }
 
 @Composable
-private fun scanMessage(scan: ClothScan) = stringResource(
+internal fun scanMessage(scan: ClothScan) = stringResource(
     when (scan.message) {
         "No scale. Set up markers or enter tape measurements." -> R.string.live_no_scale
         "Possible edges · No scale. Set up markers or enter tape measurements." -> R.string.live_possible

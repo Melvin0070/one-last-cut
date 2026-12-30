@@ -343,8 +343,22 @@ private fun PieceDiagram(marking: StudioMarking, index: Int, res: Resources, lan
 
 /** Next is the largest target, at the bottom right; at large text sizes the buttons stack instead of squeezing. */
 @Composable
-internal fun MarkingActions(ticket: LiveTicket, controls: GuideControls, blocked: Boolean, onStep: (Int) -> Unit) {
-    val steps = controls.marking?.steps ?: return
+internal fun MarkingActions(
+    ticket: LiveTicket,
+    controls: GuideControls,
+    blocked: Boolean,
+    onCheck: () -> Unit = {},
+    onStep: (Int) -> Unit,
+) {
+    val marking = controls.marking ?: return
+    val steps = marking.steps
+    if (ticket.disputed) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.recheck_disputed), color = OlcColors.Negative)
+            OlcPrimaryButton(stringResource(R.string.recheck_open), onCheck, Modifier.heightIn(min = 72.dp), !blocked)
+        }
+        return
+    }
     val last = ticket.point >= steps.lastIndex
     val next = stringResource(if (last) R.string.live_finish else R.string.live_next)
     val repeat = stringResource(R.string.marking_repeat)
@@ -357,6 +371,9 @@ internal fun MarkingActions(ticket: LiveTicket, controls: GuideControls, blocked
                 OlcSecondaryButton(repeat, { controls.repeats++ }, Modifier.weight(1f).heightIn(min = 72.dp))
                 OlcPrimaryButton(next, { onStep(1) }, Modifier.weight(1.6f).heightIn(min = 72.dp), !blocked)
             }
+        }
+        if (!ticket.practice && ticket.uncheckedCuts(marking).isNotEmpty()) {
+            OlcOutlineButton(stringResource(R.string.recheck_open), onCheck, enabled = !blocked)
         }
         OlcOutlineButton(stringResource(R.string.live_previous), { onStep(-1) }, enabled = !blocked && ticket.point > 0)
     }

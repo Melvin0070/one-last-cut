@@ -79,10 +79,12 @@ private fun LiveHint.text(): String = when (this) {
 }
 
 @Composable
-internal fun pieceName(id: String) = when (id) {
-    "front" -> stringResource(R.string.live_hint_front)
-    "back" -> stringResource(R.string.live_hint_back)
-    "sleeve" -> stringResource(R.string.live_hint_left_sleeve)
-    "sleeve_r" -> stringResource(R.string.live_hint_right_sleeve)
-    else -> id
+internal fun pieceName(id: String) = pieceText(id)?.let { stringResource(it) } ?: id
+
+internal fun pieceText(id: String): Int? = when (id) {
+    "front" -> R.string.live_hint_front
+    "back" -> R.string.live_hint_back
+    "sleeve" -> R.string.live_hint_left_sleeve
+    "sleeve_r" -> R.string.live_hint_right_sleeve
+    else -> null
 }

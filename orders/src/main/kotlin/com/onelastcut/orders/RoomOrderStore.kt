@@ -539,6 +539,9 @@ class RoomOrderStore internal constructor(
             is Payload.OrderStopped -> payload.copy(keyLevel = level)
             is Payload.ManualIntake -> payload.copy(refs = refs)
             is Payload.OrderImported -> payload.copy(refs = refs)
+            is Payload.CutChecked -> payload.copy(refs = refs)
+            is Payload.CutDisputed -> payload.copy(refs = refs)
+            is Payload.RemnantIntake -> payload.copy(refs = refs)
             is Payload.FlawAdded, is Payload.OrderEntered, is Payload.MarkingProgressed -> payload
         }
 
@@ -572,7 +575,9 @@ class RoomOrderStore internal constructor(
         val chosen = upTo.lastOrNull { it.payload is Payload.OptionChosen }?.payload as? Payload.OptionChosen
         // A manual intake replaces the cloth, so flaws noted on an earlier one are not this cloth's.
         val intakeAt = upTo.indexOfLast { it.payload is Payload.ManualIntake }
-        val manual = upTo.getOrNull(intakeAt)?.payload as? Payload.ManualIntake
+        val manual = (upTo.getOrNull(intakeAt)?.payload as? Payload.ManualIntake)
+            // Cutting has changed the size since. The cloth document named by clothHash has the one planned on.
+            ?.takeIf { upTo.none { it.payload is Payload.RemnantIntake } }
         val flaws = upTo.drop(intakeAt + 1).map { it.payload }.filterIsInstance<Payload.FlawAdded>()
             .filter { it.phase == FlawPhase.INTAKE }
         val p = target.payload

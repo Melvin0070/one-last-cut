@@ -122,9 +122,12 @@ class OrderPlanner internal constructor(
     /**
      * The same for a photographed cloth (decisions 0027 and 0029). FITS is checked on the outline as measured, NO FIT
      * is proven on a rectangle that contains the real cloth, and everything else is unresolved. Joins are not searched.
+     *
+     * [cut] are pieces already cut out. They are left out of the plan, so [stock] must already be without their cloth:
+     * see [SquaredCloth.without]. The answer is about what is left of the order.
      */
-    fun plan(stock: SquaredStock, order: Order): Flow<OrderPlan> =
-        settleAll(order, null) { option, start -> decide(stock, option, start) }
+    fun plan(stock: SquaredStock, order: Order, cut: List<CutPiece> = emptyList()): Flow<OrderPlan> =
+        settleAll(order, null) { option, start -> decide(stock, option, start, cut) }
 
     private fun settleAll(
         order: Order,
@@ -162,12 +165,17 @@ class OrderPlanner internal constructor(
         (prepare(cloth, order) as? Prepared.Ready)?.problem
 
     /** Null when the order cannot be planned. The inner problem is the one a stored fit answers. */
-    fun problems(stock: SquaredStock, order: Order): SquaredProblems? =
-        (pieces(order, stock.oneWay) as? Drafted.Pieces)?.let { stock.problems(it) }
+    fun problems(stock: SquaredStock, order: Order, cut: List<CutPiece> = emptyList()): SquaredProblems? =
+        (pieces(order, stock.oneWay, cut) as? Drafted.Pieces)?.let { stock.problems(it) }
 
     /** [replayFit] for a photographed cloth: on the squared rectangle, and again on the outline as measured. */
-    fun replayFit(stock: SquaredStock, order: Order, fit: Verdict.Fits): List<PlacedPiece>? {
-        val problems = problems(stock, order) ?: return null
+    fun replayFit(
+        stock: SquaredStock,
+        order: Order,
+        fit: Verdict.Fits,
+        cut: List<CutPiece> = emptyList(),
+    ): List<PlacedPiece>? {
+        val problems = problems(stock, order, cut) ?: return null
         if (squaredVerdict(problems, fit, null) !is Verdict.Fits) return null
         return replayFit(problems.inner, fit)
     }
@@ -176,15 +184,22 @@ class OrderPlanner internal constructor(
      * Marking steps for a stored fit, measured from the two chalked lines of [SquaredStock.chalk], which come first.
      * The cuts that the rounded marks lead to pass the check on the outline as measured, with the chalk reach in full.
      */
-    fun tapeGuide(stock: SquaredStock, order: Order, fit: Verdict.Fits): TapeGuideResult {
+    fun tapeGuide(
+        stock: SquaredStock,
+        order: Order,
+        fit: Verdict.Fits,
+        cut: List<CutPiece> = emptyList(),
+    ): TapeGuideResult {
         val refused = TapeGuideResult.Refused(GuidanceRefusal.NOT_VERIFIED)
-        if (replayFit(stock, order, fit) == null) return refused
+        if (replayFit(stock, order, fit, cut) == null) return refused
         // The planned margin has room for rounding in it. A mark may use that room, but not the chalk's own reach.
         val reach = stock.chalk?.reach ?: Um(0)
-        val pieces = pieces(order, stock.oneWay) as? Drafted.Pieces ?: return refused
+        val pieces = pieces(order, stock.oneWay, cut) as? Drafted.Pieces ?: return refused
         val problem = stock.problems(pieces, reach).inner
         val kept = Um(stock.guard.value + reach.value)
-        val guide = drafter.tapeGuide(order, problem, fit.copy(basis = fit.basis.copy(guard = kept)))
+        val guide = drafter.tapeGuide(
+            order, problem, fit.copy(basis = fit.basis.copy(guard = kept)), cut.map { it.id }.toSet(),
+        )
         if (guide !is TapeGuideResult.Ready) return guide
         return if (guide.markedCuts.values.all { stock.cloth.clearsMeasuredCloth(it, kept) }) guide else refused
     }
@@ -219,9 +234,14 @@ class OrderPlanner internal constructor(
         return PlanOutcome.Decided(problem, routed.verdict, routed.route)
     }
 
-    private suspend fun decide(stock: SquaredStock, order: Order, start: TimeMark): PlanOutcome {
+    private suspend fun decide(
+        stock: SquaredStock,
+        order: Order,
+        start: TimeMark,
+        cut: List<CutPiece>,
+    ): PlanOutcome {
         checkFlatCancellation()
-        val problems = when (val prepared = pieces(order, stock.oneWay)) {
+        val problems = when (val prepared = pieces(order, stock.oneWay, cut)) {
             is Drafted.Refused -> return PlanOutcome.NotPlanned(prepared.reason)
             is Drafted.Pieces -> stock.problems(prepared)
         }
@@ -303,7 +323,7 @@ class OrderPlanner internal constructor(
         is Drafted.Refused -> Prepared.Refused(drafted.reason)
     }
 
-    private fun pieces(order: Order, oneWay: Boolean): Drafted {
+    private fun pieces(order: Order, oneWay: Boolean, cut: List<CutPiece> = emptyList()): Drafted {
         val options = order.options
         val refusal = when {
             // An envelope is larger than the garment piece, so a miss with it would prove nothing about the order.
@@ -316,7 +336,8 @@ class OrderPlanner internal constructor(
         if (draft !is DraftResult.Drafted) return Drafted.Refused("Could not draft every piece from the measurements")
         val pieces = wholeFlatPieces(draft.pieces, oneWay)
             ?: return Drafted.Refused("A drafted piece has no exact flat outline")
-        return Drafted.Pieces(pieces)
+        val left = pieces.without(cut) ?: return Drafted.Refused("The cut pieces do not match this order")
+        return if (left.isEmpty()) Drafted.Refused("Every piece is already cut") else Drafted.Pieces(left)
     }
 }
 

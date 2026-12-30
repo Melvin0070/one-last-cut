@@ -139,6 +139,9 @@ internal object EventCodec {
         is Payload.ManualIntake -> Payload.ManualIntake.serializer()
         is Payload.MarkingProgressed -> Payload.MarkingProgressed.serializer()
         is Payload.OrderImported -> Payload.OrderImported.serializer()
+        is Payload.CutDisputed -> Payload.CutDisputed.serializer()
+        is Payload.CutChecked -> Payload.CutChecked.serializer()
+        is Payload.RemnantIntake -> Payload.RemnantIntake.serializer()
     } as KSerializer<Payload>
 
     private fun serializerOf(type: EventType): KSerializer<out Payload> = when (type) {
@@ -162,5 +165,8 @@ internal object EventCodec {
         EventType.MANUAL_INTAKE -> Payload.ManualIntake.serializer()
         EventType.MARKING_PROGRESSED -> Payload.MarkingProgressed.serializer()
         EventType.ORDER_IMPORTED -> Payload.OrderImported.serializer()
+        EventType.CUT_DISPUTED -> Payload.CutDisputed.serializer()
+        EventType.CUT_CHECKED -> Payload.CutChecked.serializer()
+        EventType.REMNANT_INTAKE -> Payload.RemnantIntake.serializer()
     }
 }
