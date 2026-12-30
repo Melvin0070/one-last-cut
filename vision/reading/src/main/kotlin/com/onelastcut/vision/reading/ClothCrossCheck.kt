@@ -20,9 +20,6 @@ enum class CrossCheckFault {
     CONTRACT_MISMATCH,
 }
 
-/** Sides of the cloth in the top view: x runs right along the grain and y runs down. */
-enum class ClothSide { LEFT, RIGHT, TOP, BOTTOM }
-
 enum class DifferenceKind {
     /** The model counts as cloth what the colour reading leaves out. */
     MODEL_BEYOND,
@@ -32,25 +29,38 @@ enum class DifferenceKind {
 
     /** The model sees an opening where the colour reading found none. */
     MODEL_OPENING,
+
+    /** The model sees a second piece, apart from the cloth. */
+    MODEL_PIECE,
 }
 
-/** The farthest the model's outer edge lies outside and inside the colour reading's on one side. */
-data class SideOffset(val side: ClothSide, val beyond: Mm, val short: Mm)
-
-/** Everything of one [kind] on one [side] that is past the tolerance, in the box between the two corners. */
+/**
+ * One place where the outlines part by more than the tolerance, in the box between the two corners of the crop. [left]
+ * and [top] are where that box starts, from the upper-left corner of the colour outline's own box, and are negative
+ * outside it. [depth] is how far the place reaches from the edge it starts at. For an opening or a piece it is how far
+ * that reaches from anything colour found.
+ */
 data class OutlineDifference(
     val kind: DifferenceKind,
-    val side: ClothSide,
-    val farthest: Mm,
+    val left: Mm,
+    val top: Mm,
+    val depth: Mm,
     val topLeft: ClassicMatPoint,
     val bottomRight: ClassicMatPoint,
-)
+) {
+    val width get() = Mm(bottomRight.x.value - topLeft.x.value)
+    val height get() = Mm(bottomRight.y.value - topLeft.y.value)
+}
 
 sealed interface CrossCheckResult {
-    /** Agreement is the absence of [differences]. It makes neither outline more certain. */
+    /**
+     * Agreement is the absence of [differences]. It makes neither outline more certain. [beyond] and [short] are the
+     * farthest the model's edge lies outside and inside the colour reading's anywhere.
+     */
     data class Compared(
         val tolerance: Mm,
-        val offsets: List<SideOffset>,
+        val beyond: Mm,
+        val short: Mm,
         val differences: List<OutlineDifference>,
     ) : CrossCheckResult
 
@@ -108,12 +118,14 @@ class ClothCrossCheck(runtime: ModelRuntime, abi: MobileSamAbi, record: (MobileS
         val pixels = ClassicMatMask(width, height)
         val cloth = ByteArray(level.size) { if (level[it] >= LIKELY) 1 else 0 }
         pixels.close(cloth, ClassicMatSegmenter.CLOSE_RADIUS_PX)
+        val pieces = cloth.copyOf()
         if (!pixels.keepLargest(cloth)) return refused(CrossCheckFault.UNSAFE_SHAPE)
+        for (i in pieces.indices) if (cloth[i].toInt() == 1) pieces[i] = 0
         val spread = edgeSpreadPx(level, cloth, width) * CLASSIC_MM_PER_PIXEL
         if (spread > MAX_SPREAD_MM) return refused(CrossCheckFault.EDGE_UNCLEAR)
         val doubt = max(spread, mask.cellPx * CLASSIC_MM_PER_PIXEL) + CLASSIC_EDGE_UNCERTAINTY.value
         val tolerance = Mm(ceil(doubt * 2) / 2 + CLASSIC_EDGE_UNCERTAINTY.value)
-        return compareOutlines(pixels, cloth, colour, width, tolerance)
+        return compareOutlines(pixels, cloth, pieces, colour, width, tolerance)
     }
 
     /**

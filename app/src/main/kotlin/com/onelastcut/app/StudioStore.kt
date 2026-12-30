@@ -295,7 +295,7 @@ internal class StudioStore(
             ClothSizeOutcome.SWITCHED_TO_TAPE -> detail ?: "Tape chosen at the camera"
             ClothSizeOutcome.ESTIMATED -> listOfNotNull(
                 if (sample > 1) "Photo read at 1/$sample size" else null, ticket.scan?.openings(),
-                ticket.scan?.check?.logged(),
+                ticket.scan?.check?.logged(), detail,
             ).joinToString(". ").ifEmpty { null }
             ClothSizeOutcome.CONFIRMED -> ticket.planBasis()
         }

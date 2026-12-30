@@ -94,15 +94,7 @@ internal data class ClothScan(
 // The fallback where a photo cannot be audited (no lens data, no marker detector) or has no table. Always labelled
 // an estimate, and never used after an audit refused the photo (decision 0028).
 internal object ClothScanner {
-    fun read(photo: Bitmap, table: ScanTable?): ClothScan = look(photo, table) {}
-
-    suspend fun read(photo: Bitmap, table: ScanTable?, checker: ClothChecker): ClothScan {
-        var view: CheckedView? = null
-        val scan = look(photo, table) { view = it }
-        return view?.takeIf { scan.grain != null }?.let { scan.copy(check = checker.check(it)) } ?: scan
-    }
-
-    private fun look(photo: Bitmap, table: ScanTable?, seen: (CheckedView) -> Unit): ClothScan = try {
+    fun read(photo: Bitmap, table: ScanTable?, seen: (CheckedView) -> Unit = {}): ClothScan = try {
         estimate(photo, table, seen)
     } catch (_: RuntimeException) {
         ClothScan("Scanner unavailable. Enter tape measurements.")
@@ -197,8 +189,9 @@ internal object ClothScanner {
             return ClothScan(SCAN_BARE)
         }
         if (shape.skipped.size > MAX_GAPS) return ClothScan(SCAN_GAPS)
+        val (wide, high) = photo.width to photo.height
         fun onPhoto(points: List<ScanPoint>) = project(points.map { ScanPoint(left + it.x, far - it.y) }, inverse)
-            .map { ImageFraction(it.x / photo.width, it.y / photo.height) }
+            .map { ImageFraction(it.x / wide, it.y / high) }
         val gaps = shape.gaps(::onPhoto)
         seen(CheckedView(w, height, rgb, shape, ::onPhoto))
         val box = rectangularBounds(shape) ?: return ClothScan(SCAN_HOLES, skipped = gaps)

@@ -33,21 +33,21 @@ import com.onelastcut.vision.capture.CameraJpeg
 import com.onelastcut.vision.capture.TagPair
 import com.onelastcut.vision.reading.ClassicMatPoint
 import com.onelastcut.vision.reading.ClassicMatResult
-import com.onelastcut.vision.reading.ClothSide
 import com.onelastcut.vision.reading.CrossCheckFault
 import com.onelastcut.vision.reading.CrossCheckResult
 import com.onelastcut.vision.reading.DifferenceKind
 import com.onelastcut.vision.reading.MobileSamCall
 import com.onelastcut.vision.reading.OutlineDifference
-import com.onelastcut.vision.reading.SideOffset
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import kotlin.math.hypot
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -126,11 +126,14 @@ class ClothCheckTest {
 
     private val agrees = ClothCheck(
         CheckOutcome.AGREES, 900, Backend.CPU, sha, Um(9_000),
-        ClothSide.entries.map { CheckedSide(it, Um(0), Um(3_000)) },
+        beyond = Um(0), short = Um(3_000),
     )
 
-    private fun disagrees(side: ClothSide = ClothSide.RIGHT, kind: DifferenceKind = DifferenceKind.MODEL_SHORT) =
-        agrees.copy(outcome = CheckOutcome.DISAGREES, places = listOf(CheckedPlace(kind, side, Um(50_000))))
+    private fun place(kind: DifferenceKind = DifferenceKind.MODEL_SHORT) =
+        CheckedPlace(kind, Um(1_150_000), Um(0), Um(50_000), Um(1_100_000), Um(50_000))
+
+    private fun disagrees(vararg places: CheckedPlace = arrayOf(place())) =
+        agrees.copy(outcome = CheckOutcome.DISAGREES, places = places.toList())
 
     private fun says(check: ClothCheck) = ClothModel { _, record ->
         record(call())
@@ -162,12 +165,17 @@ class ClothCheckTest {
         return this
     }
 
-    private fun studio(model: ClothModel, audit: PhotoAudit = audit()): LiveOrders {
+    private fun studio(model: ClothModel, audit: PhotoAudit = audit()) = studio(ClothChecker(model), audit)
+
+    private fun studio(checker: ClothChecker, audit: PhotoAudit = audit()): LiveOrders {
         store = StudioStore.open(app, scope)
-        return LiveOrders(app, store, audit, model).also { it.settle() }
+        return LiveOrders(app, store, audit, checker).also { it.settle() }
     }
 
-    private fun photographed(model: ClothModel, audit: PhotoAudit = audit()) = studio(model, audit)
+    private fun photographed(model: ClothModel, audit: PhotoAudit = audit()) =
+        photographed(ClothChecker(model), audit)
+
+    private fun photographed(checker: ClothChecker, audit: PhotoAudit = audit()) = studio(checker, audit)
         .run { configure(survey) {} }.run { create("Blue silk", false) }.run { capture(jpeg(), shot) }
 
     /** The same sizes as an estimate, which the tailor may correct. */
@@ -187,26 +195,33 @@ class ClothCheckTest {
         log(count).filterIsInstance<LogEntry.ClothSize>().map { it.outcome to it.cause.orEmpty() }
 
     @Test
-    fun `an unanswered disagreement holds the cloth, and looking at it lets it go on`() {
-        val order = photographed(says(disagrees()))
+    fun `an unanswered disagreement holds the cloth until every place is answered`() {
+        val order = photographed(says(disagrees(place(), place(DifferenceKind.MODEL_OPENING))))
         assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(order.input()))
         order.useCloth()
         assertEquals(LiveStep.CLOTH, order.active?.step)
 
-        order.run { answerCheck(CheckAnswer(looked = true)) }
-        assertNull(order.scan().hold(order.input()))
+        order.run { answerCheck(0, right = true) }
+        assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(order.input()), "One place is still open")
         order.useCloth()
+        assertEquals(LiveStep.CLOTH, order.active?.step)
+        order.run { answerCheck(1, right = true) }.run { answerCheck(0, right = false) }
+        assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(order.input()), "An answer can be taken back")
+        order.run { answerCheck(0, right = true) }.useCloth()
         assertEquals(LiveStep.SIZE, order.active?.step)
-        val causes = order.causes(3)
-        assertEquals(ClothSizeOutcome.ESTIMATED, causes[0].first)
-        assertTrue("DISAGREES past 9.0 mm on CPU, 900 ms: MODEL_SHORT RIGHT 50.0 mm" in causes[0].second, "$causes")
-        assertTrue("not answered" in causes[0].second, "$causes")
-        assertEquals(ClothSizeOutcome.CONFIRMED, causes[1].first)
-        assertTrue("Answer: looked at the cloth" in causes[1].second, "$causes")
-        assertEquals(CaptureMode.AI, order.log(3).filterIsInstance<LogEntry.Inference>().single().mode)
+
+        val causes = order.causes(4)
+        assertEquals("Model check started", causes[0].second)
+        assertEquals(ClothSizeOutcome.ESTIMATED, causes[1].first)
+        val where = "1 MODEL_SHORT 50.0 x 1100.0 mm, 50.0 mm deep, at 1150.0, 0.0 mm: not answered"
+        assertTrue("DISAGREES past 9.0 mm on CPU, 900 ms" in causes[1].second && where in causes[1].second, "$causes")
+        assertEquals(ClothSizeOutcome.CONFIRMED, causes[2].first)
+        val word = "looked, outline right for ${order.input().length} x ${order.input().width} mm"
+        assertEquals(2, causes[2].second.split(word).size - 1, "$causes")
+        assertEquals(CaptureMode.AI, order.log(4).filterIsInstance<LogEntry.Inference>().single().mode)
 
         val saved = studio(NoClothModel).run { open(orders.single()) }
-        assertEquals(CheckAnswer(looked = true), saved.scan().check?.answer)
+        assertTrue(assertNotNull(saved.scan().check).places.all { it.answeredFor(saved.input()) })
     }
 
     @Test
@@ -219,81 +234,158 @@ class ClothCheckTest {
     }
 
     @Test
-    fun `a tape that matches the audited outline answers`() {
+    fun `changing or blanking a size never answers a disagreement`() {
         val order = photographed(says(disagrees()))
         val input = order.input()
-        val (length, _) = assertNotNull(LivePlanning.tapeSize(input.copy(photo = order.scan().photoCloth(input))))
-        val tape = (length.value / 1_000).toInt()
-        order.run { answerCheck(CheckAnswer(looked = false, length = tape)) }
-        assertNull(order.scan().hold(order.input()))
-        order.useCloth()
-        assertEquals(LiveStep.SIZE, order.active?.step)
-        val causes = order.causes(3)
-        assertTrue("Answer: tape length $tape mm" in causes.last().second, "$causes")
+        val typed = listOf("", "0", "abc", "99999999999", "1100", "50")
+        for (size in typed) {
+            for (changed in listOf(input.copy(length = size), input.copy(width = size), TapeInput(size, size))) {
+                order.run { update(changed) }
+                assertNotNull(order.scan().hold(changed), "$changed")
+                order.useCloth()
+                assertEquals(LiveStep.CLOTH, order.active?.step)
+                // The same on an estimate, whose sizes the tailor may correct.
+                val estimate = order.scan().asEstimate()
+                assertEquals(ClothBlock.MODEL_DISAGREES, estimate.hold(changed), "$changed")
+                if (!changed.measured) assertNull(estimate.answered(0, right = true, changed))
+            }
+        }
+        order.run { update(input) }.run { answerCheck(5, right = true) }
+        assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(input))
     }
 
     @Test
-    fun `a tape that contradicts the photo keeps the cloth held, whatever is said after it`() {
-        val order = photographed(says(disagrees()))
-        val length = order.input().length.toInt()
-        order.run { answerCheck(CheckAnswer(looked = false, length = length - 50)) }
-        assertEquals(ClothBlock.TAPE_DIFFERS, order.scan().hold(order.input()))
-        order.run { answerCheck(CheckAnswer(looked = true)) }.useCloth()
-        assertEquals(LiveStep.CLOTH, order.active?.step)
-        // Reading the same photo again does not lose the tape.
-        order.run { scanAgain() }
-        assertEquals(ClothBlock.TAPE_DIFFERS, order.scan().hold(order.input()))
-        val causes = order.causes(3)
-        assertTrue(causes.any { it.first == ClothSizeOutcome.REFUSED && "tape length ${length - 50} mm" in it.second })
-        order.run { dropPhoto() }
-        assertTrue(assertNotNull(order.active).tapeOnly)
-    }
-
-    @Test
-    fun `the tape has to match closely, and may be longer only by what the edges are read inside`() {
-        val order = photographed(says(disagrees()))
-        val (scan, input) = order.scan().asEstimate() to order.input()
-        val shown = input.length.toInt()
-        fun held(tape: Int) = assertNotNull(scan.answered(CheckAnswer(false, length = tape), input)).hold(input)
-        assertNull(held(shown - 5))
-        assertEquals(ClothBlock.TAPE_DIFFERS, held(shown - 6))
-        assertNull(held(shown + 10))
-        assertEquals(ClothBlock.TAPE_DIFFERS, held(shown + 11))
-    }
-
-    @Test
-    fun `an estimate corrected to the tape goes on`() {
+    fun `an answer holds only for the size it was given for`() {
         val order = photographed(says(disagrees()))
         val input = order.input()
-        val tape = input.length.toInt() - 50
-        val scan = assertNotNull(order.scan().asEstimate().answered(CheckAnswer(false, length = tape), input))
-        assertEquals(ClothBlock.TAPE_DIFFERS, scan.hold(input))
-        assertNull(scan.hold(input.copy(length = "$tape")))
+        val answered = assertNotNull(order.scan().asEstimate().answered(0, right = true, input))
+        assertNull(answered.hold(input))
+        assertEquals(ClothBlock.MODEL_DISAGREES, answered.hold(input.copy(length = "900")))
+        assertEquals(ClothBlock.MODEL_DISAGREES, answered.hold(input.copy(width = "900")))
+        assertEquals(ClothBlock.MODEL_DISAGREES, answered.hold(input.copy(width = "")))
     }
 
     @Test
-    fun `going back for another photo answers it and is logged`() {
+    fun `using the tape only takes the photo and its disagreement away`() {
+        val order = photographed(says(disagrees())).run { dropPhoto() }
+        val item = assertNotNull(order.active)
+        assertTrue(item.tapeOnly && item.photo == null && item.scan == null)
+        assertEquals("" to "", item.input.length to item.input.width)
+        val last = order.causes(4).last()
+        assertEquals(ClothSizeOutcome.SWITCHED_TO_TAPE, last.first)
+        assertTrue("DISAGREES" in last.second, "$last")
+    }
+
+    @Test
+    fun `a new photo asks again, and leaving the old one is logged`() {
         val order = photographed(says(disagrees())).run { back() }
         assertEquals(LiveStep.PHOTO, order.active?.step)
-        val refused = order.causes(3).last()
+        val refused = order.causes(4).last()
         assertEquals(ClothSizeOutcome.REFUSED, refused.first)
         assertTrue("Left for another photo" in refused.second && "DISAGREES" in refused.second, "$refused")
         order.run { capture(jpeg(), shot) }
-        assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(order.input()), "A new photo is checked again")
+        assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(order.input()))
     }
 
     @Test
-    fun `an answer has to fit the question`() {
-        val order = photographed(says(disagrees(ClothSide.TOP)))
-        val (scan, input) = order.scan() to order.input()
-        assertNull(scan.answered(CheckAnswer(looked = false, length = 1_200), input))
-        assertNull(scan.answered(CheckAnswer(looked = false), input))
-        assertNotNull(scan.answered(CheckAnswer(looked = false, width = 1_100), input))
-        // A tape across the cloth says nothing about a hole in it.
-        val hole = scan.copy(check = disagrees(ClothSide.TOP, DifferenceKind.MODEL_OPENING))
-        assertNull(hole.answered(CheckAnswer(looked = false, width = 1_100), input))
-        assertNotNull(hole.answered(CheckAnswer(looked = true), input))
-        assertNull(scan.copy(check = agrees).answered(CheckAnswer(looked = true), input))
+    fun `a second look at the same photo that gives nothing leaves the disagreement and its answers`() {
+        var looks = 0
+        val order = photographed(
+            ClothModel { _, _ ->
+                looks++
+                if (looks == 2) throw OutOfMemoryError("test")
+                if (looks == 4) agrees else disagrees(place(), place())
+            },
+        ).run { answerCheck(0, right = true) }
+        val before = assertNotNull(order.scan().check)
+        order.run { scanAgain() }
+        assertEquals(before.copy(later = CheckFault.LOW_MEMORY), order.scan().check)
+        assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(order.input()))
+        assertTrue("LOW_MEMORY" in order.causes(4).last().second)
+        order.run { answerCheck(1, right = true) }
+        assertNull(order.scan().hold(order.input()))
+
+        order.run { scanAgain() }
+        assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(order.input()), "A new disagreement asks again")
+        order.run { scanAgain() }
+        assertEquals(CheckOutcome.AGREES, order.scan().check?.outcome)
+        assertNull(order.scan().hold(order.input()))
+    }
+
+    @Test
+    fun `a rescan that colour cannot read leaves the disagreement too`() {
+        var visible = true
+        val order = photographed(says(disagrees()), { a, b, c, d -> audit(visible).audit(a, b, c, d) })
+        visible = false
+        order.run { scanAgain() }
+        assertNull(order.scan().grain)
+        assertEquals(ClothBlock.MODEL_DISAGREES, order.scan().hold(TapeInput("1200", "1100")))
+    }
+
+    @Test
+    fun `photo and colour reading are saved before the model runs`() {
+        val inside = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val model = ClothModel { _, _ ->
+            inside.countDown()
+            go.await()
+            disagrees()
+        }
+        val order = studio(model).run { configure(survey) {} }.run { create("Blue silk", false) }
+        order.capture(jpeg(), shot)
+        while (inside.count > 0) {
+            Thread.sleep(5)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        // What an app that was killed here would find.
+        val found = LiveOrders(app, StudioStore.open(app, scope)).also { it.settle() }.run { open(orders.single()) }
+        assertEquals(LiveStep.CLOTH, found.active?.step)
+        assertNotNull(found.scan().grain)
+        assertNotNull(found.active?.photo)
+        assertEquals(CheckFault.INTERRUPTED, found.scan().check?.fault)
+        assertNull(found.scan().hold(found.input()))
+        go.countDown()
+        order.settle()
+        assertEquals(CheckOutcome.DISAGREES, order.scan().check?.outcome)
+    }
+
+    @Test
+    fun `a model that stopped the app is not run again until the tailor asks`() {
+        val running = File(app.noBackupFilesDir, "running").apply { createNewFile() }
+        var looks = 0
+        val checker = ClothChecker(
+            { _, _ ->
+                looks++
+                assertTrue(running.exists())
+                agrees
+            },
+            running,
+        )
+        val order = photographed(checker)
+        assertEquals(CheckFault.INTERRUPTED, order.scan().check?.fault)
+        assertEquals(0, looks)
+        order.run { scanAgain() }
+        assertEquals(CheckOutcome.AGREES, order.scan().check?.outcome)
+        assertEquals(1, looks)
+        assertTrue(!running.exists())
+    }
+
+    @Test
+    fun `a model that hangs is given up, and no second run starts beside it`() {
+        val go = CountDownLatch(1)
+        var looks = 0
+        val model = ClothModel { _, _ ->
+            looks++
+            go.await()
+            disagrees()
+        }
+        val order = photographed(ClothChecker(model, limit = 200.milliseconds))
+        assertEquals(CheckFault.TIMED_OUT, order.scan().check?.fault)
+        assertNull(order.scan().hold(order.input()))
+        order.run { scanAgain() }
+        assertEquals(CheckFault.TIMED_OUT, order.scan().check?.fault)
+        assertEquals(1, looks)
+        go.countDown()
     }
 
     @Test
@@ -311,8 +403,8 @@ class ClothCheckTest {
             assertNull(order.scan().hold(order.input()))
             order.useCloth()
             assertEquals(LiveStep.SIZE, order.active?.step)
-            val causes = order.causes(2)
-            assertTrue(causes.size == 2 && causes.all { "COULD_NOT_CHECK" in it.second && fault.name in it.second })
+            val causes = order.causes(if (fault == CheckFault.NOT_IN_BUILD) 2 else 3).takeLast(2)
+            assertTrue(causes.all { "COULD_NOT_CHECK" in it.second && fault.name in it.second }, "$fault $causes")
             order.run { home() }
         }
     }
@@ -361,7 +453,9 @@ class ClothCheckTest {
         val never = ClothModel { _, _ -> fail("Asked") }
         assertNull(photographed(never, audit(visible = false)).scan().check)
         val refusal = Refused(SpokenText("rectify.detector_unavailable"), SpokenText("rectify.retake"))
-        val refused = LiveOrders(app, store, { _, _, _, _ -> AuditedPhoto.No(refusal) }, never).also { it.settle() }
+        val refused = LiveOrders(app, store, { _, _, _, _ ->
+            AuditedPhoto.No(refusal)
+        }, ClothChecker(never)).also { it.settle() }
             .run { create("Red", false) }.run { capture(jpeg(), shot) }
         assertEquals(SCAN_REFUSED, refused.scan().message)
         assertNull(refused.scan().check)
@@ -370,21 +464,25 @@ class ClothCheckTest {
     @Test
     fun `a comparison keeps its figures and is placed on the photo`() {
         val compared = CrossCheckResult.Compared(
-            Mm(9.0), listOf(SideOffset(ClothSide.TOP, Mm(12.0), Mm(0.5))),
+            Mm(9.0), Mm(12.0), Mm(0.5),
             listOf(
                 OutlineDifference(
-                    DifferenceKind.MODEL_BEYOND, ClothSide.TOP, Mm(12.0),
-                    ClassicMatPoint(Mm(10.0), Mm(20.0)), ClassicMatPoint(Mm(30.0), Mm(40.0)),
+                    DifferenceKind.MODEL_BEYOND, Mm(-5.0), Mm(3.0), Mm(12.0),
+                    ClassicMatPoint(Mm(10.0), Mm(20.0)), ClassicMatPoint(Mm(30.0), Mm(45.0)),
                 ),
             ),
         )
         val check = compared.asCheck { points -> points.map { ImageFraction(it.x / 100, it.y / 100) } }
         assertEquals(CheckOutcome.DISAGREES, check.outcome)
-        assertEquals(Um(9_000), check.tolerance)
-        assertEquals(CheckedSide(ClothSide.TOP, Um(12_000), Um(500)), check.sides.single())
+        assertEquals(listOf(Um(9_000), Um(12_000), Um(500)), listOf(check.tolerance, check.beyond, check.short))
+        val place = check.places.single()
         assertEquals(
-            listOf(0.1 to 0.2, 0.3 to 0.2, 0.3 to 0.4, 0.1 to 0.4),
-            check.places.single().corners.map { it.x to it.y },
+            listOf(-5_000L, 3_000, 20_000, 25_000, 12_000),
+            listOf(place.left, place.top, place.length, place.width, place.depth).map { it.value },
+        )
+        assertEquals(
+            listOf(0.1 to 0.2, 0.3 to 0.2, 0.3 to 0.45, 0.1 to 0.45),
+            place.corners.map { it.x to it.y },
         )
         assertEquals(CheckOutcome.AGREES, compared.copy(differences = emptyList()).asCheck { null }.outcome)
         val none = CrossCheckResult.NotChecked(CrossCheckFault.MODEL_UNAVAILABLE, "failed:checksum").asCheck { null }

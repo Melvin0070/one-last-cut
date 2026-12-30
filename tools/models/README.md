@@ -83,10 +83,10 @@ The folder holds the export's three files and the reference tensors together, as
 
 Result on 30 Dec 2026, unapproved export of 25 Dec, reference from a drawn pattern, Mac laptop. **These are synthetic scenes. They are not evidence about cloth, a camera or a phone.**
 
-| Scene | Outcome | Tolerance | Model's edge beyond colour's, at most | Model's edge short of colour's, at most: left, right, top, bottom | Time |
+| Scene | Outcome | Tolerance | Model's edge beyond colour's, at most | Model's edge short of colour's, at most | Time |
 |---|---|---|---|---|---|
-| `classic-clean-seed12` | Agrees | 9.0 mm | 1.0 mm | 3.2, 6.0, 5.7, 3.2 mm | 0.8 s |
-| `classic-default-seed12` | Agrees | 9.0 mm | 1.0 mm | 2.7, 5.4, 5.7, 2.5 mm | 0.6 s |
+| `classic-clean-seed12` | Agrees | 9.0 mm | 1.0 mm | 6.0 mm | 0.8 s |
+| `classic-default-seed12` | Agrees | 9.0 mm | 1.0 mm | 5.7 mm | 0.6 s |
 
 The tolerance is the sum of the two stated uncertainties, 6.5 and 2.5 mm (decision 0030), and was not set from these scenes. Both would agree at 6.5 mm too, the first by only 0.5 mm. Colour alone has an IoU of 0.9942 and 0.9937 with the drawn cloth, an edge off by up to 2.03 and 2.00 mm, and finds both cut-outs. The test prints the outcome and fails only when the model gave none.
 

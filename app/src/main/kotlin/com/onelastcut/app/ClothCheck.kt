@@ -10,21 +10,27 @@ import com.onelastcut.ml.ModelInstall
 import com.onelastcut.ml.openModelFolder
 import com.onelastcut.vision.reading.ClassicMatResult
 import com.onelastcut.vision.reading.ClothCrossCheck
-import com.onelastcut.vision.reading.ClothSide
 import com.onelastcut.vision.reading.CrossCheckFault
 import com.onelastcut.vision.reading.CrossCheckResult
 import com.onelastcut.vision.reading.DifferenceKind
 import com.onelastcut.vision.reading.MobileSamCall
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
-import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -43,35 +49,34 @@ internal enum class CheckFault {
     LOW_MEMORY,
     RUN_FAILED,
     NO_CLEAR_OUTLINE,
+
+    /** The model gave no answer in time, or a run that did not end is still going. */
+    TIMED_OUT,
+
+    /** The app was stopped while the model ran. */
+    INTERRUPTED,
 }
 
-/** How far the model's edge lies outside and inside the colour reading's on one side, at most. */
+/** The sizes on screen, in millimetres, when the tailor answered. */
 @Serializable
-internal data class CheckedSide(val side: ClothSide, val beyond: Um, val short: Um)
+internal data class ShownSize(val length: Int, val width: Int)
 
-/** One difference past the tolerance. [corners] are on the photo and empty when it cannot be placed there. */
+/**
+ * One place where the outlines part. [left] and [top] run from the upper-left corner of the cloth, along the grain and
+ * across it, and are negative outside it. [corners] are on the photo and empty when it cannot be placed there.
+ * [right] is set once the tailor has looked there and says that the colour outline is right, for the sizes then shown.
+ */
 @Serializable
 internal data class CheckedPlace(
     val kind: DifferenceKind,
-    val side: ClothSide,
-    val farthest: Um,
+    val left: Um,
+    val top: Um,
+    val length: Um,
+    val width: Um,
+    val depth: Um,
     val corners: List<ImageFraction> = emptyList(),
+    val right: ShownSize? = null,
 )
-
-/**
- * The tailor's answer to a disagreement: [looked] at the cloth, or measured it with a tape, in millimetres. [outline] is
- * what the tape should find on the photographed outline. An estimate has none, and the tape is held to the sizes shown.
- */
-@Serializable
-internal data class CheckAnswer(
-    val looked: Boolean,
-    val length: Int? = null,
-    val width: Int? = null,
-    val outline: TapedSize? = null,
-)
-
-@Serializable
-internal data class TapedSize(val length: Um, val width: Um)
 
 /**
  * The model's second look at the cloth that colour outlined. It is never a size or an outline, and an agreement changes
@@ -84,22 +89,27 @@ internal data class ClothCheck(
     val backend: Backend? = null,
     val model: Sha256? = null,
     val tolerance: Um? = null,
-    val sides: List<CheckedSide> = emptyList(),
+    /** How far the model's edge lies outside and inside the colour reading's, at most. */
+    val beyond: Um? = null,
+    val short: Um? = null,
     val places: List<CheckedPlace> = emptyList(),
     val fault: CheckFault? = null,
     /** The part of [fault] that names a file or a step. */
     val cause: String? = null,
-    val answer: CheckAnswer? = null,
+    /** Why a later look at the same photo gave nothing. This older disagreement then still stands. */
+    val later: CheckFault? = null,
 ) {
-    val asksLength get() = places.any { it.side == ClothSide.LEFT || it.side == ClothSide.RIGHT }
-    val asksWidth get() = places.any { it.side == ClothSide.TOP || it.side == ClothSide.BOTTOM }
-
-    /** A tape across the cloth says nothing about an opening in it. */
-    val tapeAnswers get() = places.isNotEmpty() && places.none { it.kind == DifferenceKind.MODEL_OPENING }
-
     fun turned(degrees: Int) = copy(
         places = places.map { place -> place.copy(corners = place.corners.map { it.turned(degrees) }) },
     )
+}
+
+/** What stands after another look at the same photo. Only a look that gave an answer replaces a disagreement. */
+internal fun ClothCheck?.then(next: ClothCheck?): ClothCheck? = when {
+    this?.outcome != CheckOutcome.DISAGREES -> next
+    next == null -> this
+    next.outcome == CheckOutcome.COULD_NOT_CHECK -> copy(later = next.fault)
+    else -> next
 }
 
 /** A crop at 0.5 mm per pixel seen from above, with what the colour reading made of it. */
@@ -113,33 +123,78 @@ internal class CheckedView(
 
 internal fun interface ClothModel {
     suspend fun check(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck
+
+    /** False when [check] can only say that there is nothing to run. */
+    val installed: Boolean get() = true
 }
 
 private fun notChecked(fault: CheckFault, millis: Long, cause: String? = null) =
     ClothCheck(CheckOutcome.COULD_NOT_CHECK, millis, fault = fault, cause = cause)
 
-internal val NoClothModel = ClothModel { _, _ -> notChecked(CheckFault.NOT_IN_BUILD, 0) }
+/** Stored before the model runs, and all that is left if the app is stopped by it. */
+internal val InterruptedCheck = notChecked(CheckFault.INTERRUPTED, 0)
 
-/** Runs the check so that nothing it does can cost the tailor the colour reading. */
+internal object NoClothModel : ClothModel {
+    override val installed get() = false
+
+    override suspend fun check(view: CheckedView, record: (MobileSamCall) -> Unit) =
+        notChecked(CheckFault.NOT_IN_BUILD, 0)
+}
+
+/**
+ * Runs the check so that nothing it does can cost the tailor the colour reading. One for the whole app: a native call
+ * cannot be stopped, so a run that hangs keeps its thread and memory, and no other may start beside it.
+ *
+ * [running] exists while the model runs. If it is there at the start, the app was stopped during a run, perhaps by it.
+ */
 internal class ClothChecker(
     private val model: ClothModel = NoClothModel,
-    private val record: (MobileSamCall) -> Unit = {},
+    private val running: File? = null,
+    private val limit: Duration = CHECK_LIMIT,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
-    suspend fun check(view: CheckedView): ClothCheck {
+    private var last: Job? = null
+    val installed get() = model.installed
+
+    /** After a run that stopped the app the model runs only when the tailor asks [again]. */
+    suspend fun check(view: CheckedView, again: Boolean = false, record: (MobileSamCall) -> Unit = {}): ClothCheck {
+        if (last?.isCompleted == false) return notChecked(CheckFault.TIMED_OUT, 0, "an earlier run has not ended")
+        if (!again && installed && running?.exists() == true) return InterruptedCheck
+        val run = scope.async { guarded(view, record) }
+        last = run
+        return try {
+            withContext(Dispatchers.Default) { withTimeoutOrNull(limit) { run.await() } }
+                ?: notChecked(CheckFault.TIMED_OUT, limit.inWholeMilliseconds)
+        } finally {
+            run.cancel()
+        }
+    }
+
+    private suspend fun guarded(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck {
         val start = TimeSource.Monotonic.markNow()
         fun failed(fault: CheckFault, cause: String? = null) =
             notChecked(fault, start.elapsedNow().inWholeMilliseconds, cause)
         return try {
+            if (model.installed) running?.createNewFile()
             model.check(view, record)
         } catch (e: CancellationException) {
             throw e
         } catch (_: OutOfMemoryError) {
             failed(CheckFault.LOW_MEMORY)
+        } catch (e: LinkageError) {
+            failed(CheckFault.RUN_FAILED, e.javaClass.simpleName)
         } catch (e: RuntimeException) {
             failed(CheckFault.RUN_FAILED, e.javaClass.simpleName)
+        } catch (e: IOException) {
+            failed(CheckFault.RUN_FAILED, e.javaClass.simpleName)
+        } finally {
+            running?.delete()
         }
     }
 }
+
+/** Not measured on a phone. A laptop needs under a second, and a phone also hashes and self-tests both files. */
+private val CHECK_LIMIT = 30.seconds
 
 /**
  * The pair a person put in [folder]. It is opened for each photo and closed after, because the two models and their
@@ -157,6 +212,8 @@ internal class InstalledClothModel(
             Thread(it, "cloth-model").apply { isDaemon = true }
         }.asCoroutineDispatcher()
     }
+
+    override val installed get() = folder.isDirectory
 
     override suspend fun check(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck {
         val start = TimeSource.Monotonic.markNow()
@@ -200,12 +257,16 @@ internal fun CrossCheckResult.asCheck(onPhoto: (List<ScanPoint>) -> List<ImageFr
     is CrossCheckResult.Compared -> ClothCheck(
         if (differences.isEmpty()) CheckOutcome.AGREES else CheckOutcome.DISAGREES, 0,
         tolerance = tolerance.um(),
-        sides = offsets.map { CheckedSide(it.side, it.beyond.um(), it.short.um()) },
+        beyond = beyond.um(),
+        short = short.um(),
         places = differences.map {
             val (a, b) = it.topLeft to it.bottomRight
             val box = listOf(a.x to a.y, b.x to a.y, b.x to b.y, a.x to b.y)
                 .map { (x, y) -> ScanPoint(x.value, y.value) }
-            CheckedPlace(it.kind, it.side, it.farthest.um(), onPhoto(box).orEmpty())
+            CheckedPlace(
+                it.kind, it.left.um(), it.top.um(), it.width.um(), it.height.um(), it.depth.um(),
+                onPhoto(box).orEmpty(),
+            )
         },
     )
 }
@@ -218,44 +279,30 @@ private fun CrossCheckFault.seen() = when (this) {
         CheckFault.NO_CLEAR_OUTLINE
 }
 
+private fun TapeInput.shown(): ShownSize? {
+    if (!measured) return null
+    return ShownSize(length.toInt(), width.toInt())
+}
+
 /** What a disagreement still asks before the cloth can be used, or null. */
 internal fun ClothScan.checkBlock(input: TapeInput): ClothBlock? {
     if (check?.outcome != CheckOutcome.DISAGREES) return null
-    val answer = check.answer ?: return ClothBlock.MODEL_DISAGREES
-    return if (answer.looked || matches(answer, input)) null else ClothBlock.TAPE_DIFFERS
+    val answered = check.places.isNotEmpty() && check.places.all { it.answeredFor(input) }
+    return if (answered) null else ClothBlock.MODEL_DISAGREES
 }
 
-private fun ClothScan.matches(answer: CheckAnswer, input: TapeInput): Boolean {
-    val (length, width) = answer.outline ?: input.typed() ?: return false
-    // An edge read a little inside the cloth's own makes the tape longer, never the cloth shorter.
-    val doubt = 2 * (outline?.uncertainty?.value ?: EDGE_UM)
-    fun near(tape: Int?, shown: Um) =
-        tape == null || tape * 1_000L - shown.value in -TAPE_SLACK.value..TAPE_SLACK.value + doubt
-    return near(answer.length, length) && near(answer.width, width)
-}
-
-private fun TapeInput.typed(): TapedSize? {
-    val length = length.toIntOrNull() ?: return null
-    val width = width.toIntOrNull() ?: return null
-    return TapedSize(Um(length * 1_000L), Um(width * 1_000L))
-}
-
-/** This scan with [answer], or null when the answer does not fit the disagreement. */
-internal fun ClothScan.answered(answer: CheckAnswer, input: TapeInput): ClothScan? {
-    val asked = check?.takeIf { it.outcome == CheckOutcome.DISAGREES } ?: return null
-    if (answer.looked) {
-        // Looking cannot take back a tape that contradicts the photo.
-        if (asked.answer?.looked == false) return null
-        return copy(check = asked.copy(answer = CheckAnswer(looked = true)))
+/** The tailor's word on one place, or null when there is nothing to answer. A changed size asks again. */
+internal fun ClothScan.answered(index: Int, right: Boolean, input: TapeInput): ClothScan? {
+    val asked = check?.takeIf { it.outcome == CheckOutcome.DISAGREES && index in it.places.indices } ?: return null
+    val size = input.shown() ?: return null
+    val places = asked.places.mapIndexed { i, place ->
+        if (i == index) place.copy(right = if (right) size else null) else place
     }
-    if (!asked.tapeAnswers) return null
-    if (asked.asksLength != (answer.length != null) || asked.asksWidth != (answer.width != null)) return null
-    val measured = outline?.let {
-        val (length, width) = LivePlanning.tapeSize(input.copy(photo = photoCloth(input))) ?: return null
-        TapedSize(length, width)
-    }
-    return copy(check = asked.copy(answer = answer.copy(outline = measured)))
+    return copy(check = asked.copy(places = places))
 }
+
+/** Whether this place was answered for the sizes in [input]. */
+internal fun CheckedPlace.answeredFor(input: TapeInput) = right != null && right == input.shown()
 
 /** One line for the run log. */
 internal fun ClothCheck.logged(): String {
@@ -265,24 +312,18 @@ internal fun ClothCheck.logged(): String {
             listOfNotNull(fault?.name, cause).joinToString(", ")
     }
     val limit = "${if (places.isEmpty()) "within" else "past"} ${tolerance?.inMm()} mm"
-    val said = "Model check $outcome $limit on $backend, $ran"
-    val edges = sides.joinToString { "${it.side} ${it.beyond.inMm()} beyond ${it.short.inMm()} short" }
-    if (places.isEmpty()) return "$said. Edges in mm: $edges"
-    val where = places.joinToString { "${it.kind} ${it.side} ${it.farthest.inMm()} mm" }
-    val reply = when {
-        answer == null -> "not answered"
-        answer.looked -> "looked at the cloth"
-        else -> "tape " + listOfNotNull(
-            answer.length?.let { "length $it mm" }, answer.width?.let { "width $it mm" },
-        ).joinToString()
+    val said = "Model check $outcome $limit on $backend, $ran. " +
+        "Edges apart by up to ${beyond?.inMm()} mm beyond, ${short?.inMm()} mm short"
+    val where = places.mapIndexed { i, place ->
+        val word = place.right?.let { "looked, outline right for ${it.length} x ${it.width} mm" } ?: "not answered"
+        "${i + 1} ${place.kind} ${place.length.inMm()} x ${place.width.inMm()} mm, ${place.depth.inMm()} mm deep, " +
+            "at ${place.left.inMm()}, ${place.top.inMm()} mm: $word"
     }
-    return "$said: $where. Edges in mm: $edges. Answer: $reply"
+    val kept = later?.let { "Kept, a later look gave nothing: $it" }
+    return (listOf(said) + where + listOfNotNull(kept)).joinToString(". ")
 }
 
 private fun Um.inMm() = value / 1e3
-
-/** How far a careful tape and a right size may part: half the least guard, as after a cut. */
-private val TAPE_SLACK = Um(5_000)
 
 internal fun weightBytes(folder: File) =
     folder.listFiles { file -> file.extension == "tflite" }.orEmpty().sumOf { it.length() }

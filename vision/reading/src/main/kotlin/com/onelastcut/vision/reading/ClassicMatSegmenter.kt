@@ -23,7 +23,13 @@ sealed interface ClassicMatResult {
         val outer: List<ClassicMatPoint>,
         val holes: List<List<ClassicMatPoint>>,
         val skipped: List<SkippedRegion> = emptyList(),
-    ) : ClassicMatResult
+    ) : ClassicMatResult {
+        /** Every pixel of [skipped]. A copy has none, so a check then takes nothing there as already found. */
+        internal var skippedPixels = IntArray(0)
+            private set
+
+        internal fun withSkippedPixels(pixels: IntArray) = apply { skippedPixels = pixels }
+    }
 
     sealed interface Refusal : ClassicMatResult {
         val action: String
@@ -122,17 +128,27 @@ object ClassicMatSegmenter {
             if (matPixels <= count / 2 || holes.size == MAX_HOLES) return ClassicMatResult.UnsafeShape
             holes += mask.trace(component, i, hole = true) ?: return ClassicMatResult.UnsafeShape
         }
-        return ClassicMatResult.Outline(outer, holes, skippedRegions(mask, component, gaps))
+        val regions = ArrayList<SkippedRegion>()
+        val pixels = skippedRegions(mask, component, gaps, regions)
+        return ClassicMatResult.Outline(outer, holes, regions).withSkippedPixels(pixels)
     }
 
-    /** [component] holds the final labels; [gaps] is the cloth mask before closing and is overwritten. */
-    private fun skippedRegions(mask: ClassicMatMask, component: ByteArray, gaps: ByteArray): List<SkippedRegion> {
+    /**
+     * Fills [regions] and gives all their pixels. [component] holds the final labels; [gaps] is the cloth mask before
+     * closing and is overwritten.
+     */
+    private fun skippedRegions(
+        mask: ClassicMatMask,
+        component: ByteArray,
+        gaps: ByteArray,
+        regions: MutableList<SkippedRegion>,
+    ): IntArray {
         for (i in gaps.indices) {
             val lost = component[i] == SMALL || (component[i].toInt() == 1 && gaps[i].toInt() == 0)
             gaps[i] = if (lost) 1 else 0
         }
         val edgePx = ClassicClothReader.CLASSIC_UNREFINED_UNCERTAINTY.value / CLASSIC_MM_PER_PIXEL
-        val regions = ArrayList<SkippedRegion>()
+        val found = ArrayList<IntArray>()
         for (i in gaps.indices) {
             if (gaps[i].toInt() != 1) continue
             val count = mask.flood(gaps, i, 1, 2, diagonal = true)
@@ -142,9 +158,18 @@ object ClassicMatSegmenter {
             } else if (!pixels.all { mask.near(component, mask.queue[it], OPEN, edgePx) }) {
                 // Shallower closing only smooths a reported edge, inside the uncertainty that edge carries.
                 regions += mask.skipped(count, SkippedKind.CLOSED_GAP)
+            } else {
+                continue
             }
+            found += mask.queue.copyOf(count)
         }
-        return regions
+        val all = IntArray(found.sumOf { it.size })
+        var at = 0
+        for (region in found) {
+            region.copyInto(all, at)
+            at += region.size
+        }
+        return all
     }
 
     private fun sampleMat(width: Int, height: Int, rgb: IntArray): DoubleArray? {

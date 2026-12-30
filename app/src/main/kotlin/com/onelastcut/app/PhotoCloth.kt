@@ -79,7 +79,6 @@ internal enum class ClothBlock {
     SIZE_DIFFERS,
     SCAN_OUTDATED,
     MODEL_DISAGREES,
-    TAPE_DIFFERS,
 }
 
 /** True while the sizes are still the photo's own, so what it says about places on the cloth holds. */

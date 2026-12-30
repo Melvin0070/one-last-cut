@@ -43,6 +43,8 @@ This shows the adapter and the chain work together. It says nothing about the iQ
 
 The pair only cross-checks the colour reading. Its outline is never a size or a plan. A pair that loads can still give no check, when its outline is ambiguous or too vague, and the screen says so. Decision 0030 has the rules.
 
+A run is given up after 30 seconds, a starting value nobody has measured on a phone. A native crash or hang cannot be caught. After one that stopped the app, the model is skipped until "Scan again" is tapped.
+
 **Memory.** The files are not mapped. The app keeps the verified bytes of both, and LiteRT gets a direct copy of each, so the 49 MB export takes about 98 MB, plus about 64 MB for tensors and 16 bytes per pixel of the view. The app checks for that much free heap before it starts and otherwise says there is not enough memory. Nobody has measured it on a phone.
 
 The folder holds the export and its reference tensors, in one directory:
@@ -66,7 +68,7 @@ adb shell run-as com.onelastcut.app ls -l no_backup/models/mobilesam
 adb shell rm -rf /data/local/tmp/mobilesam
 ```
 
-4. Take a photo of a cloth in the studio with the table set up. The cloth step says whether the model agrees with the colour reading, disagrees and where, or could not check and why.
+4. Take a photo of a cloth in the studio with the table set up. The cloth step first saves the colour reading, then says whether the model agrees with the colour reading, disagrees and where, or could not check and why.
 
 To remove it: `adb shell run-as com.onelastcut.app rm -r no_backup/models/mobilesam`.
 

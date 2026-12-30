@@ -46,10 +46,11 @@ open class OneLastCutApp : Application() {
     internal val studio by lazy { StudioStore.open(this, applicationScope) }
 
     /** The model that cross-checks the cloth, from files a person installed (ml/README.md). It says when it cannot. */
-    internal val clothModel by lazy {
-        InstalledClothModel(
+    internal val clothChecker by lazy {
+        val model = InstalledClothModel(
             File(noBackupFilesDir, "models/mobilesam"), soc, Build.FINGERPRINT, applicationScope, ::device,
         )
+        ClothChecker(model, File(noBackupFilesDir, "model-check-running"))
     }
 
     private fun device() = DeviceFacts(

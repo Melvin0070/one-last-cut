@@ -4,6 +4,7 @@ import com.onelastcut.vision.reading.CrossCheckResult.Compared
 import com.onelastcut.vision.reading.CrossCheckResult.NotChecked
 import com.onelastcut.vision.reading.DifferenceKind.MODEL_BEYOND
 import com.onelastcut.vision.reading.DifferenceKind.MODEL_OPENING
+import com.onelastcut.vision.reading.DifferenceKind.MODEL_PIECE
 import com.onelastcut.vision.reading.DifferenceKind.MODEL_SHORT
 import kotlin.math.abs
 import kotlin.test.Test
@@ -40,7 +41,14 @@ class ClothCrossCheckTest {
 
     private suspend fun compared(rgb: IntArray, fake: FakeSam = sam()) = assertIs<Compared>(check(rgb, fake))
 
-    private fun Compared.found() = differences.map { it.kind to it.side }.toSet()
+    /** The box of the place in millimetres from the cloth's upper-left corner: left, top, width, height. */
+    private fun OutlineDifference.box() = listOf(left, top, width, height).map { it.value }
+
+    private fun assertPlace(expected: OutlineDifference, kind: DifferenceKind, box: List<Double>, depth: Double) {
+        assertEquals(kind, expected.kind)
+        val near = expected.box().zip(box).all { (a, b) -> abs(a - b) <= 3 } && abs(expected.depth.value - depth) <= 3
+        assertTrue(near, "$expected is not at $box, $depth deep")
+    }
 
     @Test
     fun matchingOutlinesAgreeWithinTheDoubtBothReadersState() = runTest {
@@ -48,57 +56,77 @@ class ClothCrossCheckTest {
         assertEquals(emptyList(), result.differences)
         // The model: a 2 mm cell and 2.5 mm of photo, rounded up to 4.5. The colour reading: 2.5.
         assertEquals(7.0, result.tolerance.value)
-        assertEquals(ClothSide.entries, result.offsets.map { it.side })
-        assertTrue(result.offsets.all { it.beyond.value <= 1 && it.short.value <= 1 }, "${result.offsets}")
+        assertTrue(result.beyond.value <= 1 && result.short.value <= 1, "$result")
     }
 
     @Test
-    fun theOffsetOfAnAgreeingSideIsStillMeasured() = runTest {
+    fun howFarAgreeingEdgesPartIsStillMeasured() = runTest {
         // 12 px, 6 mm, short on the left.
         val result = compared(crop(), sam { x, y -> minOf(rectangle(x, y), x - 212) })
         assertEquals(emptyList(), result.differences)
-        val left = result.offsets.single { it.side == ClothSide.LEFT }
-        assertTrue(abs(left.short.value - 6) <= 0.5 && left.beyond.value <= 0.5, "$left")
+        assertTrue(abs(result.short.value - 6) <= 0.5 && result.beyond.value <= 0.5, "$result")
     }
 
     @Test
-    fun aBorderTheModelLeavesOutIsNamedByItsSide() = runTest {
+    fun aBorderTheModelLeavesOutIsPlaced() = runTest {
         // 50 mm of contrast border on the right, and the model outlines the body.
         val rgb = crop { x, y -> if (x in 700 until 800 && y in 240 until 760) 0x3050c0 else null }
         val result = compared(rgb, sam { x, y -> minOf(rectangle(x, y), 699 - x) })
-        val border = result.differences.single { it.side == ClothSide.RIGHT }
-        assertEquals(MODEL_SHORT, border.kind)
-        assertTrue(abs(border.farthest.value - 50) <= 1, "$border")
-        assertTrue(abs(border.bottomRight.x.value - 400) <= 0.5, "$border")
-        assertTrue(border.topLeft.x.value >= 350, "$border")
-        assertTrue(result.found().all { it.first == MODEL_SHORT }, "$result")
+        assertPlace(result.differences.single(), MODEL_SHORT, listOf(250.0, 0.0, 50.0, 260.0), 50.0)
     }
 
     @Test
-    fun aModelThatRunsOntoTheMatIsNamedByItsSide() = runTest {
+    fun aModelThatRunsOntoTheMatIsPlacedOutsideTheCloth() = runTest {
         val result = compared(crop(), sam { x, y -> minOf(minOf(x - 200, 799 - x), minOf(y - 240, 799 - y)) })
-        val below = result.differences.single()
-        assertEquals(MODEL_BEYOND to ClothSide.BOTTOM, below.kind to below.side)
-        assertTrue(abs(below.farthest.value - 20) <= 1, "$below")
+        assertPlace(result.differences.single(), MODEL_BEYOND, listOf(0.0, 260.0, 300.0, 20.0), 20.0)
+        val left = compared(crop(), sam { x, y -> minOf(minOf(x - 160, 799 - x), minOf(y - 240, 759 - y)) })
+        assertPlace(left.differences.single(), MODEL_BEYOND, listOf(-20.0, 0.0, 20.0, 260.0), 20.0)
     }
 
     @Test
-    fun aMissingCornerTheModelFillsIsNamedByItsSides() = runTest {
+    fun aMissingCornerTheModelFillsIsOnePlace() = runTest {
         // 60 x 20 mm is gone at the top left.
         val result = compared(crop { x, y -> if (x in 200 until 320 && y in 240 until 280) mat else null })
-        assertTrue(MODEL_BEYOND to ClothSide.TOP in result.found(), "$result")
-        assertTrue(result.found().all { it.first == MODEL_BEYOND && it.second in setOf(ClothSide.TOP, ClothSide.LEFT) })
-        for (corner in result.differences) {
-            assertTrue(corner.bottomRight.x.value <= 160 && corner.bottomRight.y.value <= 140, "$corner")
-        }
+        assertPlace(result.differences.single(), MODEL_BEYOND, listOf(0.0, 0.0, 60.0, 20.0), 20.0)
     }
 
     @Test
-    fun aNarrowDeepNotchCountsByItsDepth() = runTest {
+    fun aNarrowDeepNotchTheModelFillsCountsByItsDepth() = runTest {
         // 10 mm wide, so never further than 5 mm from cloth, and 40 mm deep.
         val result = compared(crop { x, y -> if (x in 500 until 520 && y in 240 until 320) mat else null })
-        assertEquals(setOf(MODEL_BEYOND to ClothSide.TOP), result.found())
-        assertTrue(abs(result.differences.single().farthest.value - 40) <= 1, "$result")
+        assertPlace(result.differences.single(), MODEL_BEYOND, listOf(150.0, 0.0, 10.0, 40.0), 40.0)
+    }
+
+    @Test
+    fun aTearColourMissedIsPlacedWithItsWholeDepth() = runTest {
+        // From the top edge: 40 mm wide there, and 80 mm deep.
+        fun torn(x: Int, y: Int) = minOf(rectangle(x, y), abs(x - 500) - (40 - (y - 240) / 4))
+        val result = compared(crop(), sam(inside = ::torn))
+        val tear = result.differences.single()
+        assertEquals(MODEL_SHORT, tear.kind)
+        val (left, top, wide, high) = tear.box()
+        assertTrue(abs(left - 130) <= 3 && top == 0.0 && abs(wide - 40) <= 6, "$tear")
+        // The tip is narrower than the model's own cells.
+        assertTrue(high in 68.0..81.0 && abs(tear.depth.value - high) <= 1, "$tear")
+    }
+
+    @Test
+    fun aFlatNotchColourMissedIsPlacedWithItsWholeDepth() = runTest {
+        // From the left edge: 60 mm wide and 40 mm deep.
+        fun notched(x: Int, y: Int) = minOf(rectangle(x, y), maxOf(x - 280, abs(y - 500) - 60))
+        val result = compared(crop(), sam(inside = ::notched))
+        assertPlace(result.differences.single(), MODEL_SHORT, listOf(0.0, 100.0, 40.0, 60.0), 40.0)
+    }
+
+    @Test
+    fun twoPlacesOnOneSideAreKeptApart() = runTest {
+        fun notched(x: Int, y: Int) =
+            minOf(rectangle(x, y), maxOf(y - 320, minOf(abs(x - 350) - 30, abs(x - 650) - 30)))
+        val result = compared(crop(), sam(inside = ::notched))
+        assertEquals(2, result.differences.size, "$result")
+        for ((place, left) in result.differences.sortedBy { it.left.value }.zip(listOf(60.0, 210.0))) {
+            assertPlace(place, MODEL_SHORT, listOf(left, 0.0, 30.0, 40.0), 40.0)
+        }
     }
 
     @Test
@@ -111,11 +139,35 @@ class ClothCrossCheckTest {
 
     @Test
     fun anOpeningOnlyTheModelSeesIsReported() = runTest {
-        fun holed(x: Int, y: Int) = minOf(rectangle(x, y), maxOf(maxOf(600 - x, x - 659), maxOf(480 - y, y - 539)))
-        val result = compared(crop(), sam(inside = ::holed))
-        assertEquals(setOf(MODEL_OPENING to ClothSide.RIGHT), result.found())
+        val result = compared(crop(), sam(inside = hole(600, 480, 60)))
+        val opening = result.differences.single()
+        assertPlace(opening, MODEL_OPENING, listOf(200.0, 120.0, 30.0, 30.0), 100.0)
         val known = crop { x, y -> if (x in 600 until 660 && y in 480 until 540) mat else null }
-        assertEquals(emptyList(), compared(known, sam(inside = ::holed)).differences)
+        assertEquals(emptyList(), compared(known, sam(inside = hole(600, 480, 60))).differences)
+        val small = crop { x, y -> if (x in 600 until 630 && y in 480 until 510) mat else null }
+        assertEquals(emptyList(), compared(small, sam(inside = hole(600, 480, 30))).differences)
+    }
+
+    private fun hole(left: Int, top: Int, size: Int) = { x: Int, y: Int ->
+        minOf(rectangle(x, y), maxOf(maxOf(left - x, x - left - size + 1), maxOf(top - y, y - top - size + 1)))
+    }
+
+    @Test
+    fun aSkippedDiagonalGapDoesNotHideAnOpeningBesideIt() = runTest {
+        // The gap is 2 mm across and its box is 100 x 100 mm. The model's hole is in the corner it never reaches.
+        val rgb = crop { x, y -> if (x in 400 until 600 && abs((x - 400) - (y - 400)) <= 2) mat else null }
+        val colour = ClassicMatSegmenter.segment(side, side, rgb, matPresent = true)
+        val gap = assertIs<ClassicMatResult.Outline>(colour).skipped.single()
+        assertTrue(gap.bottomRight.x.value - gap.topLeft.x.value >= 98, "$gap")
+        val result = compared(rgb, sam(inside = hole(536, 404, 60)))
+        assertPlace(result.differences.single(), MODEL_OPENING, listOf(168.0, 82.0, 30.0, 30.0), 67.0)
+    }
+
+    @Test
+    fun aSecondPieceIsReported() = runTest {
+        fun two(x: Int, y: Int) = maxOf(rectangle(x, y), minOf(minOf(x - 860, 919 - x), minOf(y - 400, 459 - y)))
+        val piece = compared(crop(), sam(inside = ::two)).differences.single()
+        assertPlace(piece, MODEL_PIECE, listOf(330.0, 80.0, 30.0, 30.0), 60.0)
     }
 
     @Test

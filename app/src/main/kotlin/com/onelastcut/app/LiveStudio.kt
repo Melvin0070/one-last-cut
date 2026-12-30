@@ -252,10 +252,17 @@ internal fun LiveStudio(
                         confirmed = false
                         model.answer(index, answer)
                     }
-                    scan?.check?.let { check ->
-                        ClothCheckCard(check, scan.checkBlock(input) != null, !blocked, model::back) {
+                    // Until the model has answered, the stored check only says that it was started.
+                    scan?.check?.takeUnless { blocked && it.fault == CheckFault.INTERRUPTED }?.let { check ->
+                        ClothCheckCard(
+                            check, input, !blocked, model::back,
+                            onDropPhoto = {
+                                confirmed = false
+                                model.dropPhoto()
+                            },
+                        ) { index, right ->
                             confirmed = false
-                            model.answerCheck(it)
+                            model.answerCheck(index, right)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
