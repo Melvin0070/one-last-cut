@@ -35,7 +35,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0027 | A nearly rectangular cloth is squared to its grain: an inner rectangle for FITS, an outer one for NO FIT | Accepted 27 Dec 2026 by Melvin |
 | 0028 | One still tolerance in millimetres on the table; an unchecked lens is measured and labelled | Accepted 27 Dec 2026 by Melvin |
 | 0029 | Chalk two lines on a photographed cloth, and charge their error to the plan | Accepted 27 Dec 2026 by Melvin |
-| 0031 | Marking starts only from a signed approval; the QR code names the signature and a separate file carries it | Proposed 27 Dec 2026 |
+| 0031 | Marking starts only from a signed approval; the QR code names the signature and a separate file carries it | Accepted 30 Dec 2026 by Melvin |
 
 ---
 
@@ -335,7 +335,7 @@ Accepted 27 Dec 2026 by Melvin. Extends 0025 and 0027 and changes no `core:model
 
 ## 0031 Marking starts only from a signed approval, and the signature travels in its own file
 
-Proposed 27 Dec 2026. Would close open item 1 of the data model. Adds one run-log entry to `core:model`, `LogEntry.ApprovalKey`; no existing type changes.
+Accepted 30 Dec 2026 by Melvin. Closes open item 1 of the data model. Adds one run-log entry to `core:model`, `LogEntry.ApprovalKey`; no existing type changes.
 
 - **Context.** The data model lets an approval go ahead unsigned when the phone cannot make a key, and labels it. #302 asks that marking never start from an approval that cannot be verified. The QR payload is 134 characters and holds two hashes, not the signature or the public key. The data model also asks for key attestation.
 - **Decision.**
