@@ -34,8 +34,6 @@
     <string name="live_saving">सहेजा जा रहा है…</string>
     <string name="live_enter">ब्लाउज़ के नाप भरें</string>
     <string name="live_find">लेआउट खोजें</string>
-    <string name="live_approve">लेआउट मंज़ूर करें</string>
-    <string name="live_another">दूसरा चुनें</string>
     <string name="live_start">निशान लगाना शुरू करें</string>
     <string name="live_change">कपड़ा या नाप बदलें</string>
     <string name="live_finish">निशान पूरे हुए</string>
@@ -68,11 +66,9 @@
     <string name="live_accuracy">सटीकता अभी जाँची नहीं गई है</string>
     <string name="live_sleeves">%1$s इंच की आस्तीन</string>
     <string name="live_verified">दर्ज नापों पर जाँचा गया</string>
-    <string name="live_show">ग्राहक को दिखाएँ</string>
     <string name="live_again">फिर जाँचें</string>
     <string name="live_approved">मंज़ूर · %1$s</string>
     <string name="live_choice">डार्ट वाला ब्लाउज़ · %1$s इंच की आस्तीन</string>
-    <string name="live_change_size">%1$s से घटाकर %2$s इंच</string>
     <string name="live_layer">एक परत · %1$s × %2$s मिमी · चार हिस्से</string>
     <string name="live_zero">ऊपर बाएँ कोना शून्य है। ताना किनारी के साथ दाईं ओर और चौड़ाई नीचे की ओर है।</string>
     <string name="live_recheck">मैंने वही बिना कटा कपड़ा, किनारे और नाप जाँच लिए हैं।</string>
@@ -141,7 +137,6 @@
     <string name="live_rehearse">यह सिर्फ़ अभ्यास है। कोई कपड़ा नहीं काटेंगे।</string>
     <string name="live_compare">दोनों लेआउट साथ देखें</string>
     <string name="live_expand">पूरे लेआउट देखें</string>
-    <string name="live_review">देखें</string>
     <string name="live_texture">फ़ोटो में रंग और जगह अनुमानित हैं। निशान नाप से लगाएँ।</string>
     <string name="live_voices">सभी %1$d आवाज़ें देखें</string>
     <string name="live_audited">जाँची गई फ़ोटो · लगभग %1$s × %2$s मिमी</string>
