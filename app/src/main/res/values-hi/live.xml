@@ -77,13 +77,13 @@
     <string name="live_pattern">काटने से पहले हर किनारा पैटर्न से मिलाएँ।</string>
     <string name="live_delete">हटाएँ</string>
     <string name="live_remove">%1$s हटाएँ?</string>
-    <string name="live_notice">ऑर्डर और फ़ोटो हट जाएँगे। अलग से सहेजी हुई PDF रहेंगी।</string>
+    <string name="live_notice">ऑर्डर और फ़ोटो हट जाएँगे। पहले साझा किए या सहेजे गए कार्ड रहेंगे।</string>
     <string name="live_cancel">रद्द करें</string>
     <string name="live_camera">ऑर्डर बनाएँ और कैमरा खोलें</string>
     <string name="live_tape">सिर्फ़ टेप से नापें</string>
     <string name="live_reference">ऑर्डर नंबर</string>
     <string name="live_plain">डार्ट वाला सादा ब्लाउज़ · खुला कपड़ा</string>
-    <string name="live_privacy">नाम की जगह ऑर्डर नंबर भरें। हटाने तक नाप, मंज़ूरी और फ़ोटो यहीं रहेंगे। आप PDF सहेज सकते हैं।</string>
+    <string name="live_privacy">नाम की जगह ऑर्डर नंबर भरें। हटाने तक नाप, मंज़ूरी और फ़ोटो इसी फ़ोन पर रहेंगे। मंज़ूरी कार्ड तभी बाहर जाता है जब आप उसे साझा करें या सहेजें।</string>
     <string name="live_consent">ग्राहक ने ऑर्डर और फ़ोटो सहेजने की अनुमति दी है।</string>
     <string name="live_captured">कपड़े की फ़ोटो</string>
     <string name="live_markers">T0–T5 दिखाएँ। ताना पंक्तियों के समानांतर रखें। हर शीट के आगे 7 सेमी चटाई खाली रखें।</string>

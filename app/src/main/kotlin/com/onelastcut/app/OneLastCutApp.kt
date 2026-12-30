@@ -9,6 +9,8 @@ import android.system.Os
 import android.system.OsConstants
 import com.onelastcut.core.model.DeviceFacts
 import com.onelastcut.ml.deviceModelRuntime
+import com.onelastcut.orders.ApprovalKeys
+import com.onelastcut.orders.KeystoreKeys
 import com.onelastcut.orders.openRunLog
 import com.onelastcut.speech.voice.AndroidTtsEngine
 import com.onelastcut.speech.voice.SystemSpeaker
@@ -18,7 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class OneLastCutApp : Application() {
+open class OneLastCutApp : Application() {
     internal val usesDiskForSkeletonLog: Boolean
         get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
@@ -36,6 +38,9 @@ class OneLastCutApp : Application() {
             AppGraph(filesDir, models = models(), speaker = speaker)
         }
     }
+
+    /** Signs approvals. Open so that a test, which has no Android Keystore, can hold its keys in memory. */
+    internal open val approvalKeys: ApprovalKeys by lazy { KeystoreKeys(this) }
 
     /** The tailor studio's real orders and their run log. One per process, since each owns its database. */
     internal val studio by lazy { StudioStore.open(this, applicationScope) }

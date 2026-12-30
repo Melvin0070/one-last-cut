@@ -5,10 +5,12 @@ import com.onelastcut.core.model.KeyId
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.Payload
 import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.StatedBasis
 import kotlin.time.Instant
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -47,6 +49,9 @@ internal object EventCodec {
         val fields = payloadJson.encodeToJsonElement(serializerOf(payload), payload).jsonObject
         return Canon.write(JsonObject(fields + ("v" to JsonPrimitive(VERSION))))
     }
+
+    fun encodeBasis(basis: StatedBasis): JsonElement =
+        payloadJson.encodeToJsonElement(StatedBasis.serializer(), basis)
 
     /** Null when the bytes are not a version-1 payload of this event type. Does not check canonical form. */
     fun decodePayload(type: EventType, bytes: ByteArray): Payload? {

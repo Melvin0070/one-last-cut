@@ -37,7 +37,7 @@ erDiagram
 
 ### 2.2 `signing_key`
 
-`kid` (PK), `alias` (Keystore alias, `olc.approval.<n>`; debug builds `olc.approval.debug.<n>`), `spki` (public key, so verification needs no Keystore access), `securityLevel` (`STRONGBOX`, `TRUSTED_ENVIRONMENT`, `SOFTWARE`, `NONE`), `attestation` (certificate chain if the device returned one; stored, not checked online), `createdMs`, `retiredMs`.
+`kid` (PK), `alias` (Keystore alias, `olc.approval.<n>`; debug builds `olc.approval.debug.<n>`), `spki` (public key, so verification needs no Keystore access), `securityLevel` (`STRONGBOX`, `TRUSTED_ENVIRONMENT`, `SOFTWARE`, `NONE`), `fallback` (why the key is not in StrongBox, as the phone reported it; NULL when it is), `createdMs`, `retiredMs`, `retiredBecause` (`KeyMissing`, `KeyInvalidated`, or why StrongBox could not sign). The table is in database version 3. No attestation is kept (decision 0031).
 
 ### 2.3 `table_survey` (immutable once written, except `active`)
 
@@ -151,7 +151,7 @@ Every transition in the state machine appends one event. Seq 0 is `CONSENT_TICKE
 | `ORDER_IMPORTED` | `[*]` to INTAKE | `createdMs`, `consentMs` and `approvedMs` as the old file claimed them, `layoutsKept`; refs `imported` | No |
 
 Notes.
-- `CUT_CHECKED` and `REMNANT_INTAKE` are proposed in decision 0032. So is `CUT_DISPUTED`, which only a photo `CUT_CHECKED` or `REMNANT_INTAKE` clears. The first two need a standing approval, add their pieces to `done`, and rule out any later `MANUAL_INTAKE`.
+- `CUT_CHECKED` and `REMNANT_INTAKE` come from decision 0032. So does `CUT_DISPUTED`, which only a photo `CUT_CHECKED` or `REMNANT_INTAKE` clears. The first two need a standing approval, add their pieces to `done`, and rule out any later `MANUAL_INTAKE`.
 - `MANUAL_INTAKE`, `MARKING_PROGRESSED` and `ORDER_IMPORTED` are from decision 0026. A `MANUAL_INTAKE` stands for both the photo and the cloth confirmation. A later one drops the board, the choice and the approval, and is rejected once a cut is recorded or while a stale-plan check or a new flaw is open. `MARKING_PROGRESSED` needs a standing approval and records no cut. `ORDER_IMPORTED` grants no approval.
 - For a studio order the `cloth` document holds the confirmed size and any excluded area as typed, and for a photographed cloth the outline or damaged areas it was planned on, `pieces` the placed outlines of each option that fits, `board` the options, `layout` the chosen `Layout`, and `image` a PNG drawn from the approved outlines.
 - `CUT_RECORDED` for a re-check includes a new `raster` and `cloth`; the new still is discarded after rectification (section 9).
@@ -227,13 +227,13 @@ Step 4: `signature` = ECDSA P-256 with SHA-256 over the same 324 body bytes, DER
 | Algorithm | EC, curve secp256r1; signature `SHA256withECDSA` |
 | Purposes | `PURPOSE_SIGN` only. Digest `SHA-256`. |
 | Auth | `setUserAuthenticationRequired(false)`: a tailor with chalk on their hands cannot be asked for a fingerprint per approval. The device lock still protects the phone. |
-| Hardware | Try `setIsStrongBoxBacked(true)`; on `StrongBoxUnavailableException` retry without. Read the achieved level from `KeyInfo.securityLevel` (API 31 and later, our minimum). |
-| Attestation | Request with a random 32-byte challenge; keep the chain if returned. |
+| Hardware | Try `setIsStrongBoxBacked(true)`; on `StrongBoxUnavailableException` retry without. If a StrongBox key is made but cannot sign, retire it and sign with one ordinary key; StrongBox is not tried again on this install. Read the achieved level from `KeyInfo.securityLevel` (API 31 and later, our minimum). |
+| Attestation | Not requested (decision 0031): nothing in the app checks it, and it would not show who holds the phone. |
 | Export | Non-exportable (private key never leaves the Keystore). The public key is copied to `signing_key.spki`. |
 
-**Phone without hardware-backed keys.** The level is recorded as `SOFTWARE` in `signing_key`, in the `keyLevel` field of each signed payload, and on the card ("signed with a software key; weaker protection"). Signing still works. If key generation fails outright, the approval (or any other signed event) still goes ahead with `kid` and `signature` absent and `keyLevel` `NONE`; verification returns `Ok` with the warning `UNSIGNED_APPROVAL`, and the card says "not signed on this phone". Blocking the approval instead is open item 1.
+**Phone without hardware-backed keys.** The level is recorded as `SOFTWARE` in `signing_key`, in the `keyLevel` field of each signed payload, and on the card ("signed with a software key; weaker protection"). Signing still works. If key generation fails outright, the approval (or any other signed event) still goes ahead with `kid` and `signature` absent and `keyLevel` `NONE`; verification returns `Ok` with the warning `UNSIGNED_APPROVAL`, and the card says "not signed on this phone". The studio does not start marking from an unsigned approval (decision 0031); the customer approves again once signing works.
 
-**Key loss.** Clearing app data or reinstalling deletes the key and the database together. If only the key is missing, old events still verify from `spki`; new approvals generate the next alias and a new `signing_key` row.
+**Key loss.** Clearing app data or reinstalling deletes the key and the database together. If only the key is missing, old events still verify from `spki`; new approvals generate the next alias and a new `signing_key` row. A key that Android reports as invalidated, or whose signature does not verify against the stored `spki`, is replaced the same way. `spki` is trusted because it is in this database: whoever can write the database can replace it (08-privacy-security, "The approval record").
 
 **Verification** (`OrderStore.verify`). Quick mode runs 1 to 6 and 8; deep mode (settings, and before a card is called verified) adds 7.
 
@@ -273,9 +273,9 @@ The card is a rendering of `CARD_DOC`, a canonical document derived only from th
 **Stated-basis line** (FR-04), one function, same output on every phone, lengths always in millimetres:
 `Checked on a 5 mm grid, turns 0° and 180°, guard band 6.5 mm, piece gap 3 mm, laid flat, table error 0.8 mm rms, cloth read by AI, whole cloth.` The grid is the one the answer came from (10, 5 or 2.5 mm; decision 0008). The fold clause is "laid flat", "one lengthwise fold", "gate fold" or "strip, then fold". A proof clause follows the grid when no layout was found: "no layout on this grid" (`NONE_ON_GRID`, TOO TIGHT), "no layout at any position" (`NONE_ANYWHERE`, NO FIT) or "search not finished" (`INCOMPLETE`, NOT DECIDED); with joins tried, "N joins tried" is added. The last clause is "partial cloth" when `partial` is true; when `accuracyMeasured` is false the clause "accuracy not yet measured" is added after the guard band figure; the reading clause is "by AI", "by classic edge finding" or "by hand".
 
-**QR content**, plain text, no URL: `OLC1:<eventHash>:<cardHash>` with `eventHash` that of the event at `forSeq` and `cardHash` the SHA-256 of `CARD_DOC`. Example: `OLC1:cd448e66c4570a4d06cd362c87bbdde32340287e8648cf5179c7aee0b2ed5e4d:33e0fea8a99342c0200c51bcd3ee2eec763258e94c32321251e47111dbf2d03b`. About 134 characters, fits a version 7 code at medium correction.
+**QR content**, plain text, no URL: `OLC1:<eventHash>:<cardHash>` with `eventHash` that of the event at `forSeq` and `cardHash` the SHA-256 of `CARD_DOC`. Example: `OLC1:cd448e66c4570a4d06cd362c87bbdde32340287e8648cf5179c7aee0b2ed5e4d:33e0fea8a99342c0200c51bcd3ee2eec763258e94c32321251e47111dbf2d03b`. 134 characters, which is a version 8 code (49 modules a side) at medium correction. It names the signed event and does not carry the signature: DER signature and public key would add over 160 bytes to a code that has to survive print. A phone with the record needs neither, and another phone gets both from the signature file (decision 0031).
 
-**QR drawing.** OpenCV's `QRCodeEncoder`, byte mode, medium error correction; modules drawn as squares in the card and the PDF (0024).
+**QR drawing.** OpenCV's `QRCodeEncoder`, byte mode, medium error correction; modules drawn as squares in the card and the PDF (0024). The app reads each code back before it prints it. If OpenCV does not load, the card says it has no code.
 
 **PDF.** One A5 page: the approval JPEG embedded as is, text as vector, the same QR. Generated with `android.graphics.pdf.PdfDocument`; no library. Written to `cacheDir/exports`, shared through `FileProvider`. PNG and PDF bytes may differ between phones, so they are never recorded and never the verification anchor; `CARD_DOC` is.
 
@@ -286,6 +286,10 @@ The card is a rendering of `CARD_DOC`, a canonical document derived only from th
 4. Show the result: "Matches the record on this phone: order 42, approved 17 Dec 2026 3:45 pm", with warnings. For a proposal card the result states what followed: "This card is a proposal. Order 42 was approved remotely on 17 Dec 2026 3:45 pm", "was refused on ..." or "has no reply recorded". No match: `CARD_NOT_FOUND`: "No record on this phone matches this card. It was made on another phone or the order was deleted."
 
 Re-verification checks the QR, not the picture. A card whose printed text was edited in an image editor is caught only by comparing it to the screen. This is stated on the verify screen.
+
+**Signature file**, for a phone without the record: one canonical JSON file with the signed `body`, its `payload`, the `signature`, the `spki` and the `kid`. It is shared separately from the card. The other phone can check that this key signed this approval step, its time, its layout hash and its approval code. It cannot check whose phone holds the key, who tapped, the clock, the picture, the sizes, or whether the order was changed later. Those need the shop's phone. The customer compares the key ID and approval code with the shop's phone or card.
+
+**What the studio's card prints today** (#302): order number, never the label; date and time; garment, sleeve change, cloth size and where it came from (tape, photo estimate or audited photo); the check's margins; the approval image; key level and key ID; approval code; app build; the QR code. `CARD_DOC` also names the cloth record by hash and carries its basis. The card of an approval after a `REMNANT_INTAKE` also says which pieces were cut before it, and its `CARD_DOC` leaves out the size entered for the uncut cloth: `clothHash` names the record with the size planned on. `APPROVAL_IMAGE` in the studio is a plain drawing of the approved layout, not the customer's view of it on the cloth photo, so the signature covers the layout and that drawing only (decisions 0026 and 0031). Not built: the shop name, remote, refusal and proposal cards, and typing the short hash.
 
 ## 8. Resume and crash safety
 
@@ -406,7 +410,7 @@ Budget for a shop doing 8 orders a week for 12 months (about 416 orders; an assu
 
 ## 14. Open items
 
-1. If key generation fails, block the approval rather than leave it unsigned? (Proposed: allow, label it on the card.)
+1. If key generation fails, block the approval rather than leave it unsigned? (Decided in 0031: record it, label it on the card, and do not start marking from it.)
 2. A shop-level anchor against tail truncation, for example each order's genesis carrying the previous order's head hash. Not in version 1.
 3. Keep re-check stills (26.5 MB per order) or discard them (proposed, 14.5 MB)? Default `compactAfterDays` and the 8 orders a week assumption: confirm in interviews.
 4. Remote approval: allow a screenshot (`EVIDENCE`) from the system photo picker, which needs no storage permission? Not in Round 2. Approval is by tap only in version 1 (decided).

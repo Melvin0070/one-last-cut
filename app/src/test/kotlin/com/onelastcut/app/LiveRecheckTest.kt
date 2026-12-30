@@ -8,13 +8,19 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.os.Looper
+import com.onelastcut.app.design.OlcTone
 import com.onelastcut.core.geometry.PolygonRegionUm
 import com.onelastcut.core.geometry.coversWithClearance
 import com.onelastcut.core.geometry.isSeparatedFrom
+import com.onelastcut.core.model.BlobRole
+import com.onelastcut.core.model.BlobSource
+import com.onelastcut.core.model.Bytes
 import com.onelastcut.core.model.CaptureId
 import com.onelastcut.core.model.CaptureMeta
+import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.ClothSizeSource
 import com.onelastcut.core.model.DistortionCorrection
+import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.GateState
@@ -24,6 +30,8 @@ import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.MeasurementAudit
 import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.OrderId
+import com.onelastcut.core.model.Payload
+import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.PointMm
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.Polygon
@@ -31,6 +39,10 @@ import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.RectifiedPlan
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.planning.CutFinding
+import com.onelastcut.orders.ApprovalCheck
+import com.onelastcut.orders.ProofCheck
+import com.onelastcut.orders.RoomOrderStore
+import com.onelastcut.orders.checkProof
 import com.onelastcut.orders.openOrderStore
 import com.onelastcut.vision.capture.CameraJpeg
 import com.onelastcut.vision.capture.TagPair
@@ -41,7 +53,6 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToLong
 import kotlin.math.sin
-import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -49,12 +60,14 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -71,6 +84,7 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class LiveRecheckTest {
     private val app: Application = RuntimeEnvironment.getApplication()
+    private val keys = (app as TestApp).keys
     private val scope = CoroutineScope(SupervisorJob())
     private lateinit var store: StudioStore
 
@@ -153,7 +167,7 @@ class LiveRecheckTest {
             .newInstance(out.toByteArray(), 1600, 1600, 0, 0L) as CameraJpeg
     }
 
-    @AfterTest
+    @After
     fun close() = scope.cancel()
 
     private fun LiveOrders.settle() {
@@ -216,11 +230,58 @@ class LiveRecheckTest {
 
     private fun LiveOrders.refusal() = assertIs<RecheckReport.CannotTell>(recheck?.report).reason
 
-    private fun types() = runBlocking {
-        openOrderStore(app, {
-            null
-        }, { "" }).use { assertNotNull(it.history(OrderId(it.orders().first().single().id.value))) }
-    }.map { it.event.type }
+    private fun <T> record(use: suspend RoomOrderStore.(OrderId) -> T) = runBlocking {
+        openOrderStore(app, { null }, { "" }, keys).use { it.use(it.orders().first().single().id) }
+    }
+
+    private fun types() = record { assertNotNull(history(it)) }.map { it.event.type }
+
+    /** Every step, document and signature is checked, as when an order is opened. */
+    private fun assertWhole(last: EventType, signed: Int) {
+        assertEquals(last, types().last())
+        val status = assertIs<ChainStatus.Ok>(record { verify(it, deep = true) })
+        assertEquals(signed to emptyList(), status.signed to status.warnings)
+        assertNull(reopened().fault)
+    }
+
+    private fun LiveOrders.approval() = runBlocking { cards.approval(ticket.id) }
+
+    private fun LiveOrders.signed() = assertIs<ApprovalCheck.Signed>(approval())
+
+    /** The code on the card of the approval at [seq]. */
+    private fun code(seq: Int) = record { issueCard(it, seq, "", "#1") }.code.text
+
+    private fun proof(seq: Int) = record { assertNotNull(proof(it, seq)) }.value.let {
+        assertIs<ProofCheck.Valid>(checkProof(it))
+    }
+
+    private fun LiveOrders.said(code: String) =
+        cardResult(app, CardReading.Card(runBlocking { cards.card(code) })).let { it.heading to it.tone }
+
+    private fun LiveOrders.refusesToMark(why: Int?) {
+        confirm()
+        settle()
+        assertEquals(why, error)
+        assertTrue(ticket.step != LiveStep.MARK)
+    }
+
+    /** A trim that takes the approved plan with it, one piece being cut. */
+    private fun LiveOrders.trimmed(): LiveOrders {
+        val (first, _) = markNext()
+        return tape(CutClaim(setOf(first), true), "${LENGTH.toInt() - 60}").run { acceptRecheck() }
+    }
+
+    private fun LiveOrders.answer() = run { plan(ticket.input) }.run { choose(layouts.keys.first()) }
+        .run { respond(true) }
+
+    private fun LiveOrders.torn(cuts: List<List<ScanPoint>>, done: Set<String>): Scene {
+        val waiting = onTable(marking().cuts.filterKeys { it !in done }.values.first())
+        val right = waiting.maxOf { it.x }
+        val y = (waiting.minOf { it.y } + waiting.maxOf { it.y }) / 2
+        val tear = listOf(-90.0 to -20.0, -50.0 to -20.0, -50.0 to 20.0, -90.0 to 20.0)
+            .map { ScanPoint(right + it.first, y + it.second) }
+        return Scene(cloth.cloth, cuts + listOf(tear))
+    }
 
     private fun LiveOrders.logged(done: (List<LogEntry>) -> Boolean) = runBlocking {
         withTimeout(60_000) { store.runLog.forOrder(OrderId(ticket.id)).first(done) }
@@ -518,12 +579,8 @@ class LiveRecheckTest {
         val model = photographed()
         val (first, line) = model.markNext()
         val cut = model.onTable(line)
-        val waiting = model.onTable(model.marking().cuts.filterKeys { it != first }.values.first())
-        val right = waiting.maxOf { it.x }
-        val y = (waiting.minOf { it.y } + waiting.maxOf { it.y }) / 2
-        val tear = listOf(-90.0 to -20.0, -50.0 to -20.0, -50.0 to 20.0, -90.0 to 20.0)
-            .map { ScanPoint(right + it.first, y + it.second) }
-        scene = Scene(cloth.cloth, listOf(cut, tear))
+        scene = model.torn(listOf(cut), setOf(first))
+        val tear = scene.cuts.last()
         model.photo(setOf(first))
         assertIs<CutFinding.OnLine>(model.checked().findings[first])
         assertTrue(model.checked().lost.isNotEmpty())
@@ -777,6 +834,127 @@ class LiveRecheckTest {
         assertNull(model.draft)
         model.run { plan(ticket.input) }
         assertEquals(listOf(sleeve), model.ticket.options.map { it.sleeve })
+    }
+
+    @Test
+    @Config(shadows = [ShadowPdfDocument::class])
+    fun `a second approval has its own signature and card, and the first one's card no longer stands`() {
+        val model = taped()
+        val old = model.signed()
+        val oldCode = code(old.seq)
+        val verified = R.string.card_verified to OlcTone.Positive
+        val lapsed = R.string.card_signed_not_standing to OlcTone.Warning
+        assertEquals(verified, model.said(oldCode))
+        model.trimmed()
+        val cut = assertNotNull(model.ticket.remnant).cut.single().id
+        for (phone in listOf(model, reopened())) assertEquals(lapsed, phone.said(oldCode))
+
+        model.answer()
+        val new = model.signed()
+        assertEquals(LiveStep.CHECK, model.ticket.step)
+        assertTrue(new.seq > old.seq && new.eventHash != old.eventHash)
+        assertTrue(proof(new.seq).layoutHash != proof(old.seq).layoutHash)
+        val newCode = code(new.seq)
+        for (phone in listOf(model, reopened())) {
+            assertEquals(new, phone.signed())
+            assertEquals(lapsed, phone.said(oldCode))
+            assertEquals(verified, phone.said(newCode))
+        }
+
+        val shapes = model.layouts.getValue(model.ticket.selection!!)
+        val files = assertNotNull(runBlocking { model.cards.make(app, model.ticket, shapes) })
+        val shared = assertIs<ProofCheck.Valid>(checkProof(assertNotNull(files.proof).readBytes()))
+        assertEquals(new.eventHash to proof(new.seq).layoutHash, shared.eventHash to shared.layoutHash)
+        val terms = assertNotNull(studioReceipt(model.ticket, shapes)).terms(app)
+        assertEquals(app.getString(R.string.card_cut_before, app.getString(pieceText(cut)!!)), terms.last())
+        // The size of the uncut cloth is not the size this plan was made on.
+        val facts = record { cardDoc(it, new.seq) }.canonical.value.decodeToString()
+        assertFalse("clothLengthUm" in facts, facts)
+        assertTrue("clothLengthUm" in record { cardDoc(it, old.seq) }.canonical.value.decodeToString())
+        model.run { confirm() }
+        assertEquals(LiveStep.MARK, model.ticket.step)
+    }
+
+    @Test
+    fun `marking a new plan never starts from the signature on the old one`() {
+        val model = taped()
+        val old = model.signed()
+        model.trimmed()
+        for (phone in listOf(model, reopened())) {
+            assertEquals(ApprovalCheck.None, phone.approval())
+            assertEquals(MarkingCheck.Unsigned, runBlocking { phone.cards.marking(phone.ticket.id) })
+            phone.refusesToMark(null)
+        }
+        // The old signature is still in the record and still good, but the new approval has none.
+        keys.available = false
+        model.answer()
+        assertEquals(old.eventHash, proof(old.seq).eventHash)
+        for (phone in listOf(model, reopened())) {
+            assertTrue(assertIs<ApprovalCheck.Unsigned>(phone.approval()).seq > old.seq)
+            phone.refusesToMark(R.string.card_mark_unsigned)
+        }
+        assertFalse(EventType.MARKING_PROGRESSED in types().takeLastWhile { it != EventType.REMNANT_INTAKE })
+    }
+
+    @Test
+    fun `the record stays whole through a check, a dispute and a new plan`() {
+        val model = photographed()
+        val approval = model.signed()
+        val (first, line) = model.markNext()
+        val cut = model.onTable(line)
+        scene = Scene(cloth.cloth, listOf(cut))
+        model.photo(setOf(first)).run { acceptRecheck() }
+        assertWhole(EventType.CUT_CHECKED, signed = 1)
+        assertEquals(approval, model.signed())
+
+        val (second, next) = model.markNext()
+        scene = model.torn(listOf(cut, model.onTable(next)), setOf(first, second))
+        model.photo(setOf(second))
+        assertWhole(EventType.CUT_DISPUTED, signed = 1)
+        // The signature is as good as it was. It is the cloth that has changed.
+        assertEquals(approval, model.signed())
+        code(approval.seq)
+        val again = reopened()
+        assertTrue(again.ticket.disputed, "Sharing a card must not lift the lock")
+        again.refusesToMark(null)
+
+        again.photo(setOf(second)).run { acceptRecheck() }
+        assertWhole(EventType.REMNANT_INTAKE, signed = 1)
+        again.answer()
+        assertWhole(EventType.APPROVED, signed = 2)
+    }
+
+    @Test
+    fun `a disputed plan with an unsigned approval stays blocked until both are put right`() {
+        keys.available = false
+        val model = studio().run { configure(survey) {} }.run { create("Blue silk", false) }
+            .run { capture(jpeg(), shot) }.run { cloth(ticket.input) }
+            .run { plan(ticket.input.copy(values = sampleSizeM, alternate = "6")) }.answer()
+        model.refusesToMark(R.string.card_mark_unsigned)
+        // Marking never starts from an unsigned approval now, so the steps of an older order are written here.
+        val marking = model.marking()
+        val point = (1..marking.steps.size).first { model.ticket.copy(point = it).uncheckedCuts(marking).isNotEmpty() }
+        val first = model.ticket.copy(point = point).uncheckedCuts(marking).single().piece
+        val cut = model.onTable(marking.cuts.getValue(first))
+        record {
+            val step = Payload.MarkingProgressed(point, finished = false)
+            append(it, EventDraft(EventType.MARKING_PROGRESSED, Clock.System.now(), step))
+            val seen = listOf(BlobRole.STILL, BlobRole.SCAN)
+                .associateWith { role -> BlobSource.InMemory(Bytes(role.encodeToByteArray())) }
+            val dispute = Payload.CutDisputed(setOf(PieceId(first)))
+            append(it, EventDraft(EventType.CUT_DISPUTED, Clock.System.now(), dispute, seen))
+        }
+        val both = reopened()
+        assertTrue(both.ticket.disputed)
+        assertIs<ApprovalCheck.Unsigned>(both.approval())
+        // Neither a key that works again nor the lock's own end is enough alone.
+        keys.available = true
+        both.refusesToMark(null)
+        scene = Scene(cloth.cloth, listOf(cut))
+        both.photo(setOf(first)).run { acceptRecheck() }
+        assertEquals(EventType.CUT_CHECKED, types().last())
+        assertFalse(both.ticket.disputed)
+        for (phone in listOf(both, reopened())) phone.refusesToMark(R.string.card_mark_unsigned)
     }
 
     @Test

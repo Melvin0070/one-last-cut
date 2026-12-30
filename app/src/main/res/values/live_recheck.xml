@@ -53,5 +53,7 @@
     <string name="recheck_customer_cut">This cloth is already partly cut. Finished: %1$s. The rest needs a new plan, and your answer again.</string>
     <string name="recheck_customer_spoiled">This cloth is already partly cut, and no cut piece can be used. It needs a new plan, and your answer again.</string>
     <string name="recheck_customer_sleeve">%1$s in sleeves, the same as the one already cut.</string>
+    <string name="card_cut_before">For the rest of a cloth already partly cut. Finished before: %1$s</string>
+    <string name="card_cut_none_usable">For the rest of a cloth already partly cut. No cut piece could be used.</string>
     <string name="recheck_customer_gone">Red stripes: cloth that is already cut away, or damaged. No piece lies on it. A photo here is from before the cutting.</string>
 </resources>

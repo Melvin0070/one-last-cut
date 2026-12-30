@@ -70,12 +70,13 @@ internal fun LiveStudio(
     var creating by rememberSaveable { mutableStateOf(false) }
     val ticket = model.active
     var setup by rememberSaveable { mutableStateOf(false) }
+    var checking by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(ticket?.id) {
         if (ticket != null) creating = false
     }
     androidx.compose.runtime.LaunchedEffect(ticket?.id, ticket?.step) { customer.follow(ticket) }
     val activity = androidx.activity.compose.LocalActivity.current
-    val light = setup || creating || ticket != null
+    val light = setup || checking || creating || ticket != null
     androidx.compose.runtime.SideEffect {
         activity?.let {
             androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView)
@@ -86,6 +87,10 @@ internal fun LiveStudio(
         ScanSetup(model) { setup = false }
         return
     }
+    if (checking) {
+        CardCheckScreen(model.cards) { checking = false }
+        return
+    }
     BackHandler(enabled = ticket != null || creating || model.busy) {
         if (!model.busy) {
             if (creating) creating = false else model.back()
@@ -94,6 +99,7 @@ internal fun LiveStudio(
     if (ticket == null && !creating) {
         StudioLanding({ if (!model.busy) creating = true }, model::practice, onLanguage) {
             if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            model.fault?.let { RecordFault(it) }
             model.error?.let { Text(stringResource(it), color = OlcColors.Negative) }
             if (model.orders.isEmpty()) {
                 Text(stringResource(R.string.live_first), style = MaterialTheme.typography.titleLarge)
@@ -110,6 +116,7 @@ internal fun LiveStudio(
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(onDemo, enabled = !model.busy) { Text(stringResource(R.string.live_four)) }
                 TextButton({ setup = true }, enabled = !model.busy) { Text(stringResource(R.string.live_setup)) }
+                TextButton({ checking = true }, enabled = !model.busy) { Text(stringResource(R.string.card_check)) }
                 TextButton(onProbe, enabled = !model.busy) { Text(stringResource(R.string.story_action_probe)) }
             }
         }
@@ -212,7 +219,13 @@ internal fun LiveStudio(
                         Text(stringResource(label))
                     }
                     val table = model.table
-                    if (table == null) OrderCamera(false, model::capture) else GuidedCapture(table, model::capture)
+                    if (table ==
+                        null
+                    ) {
+                        OrderCamera(false, onPhoto = model::capture)
+                    } else {
+                        GuidedCapture(table, model::capture)
+                    }
                     if (ticket.photo == null && ticket.consentAt != null) {
                         SecondaryAction(model::switchToTape) { Text(stringResource(R.string.live_tape)) }
                     }
@@ -433,7 +446,7 @@ internal fun LiveStudio(
                     }
                     if (step == LiveStep.DONE) Text(stringResource(R.string.live_pattern))
                     if (!ticket.practice && step in setOf(LiveStep.CHECK, LiveStep.DONE)) {
-                        LiveReceipt(ticket, shapes)
+                        SignedCardPanel(model.cards, ticket, shapes, model.checkSession to model.fault)
                     }
                 }
                 // The customer screens above took it.

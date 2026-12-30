@@ -262,6 +262,7 @@ class SerialisationTest {
                 LogEntry.ClothSize(
                     now, order, null, ClothSizeSource.TAPE, ClothSizeOutcome.SWITCHED_TO_TAPE, "camera not used",
                 ),
+                LogEntry.ApprovalKey(now, order, null, null, KeyLevel.NONE, "no such device"),
                 LogEntry.Session(now, null, null, SessionEvent.START, "debug", 0),
             ),
         )

@@ -53,5 +53,7 @@
     <string name="recheck_customer_cut">यह कपड़ा कुछ कट चुका है। तैयार हिस्से: %1$s। बाकी के लिए नई योजना है, और आपका जवाब फिर चाहिए।</string>
     <string name="recheck_customer_spoiled">यह कपड़ा कुछ कट चुका है, और कटा हुआ कोई हिस्सा काम का नहीं है। नई योजना है, और आपका जवाब फिर चाहिए।</string>
     <string name="recheck_customer_sleeve">%1$s इंच की आस्तीन, जो आस्तीन कट चुकी है उसी के बराबर।</string>
+    <string name="card_cut_before">यह योजना कुछ कट चुके कपड़े के बाकी हिस्से के लिए है। पहले से तैयार: %1$s</string>
+    <string name="card_cut_none_usable">यह योजना कुछ कट चुके कपड़े के बाकी हिस्से के लिए है। कटा हुआ कोई हिस्सा काम का नहीं था।</string>
     <string name="recheck_customer_gone">लाल धारियाँ: कट चुका या ख़राब कपड़ा। उस पर कोई हिस्सा नहीं रखा है। यहाँ फ़ोटो हो तो वह कटाई से पहले की है।</string>
 </resources>

@@ -48,7 +48,7 @@ internal fun studioReceipt(ticket: LiveTicket, shapes: List<Outline>): StudioRec
         .toHexString().take(12).uppercase().chunked(4).joinToString("-")
     return StudioReceipt(
         code, approved, option.sleeve, original, input.length, input.width,
-        ticket.basis, basis.guard, basis.pieceGap, shapes, input.flaw, sheet,
+        ticket.basis, basis.guard, basis.pieceGap, shapes, input.flaw, sheet, input.remnant,
     )
 }
 
@@ -65,14 +65,26 @@ internal class StudioReceipt(
     private val shapes: List<Outline>,
     private val flaw: FlawBox?,
     private val sheet: PlanSheet,
+    private val remnant: Remnant?,
 ) {
     internal data class Line(val text: String, val y: Float, val size: Float = 11f, val bold: Boolean = false)
 
-    internal fun lines(context: Context): List<Line> = with(context) {
+    /** Without this a card for the rest of an order reads as if the whole garment were still to cut. */
+    private fun Context.cutBefore(remnant: Remnant): String {
+        val pieces = remnant.cut.joinToString(", ") { piece -> pieceText(piece.id)?.let(::getString) ?: piece.id }
+        return if (pieces.isEmpty()) {
+            getString(R.string.card_cut_none_usable)
+        } else {
+            getString(R.string.card_cut_before, pieces)
+        }
+    }
+
+    /**
+     * What was agreed: garment, change, cloth, orientation, where the size came from, how it was checked, and for a
+     * second approval what was cut before it.
+     */
+    internal fun terms(context: Context): List<String> = with(context) {
         fun mm(value: Um) = BigDecimal.valueOf(value.value, 3).stripTrailingZeros().toPlainString()
-        val time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT)
-            .withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(approved))
-        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         val change = if (original == sleeve) {
             getString(R.string.receipt_original)
         } else {
@@ -89,16 +101,28 @@ internal class StudioReceipt(
             SizeBasis.ESTIMATE -> R.string.receipt_basis_estimate
             SizeBasis.AUDITED -> R.string.receipt_basis_audited
         }
+        listOfNotNull(
+            getString(R.string.receipt_garment, sleeve), change, getString(R.string.receipt_cloth, length, width),
+            getString(R.string.receipt_orientation), getString(source), getString(checked, mm(guard), mm(gap)),
+            remnant?.let { cutBefore(it) },
+        )
+    }
+
+    internal fun lines(context: Context): List<Line> = with(context) {
+        val (garment, change, cloth, orientation, source) = terms(this)
+        val time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT)
+            .withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(approved))
+        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         listOf(
             Line("One Last Cut · $version", 39f, 12f, true),
             Line(getString(R.string.receipt_title), 71f, 23f, true),
             Line(getString(R.string.receipt_time, time), 92f),
-            Line(getString(R.string.receipt_garment, sleeve), 132f, 17f, true),
+            Line(garment, 132f, 17f, true),
             Line(change, 151f),
-            Line(getString(R.string.receipt_cloth, length, width), 179f, 12f, true),
-            Line(getString(R.string.receipt_orientation), 410f),
-            Line(getString(source), 428f),
-            Line(getString(checked, mm(guard), mm(gap)), 446f),
+            Line(cloth, 179f, 12f, true),
+            Line(orientation, 410f),
+            Line(source, 428f),
+            Line(terms(this)[5], 446f),
             Line(getString(R.string.receipt_check), 473f, 12f, true),
             Line(getString(R.string.receipt_code, code), 516f, 14f, true),
             Line(getString(R.string.receipt_compare), 538f),

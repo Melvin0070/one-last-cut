@@ -129,6 +129,20 @@ sealed interface LogEntry {
         val cause: String?,
     ) : LogEntry
 
+    /**
+     * A new approval key that is not in StrongBox, or an approval left unsigned (decision 0031). `keyId` is null and
+     * `level` is `NONE` for the second. `cause` is what the phone reported.
+     */
+    @Serializable
+    data class ApprovalKey(
+        override val time: Instant,
+        override val orderId: OrderId?,
+        override val captureId: CaptureId?,
+        val keyId: KeyId?,
+        val level: KeyLevel,
+        val cause: String?,
+    ) : LogEntry
+
     @Serializable
     data class Session(
         override val time: Instant,

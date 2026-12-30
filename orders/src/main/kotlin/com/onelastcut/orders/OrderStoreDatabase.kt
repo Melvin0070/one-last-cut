@@ -66,6 +66,25 @@ internal data class StoreDeletionRow(
     val eventCount: Int,
 )
 
+/**
+ * The public half of one approval key (06 §2.2). It outlives the key, so earlier approvals still verify. `fallback` is
+ * why the key is not in StrongBox, and `retiredBecause` why a later key took over.
+ */
+@Entity(tableName = "signing_key")
+internal class SigningKeyRow(
+    @PrimaryKey val kid: String,
+    val alias: String,
+    val spki: ByteArray,
+    val securityLevel: String,
+    val fallback: String?,
+    val createdMs: Long,
+    val retiredMs: Long?,
+    val retiredBecause: String?,
+)
+
+/** A step and the order that holds it. */
+internal data class EventPlace(val orderId: String, val seq: Int)
+
 internal sealed interface Commit {
     data class Stored(val orderNo: Int) : Commit
     data object Stale : Commit
@@ -143,6 +162,18 @@ internal interface OrderStoreDao {
     @Insert
     suspend fun insertDeletion(row: StoreDeletionRow)
 
+    @Query("SELECT orderId, seq FROM store_event WHERE eventHash = :hash")
+    suspend fun eventByHash(hash: String): EventPlace?
+
+    @Query("SELECT * FROM signing_key")
+    suspend fun keys(): List<SigningKeyRow>
+
+    @Insert
+    suspend fun insertKey(row: SigningKeyRow)
+
+    @Query("UPDATE signing_key SET retiredMs = :at, retiredBecause = :why WHERE kid = :kid")
+    suspend fun retireKey(kid: String, at: Long, why: String)
+
     @Transaction
     suspend fun deleteOrders(orders: List<StoreOrderRow>, scope: String, at: Long) {
         for (order in orders) {
@@ -186,10 +217,10 @@ internal interface OrderStoreDao {
 @Database(
     entities = [
         StoreOrderRow::class, StoreEventRow::class, StoreBlobRow::class, StoreCounterRow::class, StoreDraftRow::class,
-        StoreDeletionRow::class,
+        StoreDeletionRow::class, SigningKeyRow::class,
     ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 internal abstract class OrderStoreDatabase : RoomDatabase() {
     abstract fun store(): OrderStoreDao
