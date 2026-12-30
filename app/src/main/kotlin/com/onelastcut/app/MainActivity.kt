@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { SyntheticSampleViewModel() } }
     }
     private val orders: LiveOrders by viewModels()
+    private val customer: CustomerApproval by viewModels { viewModelFactory { initializer { CustomerApproval() } } }
     private val probe: ProbeViewModel by viewModels()
 
     override fun attachBaseContext(base: Context) {
@@ -136,7 +137,7 @@ class MainActivity : ComponentActivity() {
                         say = { step, locale -> (application as OneLastCutApp).graph.speaker.say(step, locale) },
                     )
                 } else {
-                    LiveStudio(orders, { demo = true }, { checking = true }, ::switchLanguage)
+                    LiveStudio(orders, customer, { demo = true }, { checking = true }, ::switchLanguage)
                 }
             }
         }
@@ -145,6 +146,11 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         orders.pause(true)
         super.onPause()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) customer.interrupted()
+        super.onStop()
     }
 
     override fun onResume() {

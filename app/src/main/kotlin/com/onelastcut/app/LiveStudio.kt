@@ -60,13 +60,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Unit, onLanguage: () -> Unit) {
+internal fun LiveStudio(
+    model: LiveOrders,
+    customer: CustomerApproval,
+    onDemo: () -> Unit,
+    onProbe: () -> Unit,
+    onLanguage: () -> Unit,
+) {
     var creating by rememberSaveable { mutableStateOf(false) }
     val ticket = model.active
     var setup by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(ticket?.id) {
         if (ticket != null) creating = false
     }
+    androidx.compose.runtime.LaunchedEffect(ticket?.id, ticket?.step) { customer.follow(ticket) }
     val activity = androidx.activity.compose.LocalActivity.current
     val light = setup || creating || ticket != null
     androidx.compose.runtime.SideEffect {
@@ -116,6 +123,12 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
         RecheckScreen(model, ticket, session)
         return
     }
+    val screen = customerScreen(ticket, customer.visit)
+    if (screen != null) {
+        CustomerStep(screen, ticket, model, customer, onLanguage)
+        return
+    }
+    val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
     key(ticket.id, ticket.step) {
         var confirmed by remember(model.checkSession) { mutableStateOf(false) }
         val input = model.draft ?: ticket.input
@@ -154,12 +167,8 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     ) {
                         Text(stringResource(R.string.live_find))
                     }
-                    LiveStep.CUSTOMER -> {
-                        PrimaryAction({ model.respond(true) }) {
-                            val label = if (ticket.practice) R.string.sample_approve else R.string.live_approve
-                            Text(stringResource(label))
-                        }
-                        SecondaryAction({ model.respond(false) }) { Text(stringResource(R.string.live_another)) }
+                    LiveStep.LAYOUT -> PrimaryAction({ customer.handOver(ticket, language) }) {
+                        Text(stringResource(R.string.customer_show))
                     }
                     LiveStep.CHECK -> {
                         if (ticket.disputed) {
@@ -179,7 +188,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
             }
         }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (step !in setOf(LiveStep.CUSTOMER, LiveStep.DONE) && !(ticket.tapeOnly && step == LiveStep.CLOTH)) {
+                if (step != LiveStep.DONE && !(ticket.tapeOnly && step == LiveStep.CLOTH)) {
                     TextButton(model::back, enabled = !blocked) {
                         Text(
                             when (step) {
@@ -356,7 +365,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         }
                     }
                     if (comparable && compare) {
-                        LayoutComparison(ticket, model.layouts, texture, blocked, model::choose)
+                        LayoutComparison(ticket, model.layouts, texture)
                     } else {
                         ticket.options.forEachIndexed { index, row ->
                             OlcCard {
@@ -367,9 +376,6 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                                     VerifiedPill(ticket.basis)
                                     PlanDrawing(input, layout, texture = texture)
                                     Detail(row.adviceText())
-                                    PrimaryAction({ model.choose(index) }, !blocked) {
-                                        Text(stringResource(R.string.live_show))
-                                    }
                                 } else {
                                     OlcPill(row.statusText(), tone = OlcTone.Warning)
                                     Detail(row.adviceText())
@@ -387,7 +393,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     }
                     SecondaryAction({ model.planAgain() }, !blocked) { Text(stringResource(R.string.live_again)) }
                 }
-                LiveStep.CUSTOMER, LiveStep.CHECK, LiveStep.DONE -> {
+                LiveStep.CHECK, LiveStep.DONE -> {
                     ticket.approved?.let {
                         val label = if (ticket.practice) {
                             stringResource(R.string.sample_approved)
@@ -398,16 +404,7 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                     }
                     val choice = stringResource(R.string.live_choice, option?.sleeve.orEmpty())
                     Text(choice, style = MaterialTheme.typography.titleLarge)
-                    if (step == LiveStep.CUSTOMER) {
-                        if (option?.shorter == true) {
-                            val original = input.values.getValue(OrderField.SLEEVE_LENGTH)
-                            val length = quarterInput(original)?.text.orEmpty()
-                            Detail(stringResource(R.string.live_change_size, length, option.sleeve))
-                        }
-                        if (ticket.photo != null) OrderImage(model.preview)
-                    }
-                    val texture = if (step == LiveStep.CUSTOMER) previewTexture(ticket, model.preview) else null
-                    PlanDrawing(input, shapes, texture = texture)
+                    PlanDrawing(input, shapes)
                     Detail(stringResource(R.string.live_layer, input.length, input.width))
                     if (ticket.basis in setOf(SizeBasis.ESTIMATE, SizeBasis.AUDITED)) VerifiedPill(ticket.basis)
                     SquaredNote(input)
@@ -434,15 +431,13 @@ internal fun LiveStudio(model: LiveOrders, onDemo: () -> Unit, onProbe: () -> Un
                         }
                         if (ticket.remnant == null) Detail(stringResource(R.string.live_refresh))
                     }
-                    if (step == LiveStep.CUSTOMER) {
-                        val note = if (ticket.practice) R.string.sample_review_notice else R.string.live_response
-                        Detail(stringResource(note))
-                    }
                     if (step == LiveStep.DONE) Text(stringResource(R.string.live_pattern))
                     if (!ticket.practice && step in setOf(LiveStep.CHECK, LiveStep.DONE)) {
                         LiveReceipt(ticket, shapes)
                     }
                 }
+                // The customer screens above took it.
+                LiveStep.CUSTOMER -> Unit
                 LiveStep.MARK -> {
                     if (ticket.basis in setOf(SizeBasis.ESTIMATE, SizeBasis.AUDITED)) VerifiedPill(ticket.basis)
                     LiveGuide(ticket, shapes, guide, model::advance) { point, pieceId ->
@@ -560,8 +555,6 @@ private fun LayoutComparison(
     ticket: LiveTicket,
     layouts: Map<Int, List<Outline>>,
     texture: ImageBitmap?,
-    blocked: Boolean,
-    choose: (Int) -> Unit,
 ) {
     VerifiedPill(ticket.basis)
     val columns = LocalDensity.current.fontScale <= 1.3f
@@ -573,7 +566,6 @@ private fun LayoutComparison(
             Text(stringResource(R.string.live_sleeves, row.sleeve), style = MaterialTheme.typography.titleMedium)
             PlanDrawing(ticket.input, layouts.getValue(index), texture = texture, compact = true)
             Detail(row.adviceText())
-            PrimaryAction({ choose(index) }, !blocked) { Text(stringResource(R.string.live_review)) }
         }
     }
     if (columns) {
