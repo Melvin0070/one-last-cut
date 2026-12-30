@@ -15,8 +15,11 @@ private const val KID_LENGTH = 16
  * keys and signs with them. The app uses [KeystoreKeys]. Calls block, so the store makes them off the main thread.
  */
 interface ApprovalKeys {
-    /** Makes this install's [number]th key, replacing anything left under its alias. */
-    fun create(number: Int): KeyCreation
+    /**
+     * Makes this install's [number]th key, replacing anything left under its alias. [noStrongBox] is why the strongest
+     * store must not be tried, or null to try it first. It comes back as the new key's fallback.
+     */
+    fun create(number: Int, noStrongBox: String?): KeyCreation
 
     fun sign(alias: String, body: ByteArray): Signing
 }

@@ -21,7 +21,6 @@
     <string name="card_verified">Verified</string>
     <string name="card_not_verified">Not verified</string>
     <string name="card_mark_unsigned">This approval is not signed, so marking can\'t start. Tap “Change cloth or measurements” and ask the customer to approve again.</string>
-    <string name="card_signature_broken">The approval\'s signature does not match this order\'s record. It is not verified, so the order can\'t be continued. Take the order again, or delete it.</string>
     <string name="card_fault_signature">The signature on step %1$d does not match the record.</string>
     <string name="card_fault_key">Step %1$d was signed with a key this phone does not know.</string>
     <string name="card_fault_file">A file saved with step %1$d is missing or was changed.</string>
@@ -35,16 +34,23 @@
     <string name="card_frame">Hold the QR code flat and fill about half the frame with it.</string>
     <string name="card_no_code">No QR code found. Move closer, avoid glare and try again.</string>
     <string name="card_no_reader">This phone can\'t read QR codes in the app, so the card was not checked.</string>
-    <string name="card_unreadable">This is not a card or signature file the app can read.</string>
+    <string name="card_unreadable">Could not read this file. It may be damaged or locked, or not a card or signature file.</string>
     <string name="card_other_code">This QR code is not from a One Last Cut card.</string>
     <string name="card_not_found">No order on this phone matches this card. It was made on another phone, or the order was deleted.</string>
     <string name="card_differs">Order #%1$d is on this phone, but the card\'s details differ from its record.</string>
     <string name="card_order">Order #%1$d</string>
     <string name="card_matches">Matches order #%1$d on this phone · %2$s · Code %3$s</string>
     <string name="card_not_approval">This step is not an approval.</string>
-    <string name="card_replaced">The order was changed after this approval, so it no longer stands.</string>
+    <string name="card_replaced">The order was changed or taken back after this approval.</string>
     <string name="card_compare_picture">This checks the QR code, not the printed picture or words. Compare them with the order.</string>
-    <string name="card_proof_valid">The signature is genuine for approval code %1$s · %2$s</string>
-    <string name="card_proof_limits">Compare the key ID and code with the shop\'s phone or card. The file can\'t show whose phone it is, the plan or the sizes.</string>
+    <string name="card_proof_limits">Anyone can sign a file with a key of their own. Trust this only if the key ID and code are the ones you saw on the shop\'s phone. The file can\'t show the plan, the sizes or whether the approval still stands.</string>
     <string name="card_proof_broken">This signature file was changed, or its signature does not match its key.</string>
+    <string name="card_check_failed">The check could not be finished, so nothing is known about this card. Try again.</string>
+    <string name="card_signed_not_standing">Signed, but no longer stands</string>
+    <string name="card_proof_matches">Signature matches the key in this file</string>
+    <string name="card_proof_own_key">It is this phone\'s key.</string>
+    <string name="card_proof_unknown_key">It is an unknown key. This phone did not make it.</string>
+    <string name="card_proof_step">Signed approval code %1$s · %2$s</string>
+    <string name="card_proof_other_step">This file holds a signed step that is not an approval.</string>
+    <string name="card_key_fallback">The key is not in the security chip. The phone reported: %1$s</string>
 </resources>

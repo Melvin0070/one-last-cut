@@ -32,8 +32,9 @@ class KeystoreKeys(context: Context) : ApprovalKeys {
         else -> "olc.approval."
     }
 
-    override fun create(number: Int): KeyCreation {
+    override fun create(number: Int, noStrongBox: String?): KeyCreation {
         val alias = prefix + number
+        if (noStrongBox != null) return generate(alias, strongBox = false, fallback = noStrongBox)
         return when (val strong = generate(alias, strongBox = true, fallback = null)) {
             is KeyCreation.Created -> strong
             is KeyCreation.Failed -> generate(alias, strongBox = false, fallback = strong.cause)

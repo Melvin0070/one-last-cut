@@ -77,13 +77,13 @@
     <string name="live_pattern">Check every outline against the pattern before cutting.</string>
     <string name="live_delete">Delete</string>
     <string name="live_remove">Delete %1$s?</string>
-    <string name="live_notice">This removes the order and photo. Exported PDF copies will remain.</string>
+    <string name="live_notice">This removes the order and photo. Cards already shared or saved will remain.</string>
     <string name="live_cancel">Cancel</string>
     <string name="live_camera">Create order &amp; open camera</string>
     <string name="live_tape">Use tape only</string>
     <string name="live_reference">Order reference</string>
     <string name="live_plain">Plain darted blouse · Flat cloth</string>
-    <string name="live_privacy">Use an order number instead of a name. Sizes, approval and any photo stay here until deletion. You can export a PDF.</string>
+    <string name="live_privacy">Use an order number instead of a name. Sizes, approval and any photo stay on this phone until you delete them. An approval card leaves it only if you share or save one.</string>
     <string name="live_consent">Customer agrees to this order being saved, including any photo.</string>
     <string name="live_captured">Captured cloth</string>
     <string name="live_markers">Frame T0–T5. Align grain with the rows. Leave 7 cm of bare mat beyond each sheet.</string>

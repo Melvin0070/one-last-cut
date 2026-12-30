@@ -58,7 +58,7 @@ internal class SignedCardCheck(private val instrumentation: Instrumentation) {
         val files = checkNotNull(model.cards.make(app, ticket, model.layouts.getValue(ticket.selection!!)))
         val scratch = File(app.cacheDir, "card-check.pdf")
         val proof = model.cards.read(checkNotNull(files.proof).readBytes(), scratch)
-        check(proof is CardReading.Proof && proof.check is ProofCheck.Valid) { "$proof" }
+        check(proof is CardReading.Proof && proof.check is ProofCheck.Valid && proof.ownKey) { "$proof" }
         for ((file, type) in listOf(files.picture to "image/png", files.pdf to "application/pdf")) {
             val uri = IntentCompat.getParcelableExtra(
                 shareIntent(app, file, type), Intent.EXTRA_STREAM, Uri::class.java,

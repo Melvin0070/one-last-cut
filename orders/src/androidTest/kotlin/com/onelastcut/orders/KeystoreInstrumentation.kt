@@ -25,7 +25,7 @@ class KeystoreInstrumentation : Instrumentation() {
     private fun exerciseKeystore(): String {
         val keys = KeystoreKeys(targetContext)
         val body = "one approval".toByteArray()
-        val made = keys.create(NUMBER)
+        val made = keys.create(NUMBER, null)
         check(made is KeyCreation.Created) { "$made" }
         check(made.level != KeyLevel.NONE)
         check((made.level == KeyLevel.STRONGBOX) == (made.fallback == null)) { "${made.level}, ${made.fallback}" }
@@ -37,6 +37,9 @@ class KeystoreInstrumentation : Instrumentation() {
         check(store.getKey(made.alias, null).encoded == null) { "The private key can be exported" }
         store.deleteEntry(made.alias)
         check(keys.sign(made.alias, body) == Signing.KeyMissing)
+        val ordinary = keys.create(NUMBER, "test")
+        check(ordinary is KeyCreation.Created && ordinary.level != KeyLevel.STRONGBOX && ordinary.fallback == "test")
+        store.deleteEntry(ordinary.alias)
         return "${made.level}, fallback: ${made.fallback}"
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.ClothSizeOutcome
 import com.onelastcut.vision.capture.CameraJpeg
 import java.io.File
@@ -314,6 +315,10 @@ internal class LiveOrders(
         private set
     var error by mutableStateOf<Int?>(null)
         private set
+
+    /** The step at fault when [error] is about a record that does not verify. */
+    var fault by mutableStateOf<ChainStatus.Broken?>(null)
+        private set
     private var paused = false
     var checkSession by androidx.compose.runtime.mutableIntStateOf(0)
         private set
@@ -364,6 +369,7 @@ internal class LiveOrders(
         if (busy) return
         busy = true
         error = null
+        fault = null
         viewModelScope.launch {
             try {
                 block()
@@ -454,8 +460,9 @@ internal class LiveOrders(
     }
 
     fun open(ticket: LiveTicket) = runTask(R.string.live_verify_error) {
-        studio.problem(ticket.id)?.let {
-            error = it
+        studio.fault(ticket.id)?.let {
+            fault = it
+            error = R.string.studio_chain_broken
             return@runTask
         }
         val image = withContext(Dispatchers.IO) { if (ticket.photo != null) files.preview(ticket) else null }
@@ -626,10 +633,14 @@ internal class LiveOrders(
         if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts && !held(item)) {
             runTask(R.string.live_save_error) {
                 if (!item.practice) {
-                    cards.markingProblem(item.id)?.let {
-                        error = it
-                        return@runTask
+                    val check = cards.marking(item.id)
+                    fault = (check as? MarkingCheck.Broken)?.fault
+                    error = when (check) {
+                        MarkingCheck.Allowed -> null
+                        MarkingCheck.Unsigned -> R.string.card_mark_unsigned
+                        is MarkingCheck.Broken -> R.string.studio_chain_broken
                     }
+                    if (check != MarkingCheck.Allowed) return@runTask
                 }
                 commit(item.copy(step = LiveStep.MARK))
                 val photographed = item.input.photo != null
@@ -690,6 +701,7 @@ internal class LiveOrders(
         layouts = emptyMap()
         preview = null
         error = null
+        fault = null
     }
     fun delete(item: LiveTicket) = runTask(R.string.live_delete_error) {
         studio.delete(item.id)

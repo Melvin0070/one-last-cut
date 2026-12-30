@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import com.onelastcut.core.model.ChainFault
 import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.Sha256
@@ -22,6 +21,7 @@ import com.onelastcut.vision.rectify.QrDrawing
 import com.onelastcut.vision.rectify.QrReading
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -35,24 +35,43 @@ internal class CardFiles(val picture: File, val pdf: File, val proof: File?, val
 /** What came of checking a scanned or opened card. */
 internal sealed interface CardReading {
     data class Card(val check: CardCheck) : CardReading
-    data class Proof(val check: ProofCheck) : CardReading
+
+    /** [ownKey] is true when this phone made the key in the file. False says only that the key is unknown here. */
+    data class Proof(val check: ProofCheck, val ownKey: Boolean) : CardReading
     data object NoCode : CardReading
     data object NoReader : CardReading
+
+    /** The file is damaged, empty, locked, or no kind the app reads. */
     data object Unreadable : CardReading
+
+    /** The file was read but the check itself broke off, so it says nothing about the card. */
+    data object Failed : CardReading
+}
+
+/** Whether marking may start from an approval. */
+internal sealed interface MarkingCheck {
+    data object Allowed : MarkingCheck
+    data object Unsigned : MarkingCheck
+    data class Broken(val fault: ChainStatus.Broken) : MarkingCheck
 }
 
 /** The studio's approval cards: made from the verified record, and checked against it again. */
-internal class ApprovalCards(private val store: RoomOrderStore, private val filesDir: File) {
+internal class ApprovalCards(
+    private val store: RoomOrderStore,
+    private val filesDir: File,
+    /** False once the tailor has gone back past the approval, which the record itself does not hold yet. */
+    private val approvalInUse: suspend (OrderId) -> Boolean,
+) {
     suspend fun approval(id: String): ApprovalCheck = withContext(Dispatchers.IO) { store.approval(OrderId(id)) }
 
     /** Why an approval was left unsigned, as the phone reported it. */
     val signingFault get() = store.signingFault
 
-    /** Null when marking may start. Only a signature that verifies on this record lets it. */
-    suspend fun markingProblem(id: String): Int? = when (val check = approval(id)) {
-        is ApprovalCheck.Signed -> null
-        is ApprovalCheck.NotVerified -> check.fault.problem()
-        is ApprovalCheck.Unsigned, ApprovalCheck.None -> R.string.card_mark_unsigned
+    /** Only a signature that verifies on this record lets marking start. */
+    suspend fun marking(id: String): MarkingCheck = when (val check = approval(id)) {
+        is ApprovalCheck.Signed -> MarkingCheck.Allowed
+        is ApprovalCheck.NotVerified -> MarkingCheck.Broken(check.fault)
+        is ApprovalCheck.Unsigned, ApprovalCheck.None -> MarkingCheck.Unsigned
     }
 
     /** Null when there is no approval that verifies, or the plan on screen is not the one in the record. */
@@ -94,10 +113,22 @@ internal class ApprovalCards(private val store: RoomOrderStore, private val file
     private suspend fun shown(id: OrderId, hash: Sha256) =
         File(filesDir, (store.read(id, hash) as StoredDoc.Present).file.path)
 
+    /** What [load] gives, checked. Null from it is a file that could not be opened. */
+    suspend fun check(scratch: File, load: suspend () -> ByteArray?): CardReading = try {
+        load()?.let { read(it, scratch) } ?: CardReading.Unreadable
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        CardReading.Failed
+    }
+
     /** Takes a photo or picture of a card, its PDF, or the signature file shared with it. */
     suspend fun read(file: ByteArray, scratch: File): CardReading = withContext(Dispatchers.IO) {
         when {
-            file.startsWith("{") -> CardReading.Proof(checkProof(file))
+            file.startsWith("{") -> {
+                val check = checkProof(file)
+                CardReading.Proof(check, ownKey = check is ProofCheck.Valid && store.isOwnKey(check))
+            }
             file.startsWith("%PDF") -> firstPage(file, scratch)?.let { code(it) } ?: CardReading.Unreadable
             else -> picture(file)?.let { code(it) } ?: CardReading.Unreadable
         }
@@ -114,12 +145,19 @@ internal class ApprovalCards(private val store: RoomOrderStore, private val file
                 Bitmap.createScaledBitmap(image, image.width / shrink, image.height / shrink, true)
             }
             when (val found = QrCodes.read(at.width, at.height, at.luma())) {
-                is QrReading.Text -> return CardReading.Card(store.checkCard(found.value))
+                is QrReading.Text -> return CardReading.Card(card(found.value))
                 QrReading.Unavailable -> return CardReading.NoReader
                 QrReading.NoCode -> Unit
             }
         }
         return CardReading.NoCode
+    }
+
+    /** The code of a card against this phone's record, and against what the tailor has done since. */
+    suspend fun card(code: String): CardCheck {
+        val check = store.checkCard(code)
+        if (check !is CardCheck.Matches || !check.stands) return check
+        return check.copy(stands = approvalInUse(check.orderId))
     }
 
     private fun picture(file: ByteArray): Bitmap? {
@@ -129,14 +167,17 @@ internal class ApprovalCards(private val store: RoomOrderStore, private val file
         var sample = 1
         while (options.outWidth.toLong() * options.outHeight / (sample * sample) > MAX_READ_PIXELS) sample *= 2
         val chosen = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeByteArray(file, 0, file.size, chosen)
+        // A very long strip shrinks to nothing, and the reader scales it down further.
+        return BitmapFactory.decodeByteArray(file, 0, file.size, chosen)?.takeIf { minOf(it.width, it.height) >= 3 }
     }
 
     private fun firstPage(file: ByteArray, scratch: File): Bitmap? = try {
         scratch.writeBytes(file)
         ParcelFileDescriptor.open(scratch, ParcelFileDescriptor.MODE_READ_ONLY).use { open ->
             PdfRenderer(open).use { document ->
+                if (document.pageCount == 0) return null
                 document.openPage(0).use { page ->
+                    if (page.width <= 0 || page.height <= 0) return null
                     val scale = PAGE_LONG_SIDE / maxOf(page.width, page.height)
                     val image = Bitmap.createBitmap(
                         (page.width * scale).toInt().coerceAtLeast(MIN_SIDE),
@@ -152,6 +193,11 @@ internal class ApprovalCards(private val store: RoomOrderStore, private val file
         null
     } catch (_: SecurityException) {
         // A PDF with a password.
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: IllegalStateException) {
+        // The renderer reports a page it cannot load this way.
         null
     } finally {
         scratch.delete()
@@ -171,10 +217,4 @@ private fun Bitmap.luma(): ByteArray {
         val p = pixels[i]
         ((Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000).toByte()
     }
-}
-
-/** The reason an order is not continued, for the one-line error under a screen. */
-internal fun ChainStatus.Broken.problem(): Int = when (code) {
-    ChainFault.SIGNATURE, ChainFault.KEY_UNKNOWN -> R.string.card_signature_broken
-    else -> R.string.studio_chain_broken
 }

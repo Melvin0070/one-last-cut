@@ -40,42 +40,50 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The approval as this phone can prove it, and its card to share. */
+/** The approval as this phone can prove it, and its card to share. A change of [seen] has it checked again. */
 @Composable
-internal fun SignedCardPanel(cards: ApprovalCards, ticket: LiveTicket, shapes: List<Outline>) {
-    var check by remember(ticket.id, ticket.approved) { mutableStateOf<ApprovalCheck?>(null) }
-    LaunchedEffect(ticket.id, ticket.approved) { check = cards.approval(ticket.id) }
+internal fun SignedCardPanel(cards: ApprovalCards, ticket: LiveTicket, shapes: List<Outline>, seen: Any?) {
+    var check by remember(ticket.id, ticket.approved, seen) { mutableStateOf<ApprovalCheck?>(null) }
+    var refusals by remember { mutableIntStateOf(0) }
+    LaunchedEffect(ticket.id, ticket.approved, seen, refusals) { check = cards.approval(ticket.id) }
+    val refused: () -> Unit = { refusals++ }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (val found = check) {
             null -> Text(stringResource(R.string.card_checking))
             // An order finished before the store has no approval step, only what its old file says.
             ApprovalCheck.None -> LiveReceipt(ticket, shapes)
-            is ApprovalCheck.NotVerified -> {
-                OlcPill(stringResource(R.string.card_not_verified), tone = OlcTone.Negative)
-                Text(faultText(found.fault), color = OlcColors.Negative)
-            }
+            is ApprovalCheck.NotVerified -> RecordFault(found.fault)
             is ApprovalCheck.Unsigned -> {
                 OlcPill(stringResource(R.string.card_not_signed), tone = OlcTone.Warning)
                 if (ticket.step != LiveStep.DONE) Text(stringResource(R.string.card_mark_unsigned))
                 cards.signingFault?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                CardActions(cards, ticket, shapes, signed = false)
+                CardActions(cards, ticket, shapes, signed = false, refused)
             }
             is ApprovalCheck.Signed -> {
                 val tone = if (found.level == KeyLevel.SOFTWARE) OlcTone.Warning else OlcTone.Positive
                 OlcPill(stringResource(levelText(found.level)), tone = tone)
+                found.fallback?.let {
+                    Text(stringResource(R.string.card_key_fallback, it), style = MaterialTheme.typography.bodySmall)
+                }
                 Text(
                     stringResource(R.string.card_code, shortCode(found.eventHash)),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(stringResource(R.string.card_key, found.kid.value), style = MaterialTheme.typography.bodySmall)
-                CardActions(cards, ticket, shapes, signed = true)
+                CardActions(cards, ticket, shapes, signed = true, refused)
             }
         }
     }
 }
 
 @Composable
-private fun CardActions(cards: ApprovalCards, ticket: LiveTicket, shapes: List<Outline>, signed: Boolean) {
+private fun CardActions(
+    cards: ApprovalCards,
+    ticket: LiveTicket,
+    shapes: List<Outline>,
+    signed: Boolean,
+    refused: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var files by remember(ticket, shapes) { mutableStateOf<CardFiles?>(null) }
@@ -89,6 +97,7 @@ private fun CardActions(cards: ApprovalCards, ticket: LiveTicket, shapes: List<O
                 val ready = files?.takeIf { it.picture.exists() } ?: cards.make(context, ticket, shapes)
                 files = ready
                 if (ready == null) {
+                    refused()
                     R.string.receipt_unavailable
                 } else {
                     use(ready)
@@ -153,9 +162,15 @@ internal fun shareIntent(context: Context, file: File, type: String): Intent {
         .apply { clipData = ClipData.newRawUri(null, uri) }
 }
 
+/** A record that does not verify, with the step at fault. */
 @Composable
-internal fun faultText(fault: ChainStatus.Broken): String = stringResource(
-    when (fault.code) {
+internal fun RecordFault(fault: ChainStatus.Broken) {
+    OlcPill(stringResource(R.string.card_not_verified), tone = OlcTone.Negative)
+    Text(fault.text(LocalContext.current), color = OlcColors.Negative)
+}
+
+internal fun ChainStatus.Broken.text(context: Context): String = context.getString(
+    when (code) {
         ChainFault.SIGNATURE -> R.string.card_fault_signature
         ChainFault.KEY_UNKNOWN -> R.string.card_fault_key
         ChainFault.BLOB_MISSING, ChainFault.BLOB_HASH -> R.string.card_fault_file
@@ -163,5 +178,5 @@ internal fun faultText(fault: ChainStatus.Broken): String = stringResource(
         ChainFault.PAYLOAD_HASH, ChainFault.EVENT_HASH, ChainFault.CHAIN_LINK, ChainFault.BAD_ORDER ->
             R.string.card_fault_changed
     },
-    fault.seq + 1,
+    seq + 1,
 )

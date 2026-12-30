@@ -21,7 +21,6 @@
     <string name="card_verified">सत्यापित</string>
     <string name="card_not_verified">सत्यापित नहीं</string>
     <string name="card_mark_unsigned">इस मंज़ूरी पर हस्ताक्षर नहीं है, इसलिए निशान लगाना शुरू नहीं हो सकता। “कपड़ा या नाप बदलें” दबाएँ और ग्राहक से फिर मंज़ूरी लें।</string>
-    <string name="card_signature_broken">मंज़ूरी का हस्ताक्षर इस ऑर्डर के रिकॉर्ड से मेल नहीं खाता। यह सत्यापित नहीं है, इसलिए ऑर्डर आगे नहीं बढ़ सकता। ऑर्डर फिर से लें या इसे हटाएँ।</string>
     <string name="card_fault_signature">चरण %1$d का हस्ताक्षर रिकॉर्ड से मेल नहीं खाता।</string>
     <string name="card_fault_key">चरण %1$d पर ऐसी कुंजी का हस्ताक्षर है जिसे यह फ़ोन नहीं जानता।</string>
     <string name="card_fault_file">चरण %1$d के साथ सहेजी गई फ़ाइल गायब है या बदली गई है।</string>
@@ -35,16 +34,23 @@
     <string name="card_frame">QR कोड को सपाट रखें और उससे लगभग आधा फ़्रेम भरें।</string>
     <string name="card_no_code">QR कोड नहीं मिला। पास जाएँ, चमक से बचें और दोबारा कोशिश करें।</string>
     <string name="card_no_reader">यह फ़ोन ऐप में QR कोड नहीं पढ़ सकता, इसलिए कार्ड नहीं जाँचा गया।</string>
-    <string name="card_unreadable">यह ऐसा कार्ड या हस्ताक्षर फ़ाइल नहीं है जिसे ऐप पढ़ सके।</string>
+    <string name="card_unreadable">यह फ़ाइल पढ़ी नहीं जा सकी। हो सकता है यह ख़राब या लॉक हो, या कार्ड या हस्ताक्षर फ़ाइल न हो।</string>
     <string name="card_other_code">यह QR कोड One Last Cut कार्ड का नहीं है।</string>
     <string name="card_not_found">इस फ़ोन का कोई ऑर्डर इस कार्ड से मेल नहीं खाता। यह दूसरे फ़ोन पर बना है, या ऑर्डर मिटा दिया गया है।</string>
     <string name="card_differs">ऑर्डर #%1$d इस फ़ोन पर है, पर कार्ड की जानकारी उसके रिकॉर्ड से अलग है।</string>
     <string name="card_order">ऑर्डर #%1$d</string>
     <string name="card_matches">इस फ़ोन के ऑर्डर #%1$d से मेल खाता है · %2$s · कोड %3$s</string>
     <string name="card_not_approval">यह चरण मंज़ूरी नहीं है।</string>
-    <string name="card_replaced">इस मंज़ूरी के बाद ऑर्डर बदला गया, इसलिए यह अब मान्य नहीं है।</string>
+    <string name="card_replaced">इस मंज़ूरी के बाद ऑर्डर बदला या वापस लिया गया।</string>
     <string name="card_compare_picture">इससे QR कोड की जाँच होती है, छपे चित्र या शब्दों की नहीं। उन्हें ऑर्डर से मिलाएँ।</string>
-    <string name="card_proof_valid">मंज़ूरी कोड %1$s का हस्ताक्षर सही है · %2$s</string>
-    <string name="card_proof_limits">कुंजी ID और कोड को दुकान के फ़ोन या कार्ड से मिलाएँ। यह फ़ाइल नहीं बता सकती कि फ़ोन किसका है, या लेआउट और माप क्या हैं।</string>
+    <string name="card_proof_limits">कोई भी अपनी कुंजी से फ़ाइल पर हस्ताक्षर कर सकता है। इस पर तभी भरोसा करें जब कुंजी ID और कोड वही हों जो आपने दुकान के फ़ोन पर देखे थे। यह फ़ाइल लेआउट, माप या मंज़ूरी अब भी मान्य है या नहीं, यह नहीं बता सकती।</string>
     <string name="card_proof_broken">यह हस्ताक्षर फ़ाइल बदली गई है, या इसका हस्ताक्षर इसकी कुंजी से मेल नहीं खाता।</string>
+    <string name="card_check_failed">जाँच पूरी नहीं हो सकी, इसलिए इस कार्ड के बारे में कुछ पता नहीं चला। दोबारा कोशिश करें।</string>
+    <string name="card_signed_not_standing">हस्ताक्षरित, पर अब मान्य नहीं</string>
+    <string name="card_proof_matches">हस्ताक्षर इस फ़ाइल की कुंजी से मेल खाता है</string>
+    <string name="card_proof_own_key">यह इसी फ़ोन की कुंजी है।</string>
+    <string name="card_proof_unknown_key">यह अनजान कुंजी है। इसे इस फ़ोन ने नहीं बनाया।</string>
+    <string name="card_proof_step">हस्ताक्षरित मंज़ूरी कोड %1$s · %2$s</string>
+    <string name="card_proof_other_step">इस फ़ाइल में हस्ताक्षरित चरण है, पर वह मंज़ूरी नहीं है।</string>
+    <string name="card_key_fallback">कुंजी सुरक्षा चिप में नहीं है। फ़ोन ने बताया: %1$s</string>
 </resources>

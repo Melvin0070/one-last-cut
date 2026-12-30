@@ -24,6 +24,7 @@ import com.onelastcut.app.design.OlcTone
 import com.onelastcut.core.model.EventType
 import com.onelastcut.orders.CardCheck
 import com.onelastcut.orders.ProofCheck
+import com.onelastcut.orders.ProofFault
 import com.onelastcut.orders.shortCode
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -53,12 +54,7 @@ internal fun CardCheckScreen(cards: ApprovalCards, close: () -> Unit) {
         reading = null
         scope.launch {
             try {
-                val file = load()
-                reading = if (file == null) {
-                    CardReading.Unreadable
-                } else {
-                    cards.read(file, File(context.cacheDir, "card-check.pdf"))
-                }
+                reading = cards.check(File(context.cacheDir, "card-check.pdf"), load)
                 scanning = false
             } finally {
                 busy = false
@@ -106,51 +102,73 @@ private fun Context.readLimited(uri: Uri): ByteArray? = try {
     null
 }
 
+/** What the screen says about a card or file. Only [OlcTone.Positive] means a standing approval that verifies here. */
+internal data class CardResult(val heading: Int, val tone: OlcTone, val lines: List<String>)
+
 @Composable
 private fun Result(reading: CardReading) = OlcCard {
-    val (verified, lines) = resultLines(reading)
-    OlcPill(
-        stringResource(if (verified) R.string.card_verified else R.string.card_not_verified),
-        tone = if (verified) OlcTone.Positive else OlcTone.Negative,
-    )
-    for (line in lines) Text(line)
+    val result = cardResult(LocalContext.current, reading)
+    OlcPill(stringResource(result.heading), tone = result.tone)
+    for (line in result.lines) Text(line)
 }
 
-/** Verified only for a signed step in a record that verifies, or a signature file whose signature holds. */
-@Composable
-private fun resultLines(reading: CardReading): Pair<Boolean, List<String>> = when (reading) {
-    CardReading.NoCode -> false to listOf(stringResource(R.string.card_no_code))
-    CardReading.NoReader -> false to listOf(stringResource(R.string.card_no_reader))
-    CardReading.Unreadable -> false to listOf(stringResource(R.string.card_unreadable))
-    is CardReading.Card -> cardLines(reading.check)
-    is CardReading.Proof -> when (val check = reading.check) {
-        ProofCheck.NotAProof -> false to listOf(stringResource(R.string.card_unreadable))
-        is ProofCheck.Invalid -> false to listOf(stringResource(R.string.card_proof_broken))
-        is ProofCheck.Valid -> true to listOf(
-            stringResource(R.string.card_proof_valid, shortCode(check.eventHash), date(check.time)),
-            stringResource(R.string.card_key, check.kid.value),
-            stringResource(R.string.card_proof_limits),
-        )
+private fun notVerified(vararg lines: String) =
+    CardResult(R.string.card_not_verified, OlcTone.Negative, lines.toList())
+
+internal fun cardResult(context: Context, reading: CardReading): CardResult = with(context) {
+    when (reading) {
+        CardReading.NoCode -> notVerified(getString(R.string.card_no_code))
+        CardReading.NoReader -> notVerified(getString(R.string.card_no_reader))
+        CardReading.Unreadable -> notVerified(getString(R.string.card_unreadable))
+        CardReading.Failed -> notVerified(getString(R.string.card_check_failed))
+        is CardReading.Card -> cardResult(this, reading.check)
+        is CardReading.Proof -> when (val check = reading.check) {
+            ProofCheck.NotAProof -> notVerified(getString(R.string.card_unreadable))
+            is ProofCheck.Invalid -> notVerified(
+                getString(
+                    when (check.fault) {
+                        ProofFault.NOT_AN_APPROVAL -> R.string.card_proof_other_step
+                        ProofFault.KEY_ID, ProofFault.PAYLOAD, ProofFault.SIGNATURE -> R.string.card_proof_broken
+                    },
+                ),
+            )
+            // Whoever wrote the file chose its key, so a signature that fits is not green, even for this phone's key:
+            // the file does not say whether the approval still stands.
+            is ProofCheck.Valid -> CardResult(
+                R.string.card_proof_matches, OlcTone.Neutral,
+                listOf(
+                    getString(if (reading.ownKey) R.string.card_proof_own_key else R.string.card_proof_unknown_key),
+                    getString(R.string.card_proof_step, shortCode(check.eventHash), date(check.time)),
+                    getString(R.string.card_key, check.kid.value),
+                    getString(R.string.card_proof_limits),
+                ),
+            )
+        }
     }
 }
 
-@Composable
-private fun cardLines(check: CardCheck): Pair<Boolean, List<String>> = when (check) {
-    CardCheck.NotACard -> false to listOf(stringResource(R.string.card_other_code))
-    CardCheck.NotFound -> false to listOf(stringResource(R.string.card_not_found))
-    is CardCheck.DetailsDiffer -> false to listOf(stringResource(R.string.card_differs, check.orderNo))
-    is CardCheck.NotVerified ->
-        false to listOf(stringResource(R.string.card_order, check.orderNo), faultText(check.fault))
-    is CardCheck.Matches -> {
-        val approval = check.type == EventType.APPROVED || check.type == EventType.APPROVED_REMOTELY
-        val signed = check.kid != null
-        (signed && approval) to listOfNotNull(
-            stringResource(R.string.card_matches, check.orderNo, date(check.time), shortCode(check.eventHash)),
-            stringResource(levelText(check.level)),
-            if (approval) null else stringResource(R.string.card_not_approval),
-            if (approval && !check.stands) stringResource(R.string.card_replaced) else null,
-            stringResource(R.string.card_compare_picture),
-        )
+private fun cardResult(context: Context, check: CardCheck): CardResult = with(context) {
+    when (check) {
+        CardCheck.NotACard -> notVerified(getString(R.string.card_other_code))
+        CardCheck.NotFound -> notVerified(getString(R.string.card_not_found))
+        is CardCheck.DetailsDiffer -> notVerified(getString(R.string.card_differs, check.orderNo))
+        is CardCheck.NotVerified -> notVerified(getString(R.string.card_order, check.orderNo), check.fault.text(this))
+        is CardCheck.Matches -> {
+            val approval = check.type == EventType.APPROVED || check.type == EventType.APPROVED_REMOTELY
+            val (heading, tone) = when {
+                check.kid == null || !approval -> R.string.card_not_verified to OlcTone.Negative
+                !check.stands -> R.string.card_signed_not_standing to OlcTone.Warning
+                else -> R.string.card_verified to OlcTone.Positive
+            }
+            val lines = listOfNotNull(
+                getString(R.string.card_matches, check.orderNo, date(check.time), shortCode(check.eventHash)),
+                getString(levelText(check.level)),
+                if (approval) null else getString(R.string.card_not_approval),
+                if (approval && !check.stands) getString(R.string.card_replaced) else null,
+                getString(R.string.card_compare_picture),
+            )
+            CardResult(heading, tone, lines)
+        }
     }
 }
 

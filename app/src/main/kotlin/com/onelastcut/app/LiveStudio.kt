@@ -99,6 +99,7 @@ internal fun LiveStudio(
     if (ticket == null && !creating) {
         StudioLanding({ if (!model.busy) creating = true }, model::practice, onLanguage) {
             if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            model.fault?.let { RecordFault(it) }
             model.error?.let { Text(stringResource(it), color = OlcColors.Negative) }
             if (model.orders.isEmpty()) {
                 Text(stringResource(R.string.live_first), style = MaterialTheme.typography.titleLarge)
@@ -424,7 +425,7 @@ internal fun LiveStudio(
                     }
                     if (step == LiveStep.DONE) Text(stringResource(R.string.live_pattern))
                     if (!ticket.practice && step in setOf(LiveStep.CHECK, LiveStep.DONE)) {
-                        SignedCardPanel(model.cards, ticket, shapes)
+                        SignedCardPanel(model.cards, ticket, shapes, model.checkSession to model.fault)
                     }
                 }
                 // The customer screens above took it.

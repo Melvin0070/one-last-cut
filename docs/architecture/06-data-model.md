@@ -37,7 +37,7 @@ erDiagram
 
 ### 2.2 `signing_key`
 
-`kid` (PK), `alias` (Keystore alias, `olc.approval.<n>`; debug builds `olc.approval.debug.<n>`), `spki` (public key, so verification needs no Keystore access), `securityLevel` (`STRONGBOX`, `TRUSTED_ENVIRONMENT`, `SOFTWARE`, `NONE`), `fallback` (why the key is not in StrongBox, as the phone reported it; NULL when it is), `createdMs`, `retiredMs`, `retiredBecause` (`KeyMissing` or `KeyInvalidated`). The table is in database version 3. No attestation is kept (decision 0031, proposed).
+`kid` (PK), `alias` (Keystore alias, `olc.approval.<n>`; debug builds `olc.approval.debug.<n>`), `spki` (public key, so verification needs no Keystore access), `securityLevel` (`STRONGBOX`, `TRUSTED_ENVIRONMENT`, `SOFTWARE`, `NONE`), `fallback` (why the key is not in StrongBox, as the phone reported it; NULL when it is), `createdMs`, `retiredMs`, `retiredBecause` (`KeyMissing`, `KeyInvalidated`, or why StrongBox could not sign). The table is in database version 3. No attestation is kept (decision 0031, proposed).
 
 ### 2.3 `table_survey` (immutable once written, except `active`)
 
@@ -223,13 +223,13 @@ Step 4: `signature` = ECDSA P-256 with SHA-256 over the same 324 body bytes, DER
 | Algorithm | EC, curve secp256r1; signature `SHA256withECDSA` |
 | Purposes | `PURPOSE_SIGN` only. Digest `SHA-256`. |
 | Auth | `setUserAuthenticationRequired(false)`: a tailor with chalk on their hands cannot be asked for a fingerprint per approval. The device lock still protects the phone. |
-| Hardware | Try `setIsStrongBoxBacked(true)`; on `StrongBoxUnavailableException` retry without. Read the achieved level from `KeyInfo.securityLevel` (API 31 and later, our minimum). |
+| Hardware | Try `setIsStrongBoxBacked(true)`; on `StrongBoxUnavailableException` retry without. If a StrongBox key is made but cannot sign, retire it and sign with one ordinary key; StrongBox is not tried again on this install. Read the achieved level from `KeyInfo.securityLevel` (API 31 and later, our minimum). |
 | Attestation | Not requested (decision 0031, proposed): nothing in the app checks it, and it would not show who holds the phone. |
 | Export | Non-exportable (private key never leaves the Keystore). The public key is copied to `signing_key.spki`. |
 
 **Phone without hardware-backed keys.** The level is recorded as `SOFTWARE` in `signing_key`, in the `keyLevel` field of each signed payload, and on the card ("signed with a software key; weaker protection"). Signing still works. If key generation fails outright, the approval (or any other signed event) still goes ahead with `kid` and `signature` absent and `keyLevel` `NONE`; verification returns `Ok` with the warning `UNSIGNED_APPROVAL`, and the card says "not signed on this phone". The studio does not start marking from an unsigned approval (decision 0031, proposed); the customer approves again once signing works.
 
-**Key loss.** Clearing app data or reinstalling deletes the key and the database together. If only the key is missing, old events still verify from `spki`; new approvals generate the next alias and a new `signing_key` row. A key that Android reports as invalidated, or whose signature does not verify against the stored `spki`, is replaced the same way.
+**Key loss.** Clearing app data or reinstalling deletes the key and the database together. If only the key is missing, old events still verify from `spki`; new approvals generate the next alias and a new `signing_key` row. A key that Android reports as invalidated, or whose signature does not verify against the stored `spki`, is replaced the same way. `spki` is trusted because it is in this database: whoever can write the database can replace it (08-privacy-security, "The approval record").
 
 **Verification** (`OrderStore.verify`). Quick mode runs 1 to 6 and 8; deep mode (settings, and before a card is called verified) adds 7.
 

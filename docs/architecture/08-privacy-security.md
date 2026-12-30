@@ -34,18 +34,22 @@ Images are saved in app-private storage. Exports go through a `FileProvider` URI
 
 ## The approval record
 
-The approval is the thing a shop pays for, so it must be hard to alter quietly.
+The approval is the thing a shop pays for, so altering it quietly must not be easy.
 
 - Each order keeps an append-only event list: captured, read, planned, approval shown, approved or refused, cut recorded, re-planned.
-- Each event stores the SHA-256 of its payload (photo bytes, plan JSON in canonical form, the image the customer was shown) and the hash of the previous event. Changing anything breaks the chain.
+- Each event stores the SHA-256 of its payload (photo bytes, plan JSON in canonical form, the image the customer was shown) and the hash of the previous event. Editing a stored step or document without recomputing the hashes after it breaks the chain, and recomputing them breaks the signature on the approval.
 - The approval event is signed with a device key held in the Android Keystore (non-exportable, hardware-backed where the phone supports it). The card names the key's protection level. An approval the phone could not sign says so and is not one to mark from.
 - The approval card and PDF print the short hash, the time and the app version, with a QR code of the full hash. The app can re-verify any card against its own record. A separate signature file, shared only when the shop chooses, holds the public key and the signed step, and no name, measurements or photo.
+
+**The main limit of "Signed".** Checking a record trusts the public key in `signing_key`, which is in the same app-private database as the record. Anyone who can write that database (a rooted phone, a modified build, a flaw in the app) can sign an altered record with a key of their own, put that key in the table, and the app will call it verified. So can anyone who can make the app's own Keystore key sign. The chain and signature catch an edit made without that, and damage. A key ID or approval code that the customer noted or got on a card before the change is the only outside check: a replaced key has another ID. The database's protection is Android's app sandbox and file encryption, not the signature.
+
+A signature file brings its own key, so anyone can make one that is consistent. The app says "Signature matches the key in this file" and whether that key is one of this phone's or unknown. It never calls the file verified.
 
 Limits, stated on the card's help screen and in the pitch: the time is the phone's clock, not a trusted timestamp; the record shows what was shown and tapped on that phone, not who tapped; it supports a shop's account of events and guarantees no legal outcome.
 
 ## Consent and customer rights
 
-- Before the first photo in an order the shop shows the customer a one-line notice in the app's language: what is photographed and noted, that it stays on the shop's phone, and that it can be deleted on request. A tick is recorded as an event.
+- Before the first photo in an order the shop shows the customer a one-line notice in the app's language: what is photographed and noted, that it stays on the shop's phone unless the shop shares an approval card, what such a card shows, that whoever gets it can keep it, and that the order can be deleted on request. The exact text is stored with the order; new wording gets a new notice version and leaves earlier orders as they were. A tick is recorded as an event.
 - Delete one order, or delete everything, from settings. Deletion removes files and database rows; exported cards the shop already shared are outside the app's reach, and the screen says so.
 - Retention: the app suggests clearing orders older than a period the shop chooses (default 12 months).
 
@@ -54,7 +58,7 @@ Limits, stated on the card's help screen and in the pitch: the time is the phone
 | Threat | Mitigation | Residual |
 |---|---|---|
 | Lost or stolen phone | Data is in app-private storage under Android file-based encryption and the device lock | A phone with no lock screen is exposed; the app warns once |
-| Shop edits a plan after approval | Hash chain and Keystore signature make edits detectable | A shop can delete an order entirely; the customer's shared card remains |
+| Shop edits a plan after approval | Hash chain and Keystore signature make edits through the app detectable | Someone who can write the app's database can replace the key as well as the record (see "The main limit of Signed"). A shop can delete an order entirely; the customer's shared card remains |
 | Clock set back before an approval | None in an offline app | Stated limit |
 | Tampered or swapped model file | SHA-256 of every bundled model checked at load; mismatch disables the AI path and falls back to CLASSIC reading (manual remains available) | None significant |
 | Another app reading exports | One-time URI grants; nothing written to shared storage | The receiving app's own behaviour |

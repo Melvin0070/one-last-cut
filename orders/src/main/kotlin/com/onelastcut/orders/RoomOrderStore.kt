@@ -58,6 +58,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+private const val STRONGBOX_CANNOT_SIGN = "StrongBox could not sign"
 internal const val ORDER_STORE_DATABASE_FILE = "olc-orders.db"
 
 /**
@@ -258,8 +259,17 @@ class RoomOrderStore internal constructor(
         val seq = approvalSeq(orderId, history) ?: return@withLock ApprovalCheck.None
         val step = history[seq]
         val kid = step.event.kid ?: return@withLock ApprovalCheck.Unsigned(seq)
-        ApprovalCheck.Signed(seq, step.event.eventHash, kid, checkNotNull(step.payload.keyLevel))
+        val fallback = dao.keys().firstOrNull { it.kid == kid.value }?.fallback
+        ApprovalCheck.Signed(seq, step.event.eventHash, kid, checkNotNull(step.payload.keyLevel), fallback)
     }
+
+    /** The key the next signed step will use, or null before the first one and after one is lost for good. */
+    suspend fun signingKey(): SigningKey? = dao.keys().firstOrNull { it.retiredMs == null }
+        ?.let { SigningKey(KeyId(it.kid), KeyLevel.valueOf(it.securityLevel), it.fallback) }
+
+    /** True when this phone made the key that signed the file. The whole key is compared, not its short id. */
+    suspend fun isOwnKey(proof: ProofCheck.Valid): Boolean =
+        dao.keys().any { it.spki.contentEquals(proof.spki.value) }
 
     private fun approvalSeq(orderId: OrderId, history: List<Stored>): Int? {
         val replay = replayOrder(orderId, history.map { ReplayInput(it.event, it.payload) })
@@ -441,7 +451,10 @@ class RoomOrderStore internal constructor(
         return Composed(row, body, stored)
     }
 
-    /** Signed with the current key, or with one new key if that has gone. Otherwise unsigned, and it says so. */
+    /**
+     * Signed with the current key, or with one new key if that has gone or sits in a StrongBox that will not sign.
+     * Otherwise unsigned, and it says so. An ordinary key that fails is kept, since the next attempt may work.
+     */
     private suspend fun signed(
         id: OrderId,
         draft: EventDraft,
@@ -461,8 +474,15 @@ class RoomOrderStore internal constructor(
                 )
             }
             signingFault = signing.toString()
-            if (signing is Signing.Failed || replaced) break
-            dao.retireKey(key.kid, Clock.System.now().toEpochMilliseconds(), signing.toString())
+            val failed = signing as? Signing.Failed
+            // Only a key tried in StrongBox first has no fallback, so this happens once at most.
+            val strongBox = key.securityLevel == KeyLevel.STRONGBOX.name && key.fallback == null
+            val why = when {
+                failed == null -> if (replaced) break else signing.toString()
+                strongBox -> "$STRONGBOX_CANNOT_SIGN: ${failed.cause}"
+                else -> break
+            }
+            dao.retireKey(key.kid, Clock.System.now().toEpochMilliseconds(), why)
             replaced = true
             key = newKey()
         }
@@ -470,8 +490,10 @@ class RoomOrderStore internal constructor(
     }
 
     private suspend fun newKey(): SigningKeyRow? {
-        val number = dao.keys().size + 1
-        return when (val made = withContext(Dispatchers.IO) { keys.create(number) }) {
+        val known = dao.keys()
+        // A StrongBox that could not sign once is not trusted with another key.
+        val noStrongBox = known.mapNotNull { it.retiredBecause }.lastOrNull { it.startsWith(STRONGBOX_CANNOT_SIGN) }
+        return when (val made = withContext(Dispatchers.IO) { keys.create(known.size + 1, noStrongBox) }) {
             is KeyCreation.Failed -> {
                 signingFault = made.cause
                 null

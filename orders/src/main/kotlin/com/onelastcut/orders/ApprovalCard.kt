@@ -27,6 +27,9 @@ class IssuedCard(val code: CardCode, val doc: CardDoc)
 /** The code people read aloud and compare (06 §5): the first 12 characters of an event's hash. */
 fun shortCode(eventHash: Sha256): String = eventHash.hex.take(12).uppercase().chunked(4).joinToString("-")
 
+/** The key that signs now, for the run log. [fallback] is why it is not in StrongBox, or null when it is. */
+data class SigningKey(val kid: KeyId, val level: KeyLevel, val fallback: String?)
+
 /** Whether the order holds an approval that marking may rest on. Only [Signed] does. */
 sealed interface ApprovalCheck {
     data object None : ApprovalCheck
@@ -35,7 +38,14 @@ sealed interface ApprovalCheck {
     /** The record is whole, but this phone had no key to sign with, or the approval is from before it signed any. */
     data class Unsigned(val seq: Int) : ApprovalCheck
 
-    data class Signed(val seq: Int, val eventHash: Sha256, val kid: KeyId, val level: KeyLevel) : ApprovalCheck
+    /** [fallback] is why the key is not in StrongBox, or null when it is. */
+    data class Signed(
+        val seq: Int,
+        val eventHash: Sha256,
+        val kid: KeyId,
+        val level: KeyLevel,
+        val fallback: String?,
+    ) : ApprovalCheck
 }
 
 /** What this phone's record says about a scanned card. */

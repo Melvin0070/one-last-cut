@@ -8,7 +8,7 @@ import java.security.spec.ECGenParameterSpec
 
 /** A phone whose Keystore makes no keys. */
 internal object NoKeys : ApprovalKeys {
-    override fun create(number: Int) = KeyCreation.Failed("No keystore")
+    override fun create(number: Int, noStrongBox: String?) = KeyCreation.Failed("No keystore")
     override fun sign(alias: String, body: ByteArray): Signing = error("No key was made")
 }
 
@@ -16,17 +16,28 @@ internal object NoKeys : ApprovalKeys {
 internal class SoftwareKeys(
     private val level: KeyLevel = KeyLevel.TRUSTED_ENVIRONMENT,
     private val fallback: String? = "StrongBox unavailable",
+    private val ordinary: KeyLevel = KeyLevel.TRUSTED_ENVIRONMENT,
 ) : ApprovalKeys {
     val pairs = mutableMapOf<String, KeyPair>()
     var refuse: (alias: String) -> Signing? = { null }
 
-    override fun create(number: Int): KeyCreation {
+    override fun create(number: Int, noStrongBox: String?): KeyCreation {
         val pair = KeyPairGenerator.getInstance("EC").run {
             initialize(ECGenParameterSpec("secp256r1"))
             generateKeyPair()
         }
         pairs["key.$number"] = pair
-        return KeyCreation.Created("key.$number", pair.public.encoded, level, fallback)
+        return KeyCreation.Created(
+            "key.$number", pair.public.encoded,
+            if (noStrongBox ==
+                null
+            ) {
+                level
+            } else {
+                ordinary
+            },
+            noStrongBox ?: fallback,
+        )
     }
 
     override fun sign(alias: String, body: ByteArray): Signing {

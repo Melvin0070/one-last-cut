@@ -17,6 +17,7 @@ import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.FlawId
 import com.onelastcut.core.model.FlawPhase
 import com.onelastcut.core.model.FlawSource
+import com.onelastcut.core.model.KeyLevel
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderSummary
@@ -31,9 +32,11 @@ import com.onelastcut.core.model.StoredDoc
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.VerdictKind
+import com.onelastcut.orders.ApprovalCheck
 import com.onelastcut.orders.DurableRunLog
 import com.onelastcut.orders.RecordedEvent
 import com.onelastcut.orders.RoomOrderStore
+import com.onelastcut.orders.SigningKey
 import com.onelastcut.orders.canonicalDocument
 import com.onelastcut.orders.openOrderStore
 import com.onelastcut.orders.openRunLog
@@ -84,7 +87,7 @@ internal class StudioStore(
     private val files: TicketFiles,
     private val notice: () -> StudioNotice,
 ) {
-    val cards = ApprovalCards(store, filesDir)
+    val cards = ApprovalCards(store, filesDir) { rebuild(store.order(it).first()).approved != null }
 
     @Serializable
     private data class Draft(
@@ -136,8 +139,8 @@ internal class StudioStore(
     }
 
     /** Null when every step, hash, signature and stored document of the order still matches what was recorded. */
-    suspend fun problem(id: String): Int? = withContext(Dispatchers.IO) {
-        (store.verify(OrderId(id), deep = true) as? ChainStatus.Broken)?.problem()
+    suspend fun fault(id: String): ChainStatus.Broken? = withContext(Dispatchers.IO) {
+        store.verify(OrderId(id), deep = true) as? ChainStatus.Broken
     }
 
     /** The store names the order, so the returned ticket has a different id. */
@@ -172,7 +175,9 @@ internal class StudioStore(
             LiveStep.CHECK -> if (have.approved != null) emptyList() else listOf<OrderStep>({ approval(it, next) })
             LiveStep.MARK, LiveStep.DONE -> listOf<OrderStep>({ marking(next) })
         }
+        val key = store.signingKey()
         val after = write(id, history, steps)
+        logKey(id, key, approving = have.approved == null && next.step == LiveStep.CHECK)
         val atLayouts = next.step == LiveStep.LAYOUT && project(next.id, next.reference, after).step != LiveStep.LAYOUT
         if (next.step < LiveStep.LAYOUT || atLayouts) {
             putDraft(next, after.last().event.seq)
@@ -192,6 +197,17 @@ internal class StudioStore(
         runLog.deleteAll()
         files.deleteEverything()
         store.deleteAll()
+    }
+
+    /** Records a new key that is not in StrongBox, whichever step made it, and an approval left unsigned. */
+    private suspend fun logKey(id: OrderId, before: SigningKey?, approving: Boolean) {
+        val key = store.signingKey()
+        if (key?.fallback != null && key.kid != before?.kid) {
+            runLog.record(LogEntry.ApprovalKey(Clock.System.now(), id, null, key.kid, key.level, key.fallback))
+        }
+        if (approving && store.approval(id) is ApprovalCheck.Unsigned) {
+            runLog.record(LogEntry.ApprovalKey(Clock.System.now(), id, null, null, KeyLevel.NONE, store.signingFault))
+        }
     }
 
     /** Records where a cloth size came from, a scan that gave none, or a move to the tape. */
@@ -530,7 +546,7 @@ internal class StudioStore(
     private fun Um.inches() = BigDecimal(value).divide(UM_PER_INCH).stripTrailingZeros().toPlainString()
 
     companion object {
-        private const val NOTICE_VERSION = 1
+        private const val NOTICE_VERSION = 2
         private const val ENGINE = "studio-1"
         private const val SHORT_ID = 8
         private val AS_ORDERED = VariantId("as_ordered")

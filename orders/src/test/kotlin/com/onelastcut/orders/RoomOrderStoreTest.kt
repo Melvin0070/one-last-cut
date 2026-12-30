@@ -290,7 +290,7 @@ class RoomOrderStoreTest {
         assertEquals("cd448e66c4570a4d06cd362c87bbdde32340287e8648cf5179c7aee0b2ed5e4d", sha256(bytes).hex)
         assertEquals("CD44-8E66-C457", shortCode(sha256(bytes)))
         val keys = SoftwareKeys()
-        val key = assertIs<KeyCreation.Created>(keys.create(1))
+        val key = assertIs<KeyCreation.Created>(keys.create(1, null))
         val signature = assertIs<Signing.Signed>(keys.sign(key.alias, bytes)).der
         assertTrue(signatureMatches(key.spki, bytes, signature))
         assertFalse(signatureMatches(key.spki, bytes + 0, signature))
@@ -378,6 +378,36 @@ class RoomOrderStoreTest {
             assertNull(s.signingFault)
         }
         assertEquals(1, column("SELECT kid FROM signing_key") { it.getString(0) }.size)
+    }
+
+    @Test
+    fun `a StrongBox key that cannot sign is replaced once by an ordinary one`() {
+        val phone = SoftwareKeys(KeyLevel.STRONGBOX, fallback = null)
+        phone.refuse = { alias -> Signing.Failed("no such device").takeIf { alias == "key.1" } }
+        keys = phone
+        withStore { s ->
+            val signed = assertIs<ApprovalCheck.Signed>(s.approval(s.approve().first))
+            assertEquals(KeyLevel.TRUSTED_ENVIRONMENT, signed.level)
+            assertEquals("StrongBox could not sign: no such device", signed.fallback)
+            assertEquals(SigningKey(signed.kid, signed.level, signed.fallback), s.signingKey())
+            assertNull(s.signingFault)
+            // The ordinary key goes missing: StrongBox is not tried again.
+            phone.pairs.remove("key.2")
+            val next = assertIs<ApprovalCheck.Signed>(s.approval(s.approve().first))
+            assertEquals(KeyLevel.TRUSTED_ENVIRONMENT to signed.fallback, next.level to next.fallback)
+        }
+    }
+
+    @Test
+    fun `an approval is unsigned only after the ordinary key fails as well`() {
+        val phone = SoftwareKeys(KeyLevel.STRONGBOX, fallback = null)
+        phone.refuse = { Signing.Failed("dead") }
+        keys = phone
+        withStore { s ->
+            repeat(2) { assertIs<ApprovalCheck.Unsigned>(s.approval(s.approve().first)) }
+            assertTrue("dead" in assertNotNull(s.signingFault))
+        }
+        assertEquals(setOf("key.1", "key.2"), phone.pairs.keys)
     }
 
     /** Edits a step and every hash after it, as someone with the database but not the key would. */
@@ -478,6 +508,7 @@ class RoomOrderStoreTest {
             assertEquals(approval.event.eventHash to approval.event.kid, valid.eventHash to valid.kid)
             val approved = assertIs<Payload.Approved>(s.payload(id, approval.event.seq))
             assertEquals(approved.chosenLayoutHash, valid.layoutHash)
+            assertTrue(s.isOwnKey(valid))
             file.decodeToString()
         }
         fun fault(from: String, to: String): ProofFault {
@@ -486,11 +517,41 @@ class RoomOrderStoreTest {
         }
         assertEquals(ProofFault.PAYLOAD, fault("joinAcknowledged\\\":false", "joinAcknowledged\\\":true"))
         assertEquals(ProofFault.SIGNATURE, fault("\\\"seq\\\":7", "\\\"seq\\\":8"))
-        val other = assertIs<KeyCreation.Created>(SoftwareKeys().create(1)).spki
+        val other = assertIs<KeyCreation.Created>(SoftwareKeys().create(1, null)).spki
         val spki = file.substringAfter("\"spki\":\"").substringBefore('"')
         assertEquals(ProofFault.KEY_ID, fault(spki, java.util.Base64.getEncoder().encodeToString(other)))
-        for (text in listOf("", "{}", "[1]", "photo")) {
+        val short = file.replace(Regex("""\\"ph\\":\\"[0-9a-f]+"""), """\\\\"ph\\\\":\\\\"00""")
+        assertTrue(short != file)
+        for (text in listOf("", "{}", "[1]", "photo", short)) {
             assertEquals(ProofCheck.NotAProof, checkProof(text.toByteArray()))
+        }
+    }
+
+    /** What anyone with a key of their own can write. */
+    private fun forged(body: ByteArray, payload: ByteArray): ByteArray {
+        val phone = SoftwareKeys()
+        val key = assertIs<KeyCreation.Created>(phone.create(1, null))
+        val named = EventCodec.encodeBody(
+            assertNotNull(EventCodec.decodeBody(body)).copy(kid = keyId(key.spki), payloadHash = sha256(payload)),
+        )
+        val signature = assertIs<Signing.Signed>(phone.sign(key.alias, named)).der
+        return writeProof(keyId(key.spki), key.spki, named, payload, signature)
+    }
+
+    @Test
+    fun `a file signed by another key is not this phone's, and a signed step that is no approval is refused`() {
+        keys = SoftwareKeys()
+        val (id, approval) = withStore { it.approve() }
+        val rows = column("SELECT body, payload FROM store_event WHERE orderId = '${id.value}' ORDER BY seq") {
+            it.getBlob(0) to it.getBlob(1)
+        }
+        withStore { s ->
+            val (body, payload) = rows[approval.event.seq]
+            assertFalse(s.isOwnKey(assertIs<ProofCheck.Valid>(checkProof(forged(body, payload)))))
+        }
+        for ((body, payload) in rows.dropLast(1)) {
+            val fault = assertIs<ProofCheck.Invalid>(checkProof(forged(body, payload))).fault
+            assertEquals(ProofFault.NOT_AN_APPROVAL, fault)
         }
     }
 
