@@ -31,7 +31,8 @@ internal data class CardFacts(
     val imageHash: Sha256,
 )
 
-/** One A5 page, as a picture or a PDF. The drawing is the one the customer was shown, from the order's record. */
+/** One A5 page, as a picture or a PDF. The drawing is the recorded plan of the approved layout,
+ * not the customer's own view, which may lay the same pieces on the photo. */
 internal class SignedCard(
     private val facts: CardFacts,
     private val terms: List<String>,
