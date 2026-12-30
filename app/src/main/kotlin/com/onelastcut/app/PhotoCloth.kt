@@ -72,7 +72,15 @@ internal data class ScannedOutline(
 internal data class PhotoCloth(val outline: ScannedOutline?, val avoid: List<PhotoArea>)
 
 /** Why the cloth on screen cannot be confirmed yet. */
-internal enum class ClothBlock { UNANSWERED, DAMAGE_NOT_PLACED, BOX_NOT_CONFIRMED, SIZE_DIFFERS, SCAN_OUTDATED }
+internal enum class ClothBlock {
+    UNANSWERED,
+    DAMAGE_NOT_PLACED,
+    BOX_NOT_CONFIRMED,
+    SIZE_DIFFERS,
+    SCAN_OUTDATED,
+    MODEL_DISAGREES,
+    TAPE_DIFFERS,
+}
 
 /** True while the sizes are still the photo's own, so what it says about places on the cloth holds. */
 private fun ClothScan.placedOn(input: TapeInput) = origin != null && applyTo(input) == input
@@ -89,7 +97,7 @@ internal fun ClothScan.block(input: TapeInput): ClothBlock? = when {
     outline != null && !placedOn(input) -> ClothBlock.SIZE_DIFFERS
     skipped.any { it.answer == null } -> ClothBlock.UNANSWERED
     needsBox(input) && input.flaw == null -> ClothBlock.DAMAGE_NOT_PLACED
-    else -> null
+    else -> checkBlock(input)
 }
 
 /** [block], and the tailor's word that the box covers every damaged opening. A changed box has to be confirmed again. */

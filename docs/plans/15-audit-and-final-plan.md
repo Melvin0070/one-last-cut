@@ -116,7 +116,7 @@ All of this was tested on drawn scenes. None of it is phone evidence.
 | W11 | Customer approval screen rewrite: option board with previews on the customer's own cloth | `app` |
 | W12 | Performance pass: traces, frame timing, thermal step-down that fires, idle release | `ml`, `app` |
 
-**W7, status 28 Dec 2026.** The code runs the exported MobileSAM pair end to end on a laptop CPU, and the studio shows the AI, colour and tape readings side by side (proposed decision 0030). Tested on drawn scenes only. Still open, and only people can close them: approving the model, making the reference from the team's own cloth ([slot](../../tools/models/README.md#open-the-reference-from-the-teams-own-cloth)), and the first run on a phone ([steps](../../ml/README.md#installing-a-mobilesam-pair-for-a-test)).
+**W7, status 30 Dec 2026.** The code runs the exported MobileSAM pair end to end on a laptop CPU. In the studio it cross-checks the colour reading and holds the cloth when the two disagree; it is never the outline (proposed decision 0030). Tested on drawn scenes only. Still open, and only people can close them: approving the model, making the reference from the team's own cloth ([slot](../../tools/models/README.md#open-the-reference-from-the-teams-own-cloth)), and the first run on a phone ([steps](../../ml/README.md#installing-a-mobilesam-pair-for-a-test)).
 
 ### Wave 3: finish
 

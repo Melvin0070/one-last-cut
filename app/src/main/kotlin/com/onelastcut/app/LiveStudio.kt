@@ -232,7 +232,9 @@ internal fun LiveStudio(
                 }
                 LiveStep.CLOTH -> {
                     val scan = ticket.scan
-                    ScanImage(model.preview, scan?.corners.orEmpty(), scan?.skipped.orEmpty())
+                    ScanImage(
+                        model.preview, scan?.corners.orEmpty(), scan?.skipped.orEmpty(), scan?.check?.places.orEmpty(),
+                    )
                     if (scan?.grain != null) {
                         val size = if (scan.outline != null) R.string.live_audited else R.string.live_estimate
                         Text(stringResource(size, scan.grain, scan.width.toString()))
@@ -249,6 +251,12 @@ internal fun LiveStudio(
                     ClothOpenings(scan?.skipped.orEmpty(), !blocked) { index, answer ->
                         confirmed = false
                         model.answer(index, answer)
+                    }
+                    scan?.check?.let { check ->
+                        ClothCheckCard(check, scan.checkBlock(input) != null, !blocked, model::back) {
+                            confirmed = false
+                            model.answerCheck(it)
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Dimension(stringResource(R.string.live_grain), input.length, Modifier.weight(1f)) {

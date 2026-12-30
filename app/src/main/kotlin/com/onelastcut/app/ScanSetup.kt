@@ -21,7 +21,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -40,7 +42,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ScanImage(photo: Bitmap?, corners: List<ImageFraction>, gaps: List<ScanGap> = emptyList()) {
+internal fun ScanImage(
+    photo: Bitmap?,
+    corners: List<ImageFraction>,
+    gaps: List<ScanGap> = emptyList(),
+    doubts: List<CheckedPlace> = emptyList(),
+) {
     if (photo == null) return
     val digits = rememberTextMeasurer()
     val digitStyle = MaterialTheme.typography.labelLarge.copy(color = Color.White)
@@ -68,6 +75,21 @@ internal fun ScanImage(photo: Bitmap?, corners: List<ImageFraction>, gaps: List<
                 val label = digits.measure("${index + 1}", digitStyle)
                 val at = ring[1] + Offset(10.dp.toPx(), -10.dp.toPx())
                 drawCircle(color, 10.dp.toPx(), at)
+                drawText(label, topLeft = at - Offset(label.size.width / 2f, label.size.height / 2f))
+            }
+            // Dashed blue with a square number, so that they are not taken for the openings above.
+            val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+            for ((index, place) in doubts.withIndex()) {
+                if (place.corners.size != 4) continue
+                val ring = place.corners.map { it.shown() }
+                for ((i, point) in ring.withIndex()) {
+                    drawLine(Color.White, point, ring[(i + 1) % 4], 4.dp.toPx())
+                    drawLine(OlcColors.Sky, point, ring[(i + 1) % 4], 3.dp.toPx(), pathEffect = dash)
+                }
+                val label = digits.measure("${index + 1}", digitStyle)
+                val at = (ring[0] + ring[2]) / 2f
+                val half = 9.dp.toPx()
+                drawRect(OlcColors.Sky, at - Offset(half, half), Size(2 * half, 2 * half))
                 drawText(label, topLeft = at - Offset(label.size.width / 2f, label.size.height / 2f))
             }
         },

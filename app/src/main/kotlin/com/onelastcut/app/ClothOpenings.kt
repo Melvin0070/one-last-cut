@@ -66,13 +66,15 @@ internal fun ClothBlockNote(block: ClothBlock, onPhotoSizes: () -> Unit, onDropP
         ClothBlock.UNANSWERED -> R.string.opening_unanswered
         ClothBlock.DAMAGE_NOT_PLACED -> R.string.opening_not_placed
         ClothBlock.SCAN_OUTDATED -> R.string.scan_outdated
+        ClothBlock.MODEL_DISAGREES -> R.string.check_unanswered
+        ClothBlock.TAPE_DIFFERS -> R.string.check_tape_differs
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(text), color = OlcColors.Warning)
         if (block == ClothBlock.SIZE_DIFFERS) {
             SecondaryAction(onPhotoSizes, enabled) { Text(stringResource(R.string.scan_photo_sizes)) }
         }
-        if (block == ClothBlock.SIZE_DIFFERS || block == ClothBlock.SCAN_OUTDATED) {
+        if (block in setOf(ClothBlock.SIZE_DIFFERS, ClothBlock.SCAN_OUTDATED, ClothBlock.TAPE_DIFFERS)) {
             SecondaryAction(onDropPhoto, enabled) { Text(stringResource(R.string.scan_drop_photo)) }
         }
     }

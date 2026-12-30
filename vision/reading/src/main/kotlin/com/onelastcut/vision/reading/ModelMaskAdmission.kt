@@ -83,8 +83,8 @@ object ModelMaskAdmission {
      * Supply the complete ordered set (one through four decoder masks) for this prompt and grid.
      * Keep the list stable for this call. No candidate is returned if any input is invalid.
      * Stability counts the entire supplied raster. A candidate with foreground outside the box cannot be chosen: it is
-     * never clipped to fit. It may still be the truer one, so the caller has to check the photo for cloth outside the
-     * proposal, as [ModelClothSegmenter] does.
+     * never clipped to fit. It may still be the truer one, so the caller must not plan on the proposal, but compare it
+     * with another reading, as [ClothCrossCheck] does.
      * For exact score ties the earlier candidate wins.
      */
     fun select(

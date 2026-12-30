@@ -76,11 +76,14 @@ internal data class ClothScan(
     val cause: String? = null,
     /** The hand-drawn box the tailor confirmed as covering every damaged opening. */
     val boxed: FlawBox? = null,
+    /** The model's second look. Null when colour traced no cloth, and in scans saved before there was one. */
+    val check: ClothCheck? = null,
 ) {
     /** Turns corners found on the unrotated still to match the preview, which is rotated clockwise by [degrees]. */
     fun turned(degrees: Int) = copy(
         corners = corners.map { it.turned(degrees) },
         skipped = skipped.map { gap -> gap.copy(corners = gap.corners.map { it.turned(degrees) }) },
+        check = check?.turned(degrees),
     )
 
     fun applyTo(
@@ -91,8 +94,16 @@ internal data class ClothScan(
 // The fallback where a photo cannot be audited (no lens data, no marker detector) or has no table. Always labelled
 // an estimate, and never used after an audit refused the photo (decision 0028).
 internal object ClothScanner {
-    fun read(photo: Bitmap, table: ScanTable?): ClothScan = try {
-        estimate(photo, table)
+    fun read(photo: Bitmap, table: ScanTable?): ClothScan = look(photo, table) {}
+
+    suspend fun read(photo: Bitmap, table: ScanTable?, checker: ClothChecker): ClothScan {
+        var view: CheckedView? = null
+        val scan = look(photo, table) { view = it }
+        return view?.takeIf { scan.grain != null }?.let { scan.copy(check = checker.check(it)) } ?: scan
+    }
+
+    private fun look(photo: Bitmap, table: ScanTable?, seen: (CheckedView) -> Unit): ClothScan = try {
+        estimate(photo, table, seen)
     } catch (_: RuntimeException) {
         ClothScan("Scanner unavailable. Enter tape measurements.")
     }
@@ -112,7 +123,7 @@ internal object ClothScanner {
         return points.indices.map { ScanPoint(xy[2 * it].toDouble(), xy[2 * it + 1].toDouble()) }
     }
 
-    private fun estimate(photo: Bitmap, table: ScanTable?): ClothScan {
+    private fun estimate(photo: Bitmap, table: ScanTable?, seen: (CheckedView) -> Unit): ClothScan {
         fun frame() = KitCorners(photo.width, photo.height) { y, row ->
             photo.getPixels(row, 0, photo.width, 0, y, photo.width, 1)
         }
@@ -189,14 +200,13 @@ internal object ClothScanner {
         fun onPhoto(points: List<ScanPoint>) = project(points.map { ScanPoint(left + it.x, far - it.y) }, inverse)
             .map { ImageFraction(it.x / photo.width, it.y / photo.height) }
         val gaps = shape.gaps(::onPhoto)
+        seen(CheckedView(w, height, rgb, shape, ::onPhoto))
         val box = rectangularBounds(shape) ?: return ClothScan(SCAN_HOLES, skipped = gaps)
         return ClothScan(
             "Camera estimate", onPhoto(box), (box[1].x - box[0].x).toInt(), (box[2].y - box[1].y).toInt(), table,
             skipped = gaps, origin = box[0].um(),
         )
     }
-
-    private fun availableHeap() = Runtime.getRuntime().run { maxMemory() - totalMemory() + freeMemory() }
 
     private fun distance(a: ScanPoint, b: ScanPoint) = hypot(a.x - b.x, a.y - b.y)
 

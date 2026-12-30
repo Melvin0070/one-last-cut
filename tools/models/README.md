@@ -72,7 +72,7 @@ The self-test compares all four candidates. Whether the weakest candidate is sta
 
 ## Run a pair through the app's own reader on a laptop
 
-`LocalModelPairTest` in `:vision:reading` runs the app's folder check, self-test, preprocessing, prompts, mask choice, opening search and uncertainty on the drawn scenes in `testdata/scenes`. Only the interpreter differs: `serve_model.py` runs the same `.tflite` on the laptop's CPU, because LiteRT's Android library has no laptop build. The test does not exist for an ordinary build or in CI. Gradle includes it only when both properties are set:
+`LocalModelPairTest` in `:vision:reading` runs the app's folder check, self-test, preprocessing, prompts, mask choice and comparison with the colour reading on the drawn scenes in `testdata/scenes`. Only the interpreter differs: `serve_model.py` runs the same `.tflite` on the laptop's CPU, because LiteRT's Android library has no laptop build. The test does not exist for an ordinary build or in CI. Gradle includes it only when both properties are set:
 
 ```sh
 ./gradlew :vision:reading:testDebugUnitTest --tests '*LocalModelPairTest*' \
@@ -83,14 +83,12 @@ The folder holds the export's three files and the reference tensors together, as
 
 Result on 30 Dec 2026, unapproved export of 25 Dec, reference from a drawn pattern, Mac laptop. **These are synthetic scenes. They are not evidence about cloth, a camera or a phone.**
 
-| Scene | Reading | IoU with the drawn cloth | Edge off by at most | States | Cut-outs found |
+| Scene | Outcome | Tolerance | Model's edge beyond colour's, at most | Model's edge short of colour's, at most: left, right, top, bottom | Time |
 |---|---|---|---|---|---|
-| `classic-clean-seed12` | AI | **refused**: 0.75 mm² of colour over 6.5 mm outside the edge | | | |
-| | Colour | 0.9942 | 2.03 mm | ±2.5 mm | 2 of 2 |
-| `classic-default-seed12` | AI | **refused**: 2.0 mm² of colour over 6.5 mm outside the edge | | | |
-| | Colour | 0.9937 | 2.00 mm | ±2.5 mm | 2 of 2 |
+| `classic-clean-seed12` | Agrees | 9.0 mm | 1.0 mm | 3.2, 6.0, 5.7, 3.2 mm | 0.8 s |
+| `classic-default-seed12` | Agrees | 9.0 mm | 1.0 mm | 2.7, 5.4, 5.7, 2.5 mm | 0.6 s |
 
-The colour check refuses both (decision 0030, point 5). The outlines it refused had an IoU of 0.9936 and 0.9945, and were off by up to 4.72 and 4.61 mm against a stated ±6.5 mm. The colour in question is faint, 10 to 15 from the mat's, and reaches 7.0 and 7.25 mm from the AI edge. The test passes on this refusal and prints it; any other refusal fails it.
+The tolerance is the sum of the two stated uncertainties, 6.5 and 2.5 mm (decision 0030), and was not set from these scenes. Both would agree at 6.5 mm too, the first by only 0.5 mm. Colour alone has an IoU of 0.9942 and 0.9937 with the drawn cloth, an edge off by up to 2.03 and 2.00 mm, and finds both cut-outs. The test prints the outcome and fails only when the model gave none.
 
 ## Open: the reference from the team's own cloth
 

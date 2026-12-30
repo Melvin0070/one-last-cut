@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="check_title">AI से दोबारा जाँच · परीक्षण मॉडल, मंज़ूर नहीं</string>
+    <string name="check_agrees">AI का किनारा और रंग से मिला किनारा एक-दूसरे से %1$.1f मिमी के अंदर हैं।</string>
+    <string name="check_changes_nothing">नाप रंग से मिली पहचान का ही है। इस जाँच से वह ज़्यादा पक्का नहीं होता।</string>
+    <string name="check_disagrees">AI को कपड़ा अलग दिख रहा है। नंबर वाली टूटी रेखाओं की जगहें कपड़े से मिलाएँ। किनारे लेआउट के हिसाब से हैं, जहाँ ताना दाईं ओर जाता है।</string>
+    <string name="check_beyond">%1$d. %2$s: AI %3$.0f मिमी तक ज़्यादा कपड़ा मान रहा है।</string>
+    <string name="check_short">%1$d. %2$s: यहाँ गिने गए कपड़े में से AI %3$.0f मिमी तक छोड़ रहा है।</string>
+    <string name="check_opening">%1$d. %2$s के पास: AI को एक खुली जगह दिख रही है जो रंग से नहीं मिली, %3$.0f मिमी गहरी।</string>
+    <string name="check_left">बायाँ किनारा</string>
+    <string name="check_right">दायाँ किनारा</string>
+    <string name="check_top">ऊपर का किनारा</string>
+    <string name="check_bottom">नीचे का किनारा</string>
+    <string name="check_retake">फ़ोटो फिर लें</string>
+    <string name="check_measure">या हर नंबर वाली जगह से होकर कपड़े को टेप से नापें।</string>
+    <string name="check_use_tape">मेरे टेप से मिलाएँ</string>
+    <string name="check_looked">मैंने कपड़ा देख लिया। दिखाया गया नाप सही है।</string>
+    <string name="check_unanswered">आगे बढ़ने के लिए AI की जाँच का जवाब दें।</string>
+    <string name="check_tape_differs">आपके टेप का नाप और दिखाया गया नाप नहीं मिलते। फ़ोटो फिर लें या सिर्फ़ टेप से नापें।</string>
+    <string name="check_time">इस फ़ोन पर %1$.1f सेकंड · %2$s</string>
+    <string name="check_none">रंग से मिले नाप की दोबारा जाँच नहीं हुई। आप आगे बढ़ सकते हैं।</string>
+    <string name="check_not_in_build">ऐप के इस संस्करण में AI मॉडल नहीं है।</string>
+    <string name="check_not_installed">इस फ़ोन पर कोई AI मॉडल नहीं है।</string>
+    <string name="check_refused_files">फ़ोन पर रखा AI मॉडल ऐप से मेल नहीं खाता, इसलिए उसका इस्तेमाल नहीं हुआ।</string>
+    <string name="check_self_test">AI मॉडल इस फ़ोन पर अपनी जाँच में सही नहीं निकला, इसलिए उसका इस्तेमाल नहीं हुआ।</string>
+    <string name="check_low_memory">AI मॉडल के लिए फ़ोन में खाली मेमोरी कम है।</string>
+    <string name="check_run_failed">AI मॉडल नहीं चला।</string>
+    <string name="check_no_outline">AI मॉडल को इस कपड़े का साफ़ किनारा नहीं मिला।</string>
+    <string name="check_answered">आपने इसका जवाब दे दिया है।</string>
+</resources>

@@ -204,12 +204,21 @@ internal object AuditedScanner {
         shot: ShotRecord,
         table: ScanTable,
         audit: PhotoAudit = StillAudit,
+        checker: ClothChecker = ClothChecker(),
     ): ClothScan = withContext(Dispatchers.Default) {
         val survey = table.survey() ?: return@withContext ClothScan(SCAN_RANGE)
         try {
             when (val result = audit.audit(folder, photo, shot, survey)) {
                 is AuditedPhoto.No -> ClothScan(SCAN_REFUSED, basis = ScanBasis.AUDITED, refusal = result.refusal)
-                is AuditedPhoto.Yes -> measure(result, survey, table, checkNotNull(shot.meta)).turned(photo.rotation)
+                is AuditedPhoto.Yes -> {
+                    var view: CheckedView? = null
+                    val scan = measure(result, survey, table, checkNotNull(shot.meta)) { view = it }
+                    (
+                        view?.takeIf {
+                            scan.grain != null
+                        }?.let { scan.copy(check = checker.check(it)) } ?: scan
+                        ).turned(photo.rotation)
+                }
             }
         } catch (_: OutOfMemoryError) {
             ClothScan(SCAN_LOW_MEMORY)
@@ -237,7 +246,12 @@ internal object AuditedScanner {
         }
     }
 
-    private fun trace(photo: AuditedPhoto.Yes, survey: TableSurvey, meta: CaptureMeta): ClothTrace {
+    private fun trace(
+        photo: AuditedPhoto.Yes,
+        survey: TableSurvey,
+        meta: CaptureMeta,
+        seen: (CheckedView) -> Unit = {},
+    ): ClothTrace {
         fun refuse(message: String) = ClothTrace.Refused(ClothScan(message))
         val raster = photo.raster
         val region = ClothRegion.of(survey.tagPositions) ?: return refuse(SCAN_RANGE)
@@ -276,6 +290,7 @@ internal object AuditedScanner {
         if (shape.skipped.size > MAX_GAPS) return refuse(SCAN_GAPS)
         fun onPhoto(points: List<ScanPoint>) = photoPoints(photo.plan.imageToTable, points.map(::onTable))
             ?.map { ImageFraction((it.x + 0.5) / meta.widthPx, (it.y + 0.5) / meta.heightPx) }
+        seen(CheckedView(w, h, rgb, shape, ::onPhoto))
         return ClothTrace.Traced(shape, shape.gaps(::onPhoto), ::onPhoto)
     }
 
@@ -284,8 +299,9 @@ internal object AuditedScanner {
         survey: TableSurvey,
         table: ScanTable,
         meta: CaptureMeta,
+        seen: (CheckedView) -> Unit,
     ): ClothScan {
-        val traced = when (val result = trace(photo, survey, meta)) {
+        val traced = when (val result = trace(photo, survey, meta, seen)) {
             is ClothTrace.Refused -> return result.scan
             is ClothTrace.Traced -> result
         }

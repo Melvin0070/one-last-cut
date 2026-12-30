@@ -37,11 +37,11 @@ This shows the adapter and the chain work together. It says nothing about the iQ
 
 ## Installing a MobileSAM pair for a test
 
-**Nothing is approved. Whatever is installed this way is shown as "Test model, not approved".** See proposed decision 0030.
+**Nothing is approved. Whatever is installed this way is shown as "test model, not approved".** See proposed decision 0030.
 
-`openModelFolder` opens `/data/data/com.onelastcut.app/no_backup/models/mobilesam`. It answers *not in this build*, *missing*, *refused* with the reason, or *ready*. It refuses a manifest whose image layout, normalisation, prompt labels or slots, candidate order, tensor names or shapes differ from `MobileSamAbi`, and a reference made for other files. Each file's SHA-256 is compared with the manifest before it is loaded, and the self-test runs before the first reading. The pair is opened for each photo and closed after it. The CPU is the only backend asked for.
+`openModelFolder` opens `/data/data/com.onelastcut.app/no_backup/models/mobilesam`. It answers *not in this build*, *missing*, *refused* with the reason, or *ready*. It refuses a manifest whose image layout, normalisation, prompt labels or slots, candidate order, tensor names or shapes differ from `MobileSamAbi`, and a reference made for other files. Each file's SHA-256 is compared with the manifest before it is loaded, and the self-test runs before the first check. The pair is opened for each photo and closed after it. The CPU is the only backend asked for.
 
-A pair that loads can still give no reading. The outline is refused when the colours on the table contradict it by more than its stated uncertainty, and the screen says so. The run log then has `OUTLINE_CONTRADICTED` with which side of the edge and how much. Decision 0030, point 5, has the rule. On both drawn scenes the current export is refused this way, so expect it on a phone.
+The pair only cross-checks the colour reading. Its outline is never a size or a plan. A pair that loads can still give no check, when its outline is ambiguous or too vague, and the screen says so. Decision 0030 has the rules.
 
 **Memory.** The files are not mapped. The app keeps the verified bytes of both, and LiteRT gets a direct copy of each, so the 49 MB export takes about 98 MB, plus about 64 MB for tensors and 16 bytes per pixel of the view. The app checks for that much free heap before it starts and otherwise says there is not enough memory. Nobody has measured it on a phone.
 
@@ -52,7 +52,7 @@ manifest.json  mobilesam_encoder_fp32.tflite  mobilesam_decoder_fp32.tflite
 reference.json ref_input.bin ref_embed.bin ref_point_coords.bin ref_point_labels.bin ref_mask.bin ref_scores.bin
 ```
 
-1. Make the reference tensors with `tools/models/make_reference.py` ([how](../tools/models/README.md)). `--synthetic` is enough for a first run on a phone. It proves the arithmetic, not the reading.
+1. Make the reference tensors with `tools/models/make_reference.py` ([how](../tools/models/README.md)). `--synthetic` is enough for a first run on a phone. It proves the arithmetic, not the model's outline.
 2. Build and install the opt-in debug app on a development phone, not the frozen demo: `./gradlew -Polc.enableLiteRtCpu=true :app:installDebug`.
 3. Put all ten files in one folder outside the repository, then:
 
@@ -66,7 +66,7 @@ adb shell run-as com.onelastcut.app ls -l no_backup/models/mobilesam
 adb shell rm -rf /data/local/tmp/mobilesam
 ```
 
-4. Take a photo of a cloth in the studio with the table set up. The cloth step shows the AI reading beside the colour reading. A refusal names what is wrong.
+4. Take a photo of a cloth in the studio with the table set up. The cloth step says whether the model agrees with the colour reading, disagrees and where, or could not check and why.
 
 To remove it: `adb shell run-as com.onelastcut.app rm -r no_backup/models/mobilesam`.
 

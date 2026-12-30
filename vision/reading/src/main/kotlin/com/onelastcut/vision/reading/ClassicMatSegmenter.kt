@@ -48,8 +48,8 @@ sealed interface ClassicMatResult {
 
 /** Operates on an sRGB crop of the prompt box, sampled at 0.5 mm/px; alpha bits are ignored. */
 object ClassicMatSegmenter {
-    private const val RING_PX = 60
-    private const val CLOSE_RADIUS_PX = 4
+    internal const val RING_PX = 60
+    internal const val CLOSE_RADIUS_PX = 4
     private const val MAX_SIDE_PX = 4096
     private const val MAX_PIXELS = 8_100_000
     private const val MAX_HOLES = 128
@@ -60,17 +60,17 @@ object ClassicMatSegmenter {
     private const val MIN_CLOTH_CONTRAST = 10.0
     private const val MIN_SEPARABILITY = 0.5
 
+    internal fun accepts(width: Int, height: Int, rgb: IntArray) =
+        width in (2 * RING_PX + 1)..MAX_SIDE_PX && height in (2 * RING_PX + 1)..MAX_SIDE_PX &&
+            width * height <= MAX_PIXELS && rgb.size == width * height
+
     /**
      * The caller confirms mat presence: a homogeneous ring cannot establish that the intended mat is present.
      * The caller must not modify [rgb] during segmentation.
      */
     fun segment(width: Int, height: Int, rgb: IntArray, matPresent: Boolean): ClassicMatResult {
         if (!matPresent) return ClassicMatResult.NeedsMat
-        if (width !in (2 * RING_PX + 1)..MAX_SIDE_PX || height !in (2 * RING_PX + 1)..MAX_SIDE_PX ||
-            width * height > MAX_PIXELS || rgb.size != width * height
-        ) {
-            return ClassicMatResult.InvalidCrop
-        }
+        if (!accepts(width, height, rgb)) return ClassicMatResult.InvalidCrop
         val mat = sampleMat(width, height, rgb) ?: return ClassicMatResult.NeedsMat
         val lab = DoubleArray(3)
         val delta = FloatArray(rgb.size)

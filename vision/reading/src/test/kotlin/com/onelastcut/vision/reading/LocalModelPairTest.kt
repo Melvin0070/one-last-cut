@@ -117,37 +117,25 @@ class LocalModelPairTest {
 
     private suspend fun check(scene: Scene, ready: ModelInstall.Ready) {
         val calls = mutableListOf<MobileSamCall>()
-        val segmenter = ModelClothSegmenter(ready.runtime, ready.abi) { calls += it }
-        val (result, took) = measureTimedValue {
-            segmenter.segment(SCENE_WIDTH, SCENE_HEIGHT, scene.rgb, matPresent = true)
-        }
         val classic = ClassicMatSegmenter.segment(SCENE_WIDTH, SCENE_HEIGHT, scene.rgb, matPresent = true)
-        val truth = mask(scene.outer, scene.holes)
-        fun figures(
-            shape: ClassicMatResult.Outline,
-        ) = "IoU %.4f, edge off by up to %.2f mm, cut-outs %d of %d, asked %d"
-            .format(
-                iou(mask(shape), truth), worst(shape, scene), shape.holes.size, scene.holes.size, shape.skipped.size,
-            )
-        println("${scene.name} classic: ${(classic as? ClassicMatResult.Outline)?.let(::figures) ?: classic}")
-        val outline = result as? ModelClothResult.Outline
-        println("${scene.name} AI: ${outline?.let { figures(it.shape) } ?: result}")
-        if (result is ModelClothResult.Refusal) {
-            // The mat's colour may overrule the model. Any other refusal means the binding is broken.
-            assertEquals(ModelClothFault.OUTLINE_CONTRADICTED, result.fault, result.detail)
-            return
-        }
-        assertIs<ModelClothResult.Outline>(result)
-        val solid = iou(mask(spots(result.shape.outer), emptyList()), mask(scene.outer, emptyList()))
+        val colour = assertIs<ClassicMatResult.Outline>(classic)
         println(
-            "${scene.name} AI: outline alone IoU %.4f, stated ±%s mm, score %.3f, stability %.3f, encode %.0f ms, all %d ms"
-                .format(
-                    solid, result.uncertainty.value, result.predictedIou, result.stability,
-                    calls.single { it.stage == InferenceStage.ENCODE }.facts.runMs, took.inWholeMilliseconds,
-                ),
+            "${scene.name} colour: IoU %.4f, edge off by up to %.2f mm, cut-outs %d of %d".format(
+                iou(mask(colour), mask(scene.outer, scene.holes)), worst(colour, scene), colour.holes.size,
+                scene.holes.size,
+            ),
         )
-        assertTrue(iou(mask(result.shape), truth) >= 0.95)
-        assertTrue(worst(result.shape, scene) <= result.uncertainty.value)
-        assertEquals(scene.holes.size, result.shape.holes.size)
+        val (result, took) = measureTimedValue {
+            ClothCrossCheck(ready.runtime, ready.abi) { calls += it }
+                .check(SCENE_WIDTH, SCENE_HEIGHT, scene.rgb, colour)
+        }
+        // Whether they agree is a result to report. Only a check that could not run means the binding is broken.
+        assertIs<CrossCheckResult.Compared>(result, "$result")
+        println("${scene.name} check: ${if (result.differences.isEmpty()) "AGREES" else "DISAGREES"} at $result")
+        println(
+            "${scene.name} encode %.0f ms, all %d ms".format(
+                calls.single { it.stage == InferenceStage.ENCODE }.facts.runMs, took.inWholeMilliseconds,
+            ),
+        )
     }
 }
