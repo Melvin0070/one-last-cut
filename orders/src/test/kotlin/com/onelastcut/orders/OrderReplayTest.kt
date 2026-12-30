@@ -113,7 +113,8 @@ class OrderReplayTest {
             Payload.ApprovedRemotely("Phone reply", RemoteChannel.CALL, layout, cardHash, key),
             card, cut, Payload.Replanned(ReplanReason.OPTION_CHANGED, layout, 7, replanRefs),
             Payload.StalePlanRefused(Um(3001), Um(3000), clothHash, mapOf(BlobRole.CLOTH_NOW to newCloth)),
-            completion, Payload.OrderStopped(StopReason.ABANDONED, null, null, key), marking,
+            completion, Payload.OrderStopped(StopReason.ABANDONED, null, null, key), marking, checked,
+            disputed, remnant,
         )
         // The two other ways in: an import opens an order, and a manual intake stands in for the photo.
         val otherWaysIn = listOf(imported, manual)
@@ -605,6 +606,68 @@ class OrderReplayTest {
     }
 
     @Test
+    fun `a checked cut keeps the approval and counts each piece once`() {
+        val after = project(approved + checked)
+        assertEquals(setOf(front), after.piecesDone)
+        assertEquals(ResumeStep.CUTTING, after.resume)
+        markingAllowed(approved + checked, true)
+        project(approved + checked + marking + completion)
+        project(approved + marking + checked + checked.copy(pieceIds = setOf(PieceId("back"))))
+        refused(presented, checked)
+        refused(approved, checked.copy(pieceIds = emptySet()))
+        refused(approved, checked.copy(refs = emptyMap()))
+        refused(approved, checked.copy(source = ClothSizeSource.PHOTO_ESTIMATE))
+        refused(approved, checked.copy(maxDeviation = mapOf(PieceId("back") to Um(1))))
+        refused(approved, checked.copy(maxDeviation = mapOf(front to Um(-1))))
+        refused(approved + checked, checked)
+        refused(approved + checked, manual)
+        refused(approved + cut, checked.copy(pieceIds = setOf(PieceId("back"))))
+        refused(approved + capture.copy(phase = CapturePhase.RECHECK), checked)
+    }
+
+    @Test
+    fun `a remnant drops the approval, keeps the cuts and leads to a new approval`() {
+        val left = approved + remnant
+        val after = project(left)
+        assertEquals(OrderState.READ, after.state)
+        assertEquals(ENTER_ORDER, after.resume)
+        assertEquals(setOf(front), after.piecesDone)
+        assertEquals(newCloth, after.clothHash)
+        assertNull(after.approvalSeq)
+        assertNull(after.layoutHash)
+        for (stopped in listOf(marking, checked, remnant, approval, manual, choice)) refused(left, stopped)
+        val again = entry.copy(revision = 2, reason = EntryReason.CHANGED, done = setOf(front))
+        refused(left, again.copy(done = emptySet()))
+        // Another cloth cannot slip in, and sizes that were never planned can still change.
+        refused(left, cloth)
+        project(left + again + again.copy(revision = 3) + board)
+        val planned = left + again + board + choice + shown
+        markingAllowed(planned, false)
+        markingAllowed(planned + approval.copy(shownSeq = 12), true)
+    }
+
+    @Test
+    fun `a photo that disputes the plan stops marking until a photo or a new plan answers it`() {
+        val open = approved + disputed
+        val shots = mapOf(BlobRole.CLOTH to newCloth, BlobRole.STILL to hash(71), BlobRole.SCAN to hash(72))
+        for (stopped in listOf(marking, completion, manual, checked, remnant)) refused(open, stopped)
+        markingAllowed(open, false)
+        project(open + disputed)
+        markingAllowed(open + checked.copy(source = ClothSizeSource.PHOTO_ESTIMATE, refs = shots), true)
+        project(open + remnant.copy(source = ClothSizeSource.PHOTO_ESTIMATE, refs = shots))
+        refused(presented, disputed)
+        refused(approved, disputed.copy(claimed = emptySet()))
+    }
+
+    @Test
+    fun `a spoiled piece is not done, and its cloth stays cut`() {
+        val spoiled = remnant.copy(pieceIds = emptySet(), maxDeviation = emptyMap())
+        assertEquals(emptySet(), project(approved + spoiled).piecesDone)
+        refused(approved + spoiled, manual)
+        project(approved + spoiled + entry.copy(revision = 2, reason = EntryReason.CHANGED))
+    }
+
+    @Test
     fun `an import can only open an order and never carries an approval`() {
         assertEquals(CAPTURE_INTAKE, project(listOf(imported)).resume)
         assertNull(project(listOf(imported.copy(approvedMs = 5))).approvalSeq)
@@ -651,6 +714,9 @@ class OrderReplayTest {
             is Payload.OrderStopped -> ORDER_STOPPED
             is Payload.ManualIntake -> EventType.MANUAL_INTAKE
             is Payload.MarkingProgressed -> EventType.MARKING_PROGRESSED
+            is Payload.CutChecked -> EventType.CUT_CHECKED
+            is Payload.CutDisputed -> EventType.CUT_DISPUTED
+            is Payload.RemnantIntake -> EventType.REMNANT_INTAKE
             is Payload.OrderImported -> EventType.ORDER_IMPORTED
         }
         // Test placeholders model opaque identifiers only. They are not canonical hashes or verified signatures.
@@ -710,6 +776,15 @@ class OrderReplayTest {
         ClothSizeSource.TAPE, Um(1_800_000), Um(1_300_000), mapOf(BlobRole.CLOTH to clothHash),
     )
     private val marking = Payload.MarkingProgressed(0, finished = false)
+    private val checked = Payload.CutChecked(
+        setOf(front), ClothSizeSource.TAPE, emptyMap(), mapOf(BlobRole.CLOTH to newCloth),
+    )
+    private val disputed = Payload.CutDisputed(
+        setOf(front), mapOf(BlobRole.STILL to hash(71), BlobRole.SCAN to hash(72)),
+    )
+    private val remnant = Payload.RemnantIntake(
+        setOf(front), ClothSizeSource.TAPE, mapOf(front to Um(0)), mapOf(BlobRole.CLOTH to newCloth),
+    )
     private val imported = Payload.OrderImported(1, null, null, false, mapOf(BlobRole.IMPORTED to hash(42)))
     private val replanRefs = mapOf(BlobRole.CLOTH to newCloth, BlobRole.BOARD to hash(44))
     private val completion = Payload.OrderCompleted(setOf(front), null, key)

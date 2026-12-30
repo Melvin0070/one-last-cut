@@ -169,6 +169,71 @@ class RigidStalePlanCheckTest {
         assertEquals(check.compare(planned, now, guard), check.compare(planned, now, guard))
     }
 
+    /** The shape with a dent [depth] mm deep in its first side, read with the real segmenter's 2.5 mm bands. */
+    private fun dented(depth: Double) = record(
+        ring(
+            listOf(0.0 to 0.0, 500.0 to 0.0, 500.0 to depth, 540.0 to depth, 540.0 to 0.0) + shape.drop(1),
+            band = 2.5,
+        ),
+        listOf(ring(hole, band = 2.5)),
+    )
+
+    @Test
+    fun `the uncertainty of the two reads never excuses a local change past half the guard`() {
+        val flat = dented(0.001)
+        for (depth in listOf(7.0, 10.0, 15.0)) {
+            val result = assertIs<StaleResult.Changed>(check.compare(flat, dented(depth), guard), "$depth mm")
+            assertEquals(depth, result.residualMm, 1.0)
+            assertTrue(distance(result.where, 520.0, depth) < 30.0, "where ${result.where}")
+        }
+        assertIs<StaleResult.Same>(check.compare(flat, dented(3.0), guard))
+    }
+
+    private val rect = listOf(0.0 to 0.0, 1300.0 to 0.0, 1300.0 to 1000.0, 0.0 to 1000.0)
+
+    @Test
+    fun `a moved cloth is registered even where the cut went wrong`() {
+        val right = listOf(100.0 to 100.0, 500.0 to 100.0, 500.0 to 400.0, 100.0 to 400.0)
+        val wrong = right.map { (x, y) -> x + 60 to y + 30 }
+        val expected = record(ring(rect), listOf(ring(right)))
+        for (cut in listOf(right, wrong)) {
+            val now = record(ring(moved(rect, 4.0, 35.0, -20.0)), listOf(ring(moved(cut, 4.0, 35.0, -20.0))))
+            val found = assertIs<ClothRegistration.Registered>(check.register(expected, now, guard))
+            assertEquals(4.0, found.move.rotationDeg, 0.05)
+            assertEquals(35.0, found.move.translation.dx.value, 0.5)
+            assertEquals(-20.0, found.move.translation.dy.value, 0.5)
+            assertTrue(found.doubt.value < 1.0)
+        }
+    }
+
+    @Test
+    fun `a cloth turned round, cut shorter or unreadable is not registered`() {
+        val cut = listOf(100.0 to 100.0, 500.0 to 100.0, 500.0 to 400.0, 100.0 to 400.0)
+        val expected = record(ring(rect), listOf(ring(cut)))
+        fun reason(now: ClothRecord) = assertIs<ClothRegistration.Refused>(check.register(expected, now, guard)).reason
+        val round = record(ring(moved(rect, 180.0, 1300.0, 1000.0)), listOf(ring(moved(cut, 180.0, 1300.0, 1000.0))))
+        assertEquals(ClothRegistration.Reason.TURNED, reason(round))
+        // Cut 15 mm wide of its line as well, so it fits neither way within half the guard.
+        val wide = listOf(85.0 to 85.0, 515.0 to 85.0, 515.0 to 415.0, 85.0 to 415.0)
+        val badly = record(ring(moved(rect, 180.0, 1300.0, 1000.0)), listOf(ring(moved(wide, 180.0, 1300.0, 1000.0))))
+        assertEquals(ClothRegistration.Reason.TURNED, reason(badly))
+        val shorter = rect.map { (x, y) -> minOf(x, 1100.0) to y }
+        assertEquals(ClothRegistration.Reason.NO_MATCH, reason(record(ring(shorter), listOf(ring(cut)))))
+        assertEquals(ClothRegistration.Reason.UNREADABLE, reason(expected.copy(partial = true)))
+    }
+
+    @Test
+    fun `the doubt covers how far a trimmed side pulls the cloth out of place`() {
+        val expected = record(ring(rect), emptyList())
+        for (trim in listOf(2.5, 4.0)) {
+            val now = record(ring(rect.map { (x, y) -> minOf(x, 1300.0 - trim) to y }), emptyList())
+            val found = assertIs<ClothRegistration.Registered>(check.register(expected, now, guard), "$trim mm")
+            val off = kotlin.math.abs(found.move.translation.dx.value)
+            assertTrue(off > trim / 4, "The trim is meant to pull it, by $off")
+            assertTrue(found.doubt.value >= off - 0.1, "$trim mm: ${found.doubt} for $off")
+        }
+    }
+
     private fun moved(points: List<Pair<Double, Double>>, deg: Double, dx: Double, dy: Double) =
         Math.toRadians(deg).let { r ->
             points.map { (x, y) ->

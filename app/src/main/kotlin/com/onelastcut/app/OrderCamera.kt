@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
     markers: Boolean,
+    guide: Int = if (markers) R.string.live_markers else R.string.live_frame,
     onPhoto: (CameraJpeg) -> Unit,
 ) {
     val context = LocalContext.current
@@ -88,13 +89,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
             executor.shutdown()
         }
     }
-    Text(
-        if (markers) {
-            stringResource(R.string.live_markers)
-        } else {
-            stringResource(R.string.live_frame)
-        },
-    )
+    Text(stringResource(guide))
     if (!permitted) {
         PrimaryAction({ request.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.live_permission)) }
         Text(stringResource(R.string.live_denied))

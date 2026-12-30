@@ -17,6 +17,7 @@ import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.FlawPhase
+import com.onelastcut.core.model.KeyId
 import com.onelastcut.core.model.KeyLevel
 import com.onelastcut.core.model.OrderEvent
 import com.onelastcut.core.model.OrderId
@@ -57,22 +58,25 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+private const val STRONGBOX_CANNOT_SIGN = "StrongBox could not sign"
 internal const val ORDER_STORE_DATABASE_FILE = "olc-orders.db"
 
 /**
  * The order store for the app. Call once and keep the instance for the process; close it only when nothing else will
  * call it. `surveyHash` gives the stored hash of a table survey (06 §2.3), which the store copies into each intake
  * event; an unknown survey makes that append throw. `shopName` is the name printed on cards built by [OrderStore.cardDoc].
+ * `keys` signs the approvals.
  */
 fun openOrderStore(
     context: Context,
     surveyHash: suspend (SurveyId) -> Sha256?,
     shopName: suspend () -> String,
+    keys: ApprovalKeys = KeystoreKeys(context),
 ): RoomOrderStore {
     val app = context.applicationContext
     val version = app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode
     return openOrderStore(
-        app.getDatabasePath(ORDER_STORE_DATABASE_FILE), app.filesDir, app.cacheDir, surveyHash, shopName, version,
+        app.getDatabasePath(ORDER_STORE_DATABASE_FILE), app.filesDir, app.cacheDir, surveyHash, shopName, version, keys,
     ) { at ->
         ClockStamp(
             Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0),
@@ -89,10 +93,11 @@ internal fun openOrderStore(
     surveyHash: suspend (SurveyId) -> Sha256?,
     shopName: suspend () -> String,
     appVersion: Long,
+    keys: ApprovalKeys,
     stamp: (Instant) -> ClockStamp,
 ): RoomOrderStore = RoomOrderStore(
     Room.databaseBuilder<OrderStoreDatabase>(database.absolutePath).addCallback(OrderStoreSchema).build(),
-    filesDir, cacheDir, surveyHash, shopName, appVersion, stamp,
+    filesDir, cacheDir, surveyHash, shopName, appVersion, keys, stamp,
 )
 
 /**
@@ -105,10 +110,11 @@ data class RecordedEvent(val event: OrderEvent, val payload: Payload)
  * (06 §5); `payloadHash` and `eventHash` are SHA-256 of those exact bytes, and the body carries the previous
  * `eventHash`, so `verify` detects any edited payload, body, link, missing step or (in deep mode) document.
  *
- * Not signed. There is no Keystore key yet (T-603): every signed type gets `keyLevel` [KeyLevel.NONE] with no `kid` or
- * signature, the documented path for a phone whose key generation failed (06 §6), and `verify` warns
- * [ChainWarning.UNSIGNED_APPROVAL]. A stored signature is reported as [ChainFault.KEY_UNKNOWN] because nothing here can
- * check it. `inputsHash` covers the cloth and pieces refs and the latest order entry, not the guard, which no payload
+ * The types of 06 §6 are signed over the exact body bytes with the phone's current [ApprovalKeys] key, so one signature
+ * covers the order id, the step's payload and, through `prev`, every step before it. The key is made at the first such
+ * step. If it has gone, the next one takes over and the old row says why. If none can be made or used, the step is
+ * still recorded, with `keyLevel` [KeyLevel.NONE], and `verify` warns [ChainWarning.UNSIGNED_APPROVAL]; [approval] is
+ * what keeps such an approval from being marked. `inputsHash` covers the cloth and pieces refs and the latest order entry, not the guard, which no payload
  * records. Order deletion does not reach the separate run-log database. The card document holds the record's fields;
  * drawing it (T-606) is elsewhere.
  */
@@ -119,11 +125,17 @@ class RoomOrderStore internal constructor(
     private val surveyHash: suspend (SurveyId) -> Sha256?,
     private val shopName: suspend () -> String,
     private val appVersion: Long,
+    private val keys: ApprovalKeys,
     private val stamp: (Instant) -> ClockStamp,
 ) : OrderStore, AutoCloseable {
     private val dao = database.store()
     private val lock = Mutex()
     private val changes = MutableStateFlow(0L)
+
+    /** Why the last step that should have been signed was not. Null once one is. */
+    @Volatile
+    var signingFault: String? = null
+        private set
 
     private class Stored(val row: StoreEventRow, val body: EventBody, val payload: Payload, val event: OrderEvent)
 
@@ -220,6 +232,77 @@ class RoomOrderStore internal constructor(
         return card(order, committed(orderId), forSeq, shopName(), printedLabel(order))
     }
 
+    /**
+     * The card for one step with the shop name and label as they will be printed. A card already made with the same
+     * details is returned again, with no new step.
+     */
+    suspend fun issueCard(orderId: OrderId, forSeq: Int, shopName: String, orderLabel: String): IssuedCard =
+        lock.withLock {
+            val order = checkNotNull(dao.order(orderId.value)) { "No order $orderId" }
+            val history = committed(orderId)
+            val doc = card(order, history, forSeq, shopName, orderLabel)
+            if (history.none { it.isCard(forSeq, doc.hash) }) {
+                val issued = Payload.CardIssued(forSeq, shopName, orderLabel)
+                add(orderId, order, history, EventDraft(EventType.CARD_ISSUED, Clock.System.now(), issued))
+            }
+            IssuedCard(CardCode(history[forSeq].event.eventHash, doc.hash), doc)
+        }
+
+    private fun Stored.isCard(forSeq: Int, hash: Sha256) =
+        payload is Payload.CardIssued && payload.forSeq == forSeq && payload.refs[BlobRole.CARD] == hash
+
+    /** Checks the whole record, documents included, and then the approval that stands in it. */
+    suspend fun approval(orderId: OrderId): ApprovalCheck = lock.withLock {
+        val status = verify(orderId, deep = true)
+        if (status is ChainStatus.Broken) return@withLock ApprovalCheck.NotVerified(status)
+        val history = committed(orderId)
+        val seq = approvalSeq(orderId, history) ?: return@withLock ApprovalCheck.None
+        val step = history[seq]
+        val kid = step.event.kid ?: return@withLock ApprovalCheck.Unsigned(seq)
+        val fallback = dao.keys().firstOrNull { it.kid == kid.value }?.fallback
+        ApprovalCheck.Signed(seq, step.event.eventHash, kid, checkNotNull(step.payload.keyLevel), fallback)
+    }
+
+    /** The key the next signed step will use, or null before the first one and after one is lost for good. */
+    suspend fun signingKey(): SigningKey? = dao.keys().firstOrNull { it.retiredMs == null }
+        ?.let { SigningKey(KeyId(it.kid), KeyLevel.valueOf(it.securityLevel), it.fallback) }
+
+    /** True when this phone made the key that signed the file. The whole key is compared, not its short id. */
+    suspend fun isOwnKey(proof: ProofCheck.Valid): Boolean =
+        dao.keys().any { it.spki.contentEquals(proof.spki.value) }
+
+    private fun approvalSeq(orderId: OrderId, history: List<Stored>): Int? {
+        val replay = replayOrder(orderId, history.map { ReplayInput(it.event, it.payload) })
+        return (replay as? ReplayResult.Projected)?.order?.approvalSeq
+    }
+
+    /** Looks a scanned card up in this phone's record (06 §7). It checks the code, not the printed picture or words. */
+    suspend fun checkCard(text: String): CardCheck = lock.withLock {
+        val code = CardCode.parse(text) ?: return@withLock CardCheck.NotACard
+        val place = dao.eventByHash(code.eventHash.hex) ?: return@withLock CardCheck.NotFound
+        val id = OrderId(place.orderId)
+        val order = checkNotNull(dao.order(place.orderId)) { "Step without an order" }
+        val status = verify(id, deep = true)
+        if (status is ChainStatus.Broken) return@withLock CardCheck.NotVerified(order.orderNo, status)
+        val history = committed(id)
+        val issued = history.firstOrNull { it.isCard(place.seq, code.cardHash) }?.payload as? Payload.CardIssued
+        val rebuilt = issued?.let { card(order, history, place.seq, it.shopName, it.orderLabel).hash }
+        if (rebuilt != code.cardHash) return@withLock CardCheck.DetailsDiffer(order.orderNo)
+        val step = history[place.seq]
+        CardCheck.Matches(
+            id, order.orderNo, step.event.type, step.event.time, code.eventHash, step.event.kid, step.payload.keyLevel,
+            stands = approvalSeq(id, history) == place.seq,
+        )
+    }
+
+    /** A file that shows another phone who signed the step at `seq`, for [checkProof]. Null if nobody did. */
+    suspend fun proof(orderId: OrderId, seq: Int): Bytes? {
+        val row = checkNotNull(dao.events(orderId.value).getOrNull(seq)) { "No event $seq" }
+        val kid = EventCodec.decodeBody(row.body)?.kid ?: return null
+        val key = dao.keys().firstOrNull { it.kid == kid.value } ?: return null
+        return Bytes(writeProof(kid, key.spki, row.body, row.payload, row.signature ?: return null))
+    }
+
     override fun orders(): Flow<List<OrderSummary>> = changes.map { dao.orders().map(::summary) }
 
     override fun order(orderId: OrderId): Flow<OrderSummary> =
@@ -245,13 +328,14 @@ class RoomOrderStore internal constructor(
         val order = checkNotNull(dao.order(orderId.value)) { "No order $orderId" }
         val rows = dao.events(orderId.value)
         val blobs = dao.blobs(orderId.value).associateBy { it.hash }
+        val known = dao.keys().associateBy { it.kid }
         val warnings = linkedSetOf<ChainWarning>()
         val history = mutableListOf<ReplayInput>()
         var prev = ZERO
         var prevBody: EventBody? = null
         var failure: ChainStatus.Broken? = null
         for ((i, row) in rows.withIndex()) {
-            failure = inspect(i, row, orderId, prev, blobs, deep, warnings)
+            failure = inspect(i, row, orderId, prev, blobs, known, deep, warnings)
             if (failure != null) break
             val body = checkNotNull(EventCodec.decodeBody(row.body))
             val payload = checkNotNull(EventCodec.decodePayload(body.type, row.payload))
@@ -322,16 +406,11 @@ class RoomOrderStore internal constructor(
                 .canonical.value
         }
         val refs = given + contents.mapValues { sha256(it.value) }
-        val payloadBytes = EventCodec.encodePayload(fill(payload, refs, history))
-        val stored = checkNotNull(EventCodec.decodePayload(draft.type, payloadBytes)) {
-            "A ${payload::class.simpleName} payload cannot be a ${draft.type}"
+        val (row, body, stored) = if (draft.type in signedTypes) {
+            signed(id, draft, refs, history)
+        } else {
+            compose(id, draft, refs, history, null)
         }
-        val body = EventBody(
-            appVersion, stamp(draft.time), null, id, sha256(payloadBytes),
-            history.lastOrNull()?.event?.eventHash ?: ZERO, seq, draft.time.toEpochMilliseconds(), draft.type,
-        )
-        val bodyBytes = EventCodec.encodeBody(body)
-        val row = StoreEventRow(id.value, seq, sha256(bodyBytes).hex, bodyBytes, payloadBytes, null)
         val event = event(row, body, stored).copy(refs = refs)
         val replay = replayOrder(id, history.map { ReplayInput(it.event, it.payload) } + ReplayInput(event, stored))
         if (replay is ReplayResult.Rejected) {
@@ -348,7 +427,97 @@ class RoomOrderStore internal constructor(
         return Appended(event, refs)
     }
 
-    private suspend fun fill(payload: Payload, refs: Map<String, Sha256>, history: List<Stored>): Payload =
+    private data class Composed(val row: StoreEventRow, val body: EventBody, val payload: Payload)
+
+    /** One step's exact bytes. The key is named in the payload and the body, so it is chosen before they are signed. */
+    private suspend fun compose(
+        id: OrderId,
+        draft: EventDraft,
+        refs: Map<String, Sha256>,
+        history: List<Stored>,
+        key: SigningKeyRow?,
+    ): Composed {
+        val level = key?.let { KeyLevel.valueOf(it.securityLevel) } ?: KeyLevel.NONE
+        val payloadBytes = EventCodec.encodePayload(fill(draft.payload, refs, history, level))
+        val stored = checkNotNull(EventCodec.decodePayload(draft.type, payloadBytes)) {
+            "A ${draft.payload::class.simpleName} payload cannot be a ${draft.type}"
+        }
+        val body = EventBody(
+            appVersion, stamp(draft.time), key?.let { KeyId(it.kid) }, id, sha256(payloadBytes),
+            history.lastOrNull()?.event?.eventHash ?: ZERO, history.size, draft.time.toEpochMilliseconds(), draft.type,
+        )
+        val bytes = EventCodec.encodeBody(body)
+        val row = StoreEventRow(id.value, history.size, sha256(bytes).hex, bytes, payloadBytes, null)
+        return Composed(row, body, stored)
+    }
+
+    /**
+     * Signed with the current key, or with one new key if that has gone or sits in a StrongBox that will not sign.
+     * Otherwise unsigned, and it says so. An ordinary key that fails is kept, since the next attempt may work.
+     */
+    private suspend fun signed(
+        id: OrderId,
+        draft: EventDraft,
+        refs: Map<String, Sha256>,
+        history: List<Stored>,
+    ): Composed {
+        var key = dao.keys().firstOrNull { it.retiredMs == null } ?: newKey()
+        var replaced = false
+        while (key != null) {
+            val step = compose(id, draft, refs, history, key)
+            val signing = sign(key, step.row.body)
+            if (signing is Signing.Signed) {
+                signingFault = null
+                val row = step.row
+                return step.copy(
+                    row = StoreEventRow(row.orderId, row.seq, row.eventHash, row.body, row.payload, signing.der),
+                )
+            }
+            signingFault = signing.toString()
+            val failed = signing as? Signing.Failed
+            // Only a key tried in StrongBox first has no fallback, so this happens once at most.
+            val strongBox = key.securityLevel == KeyLevel.STRONGBOX.name && key.fallback == null
+            val why = when {
+                failed == null -> if (replaced) break else signing.toString()
+                strongBox -> "$STRONGBOX_CANNOT_SIGN: ${failed.cause}"
+                else -> break
+            }
+            dao.retireKey(key.kid, Clock.System.now().toEpochMilliseconds(), why)
+            replaced = true
+            key = newKey()
+        }
+        return compose(id, draft, refs, history, null)
+    }
+
+    private suspend fun newKey(): SigningKeyRow? {
+        val known = dao.keys()
+        // A StrongBox that could not sign once is not trusted with another key.
+        val noStrongBox = known.mapNotNull { it.retiredBecause }.lastOrNull { it.startsWith(STRONGBOX_CANNOT_SIGN) }
+        return when (val made = withContext(Dispatchers.IO) { keys.create(known.size + 1, noStrongBox) }) {
+            is KeyCreation.Failed -> {
+                signingFault = made.cause
+                null
+            }
+            is KeyCreation.Created -> SigningKeyRow(
+                keyId(made.spki).value, made.alias, made.spki, made.level.name, made.fallback,
+                Clock.System.now().toEpochMilliseconds(), null, null,
+            ).also { dao.insertKey(it) }
+        }
+    }
+
+    /** A signature the recorded public key does not match means the alias now holds some other key. */
+    private suspend fun sign(key: SigningKeyRow, body: ByteArray): Signing = withContext(Dispatchers.IO) {
+        val signing = keys.sign(key.alias, body)
+        val stray = signing is Signing.Signed && !signatureMatches(key.spki, body, signing.der)
+        if (stray) Signing.KeyInvalidated else signing
+    }
+
+    private suspend fun fill(
+        payload: Payload,
+        refs: Map<String, Sha256>,
+        history: List<Stored>,
+        level: KeyLevel,
+    ): Payload =
         when (payload) {
             is Payload.ConsentTicked -> payload.copy(refs = refs)
             is Payload.IntakeCaptured -> payload.copy(
@@ -359,17 +528,20 @@ class RoomOrderStore internal constructor(
             is Payload.BoardComputed -> payload.copy(inputsHash = inputsHash(refs, history), refs = refs)
             is Payload.OptionChosen -> payload.copy(refs = refs)
             is Payload.ApprovalShown -> payload.copy(refs = refs)
-            is Payload.ApprovedRemotely -> payload.copy(keyLevel = KeyLevel.NONE, refs = refs)
+            is Payload.ApprovedRemotely -> payload.copy(keyLevel = level, refs = refs)
             is Payload.CardIssued -> payload.copy(refs = refs)
             is Payload.CutRecorded -> payload.copy(refs = refs)
             is Payload.Replanned -> payload.copy(refs = refs)
             is Payload.StalePlanRefused -> payload.copy(refs = refs)
-            is Payload.Approved -> payload.copy(keyLevel = KeyLevel.NONE)
-            is Payload.RefusedByCustomer -> payload.copy(keyLevel = KeyLevel.NONE)
-            is Payload.OrderCompleted -> payload.copy(keyLevel = KeyLevel.NONE)
-            is Payload.OrderStopped -> payload.copy(keyLevel = KeyLevel.NONE)
+            is Payload.Approved -> payload.copy(keyLevel = level)
+            is Payload.RefusedByCustomer -> payload.copy(keyLevel = level)
+            is Payload.OrderCompleted -> payload.copy(keyLevel = level)
+            is Payload.OrderStopped -> payload.copy(keyLevel = level)
             is Payload.ManualIntake -> payload.copy(refs = refs)
             is Payload.OrderImported -> payload.copy(refs = refs)
+            is Payload.CutChecked -> payload.copy(refs = refs)
+            is Payload.CutDisputed -> payload.copy(refs = refs)
+            is Payload.RemnantIntake -> payload.copy(refs = refs)
             is Payload.FlawAdded, is Payload.OrderEntered, is Payload.MarkingProgressed -> payload
         }
 
@@ -403,7 +575,9 @@ class RoomOrderStore internal constructor(
         val chosen = upTo.lastOrNull { it.payload is Payload.OptionChosen }?.payload as? Payload.OptionChosen
         // A manual intake replaces the cloth, so flaws noted on an earlier one are not this cloth's.
         val intakeAt = upTo.indexOfLast { it.payload is Payload.ManualIntake }
-        val manual = upTo.getOrNull(intakeAt)?.payload as? Payload.ManualIntake
+        val manual = (upTo.getOrNull(intakeAt)?.payload as? Payload.ManualIntake)
+            // Cutting has changed the size since. The cloth document named by clothHash has the one planned on.
+            ?.takeIf { upTo.none { it.payload is Payload.RemnantIntake } }
         val flaws = upTo.drop(intakeAt + 1).map { it.payload }.filterIsInstance<Payload.FlawAdded>()
             .filter { it.phase == FlawPhase.INTAKE }
         val p = target.payload
@@ -419,9 +593,12 @@ class RoomOrderStore internal constructor(
             is Payload.ApprovedRemotely -> p.chosenLayoutHash
             else -> null
         }
+        val cloth = upTo.lastOrNull { BlobRole.CLOTH in it.event.refs }?.event?.refs?.get(BlobRole.CLOTH)
         val bytes = Canon.write(
             buildJsonObject {
                 put("av", target.body.appVersion)
+                chosen?.let { put("basis", EventCodec.encodeBasis(it.basis)) }
+                cloth?.let { put("clothHash", it.hex) }
                 manual?.let {
                     put("clothLengthUm", it.length.value)
                     put("clothSizeSource", it.source.name)
@@ -464,6 +641,7 @@ class RoomOrderStore internal constructor(
         orderId: OrderId,
         prev: Sha256,
         blobs: Map<String, StoreBlobRow>,
+        known: Map<String, SigningKeyRow>,
         deep: Boolean,
         warnings: MutableSet<ChainWarning>,
     ): ChainStatus.Broken? {
@@ -479,8 +657,9 @@ class RoomOrderStore internal constructor(
         }
         if (body.prev != prev) return broken(seq, ChainFault.CHAIN_LINK, body.type)
         if (body.type in signedTypes) {
-            if (row.signature != null || body.kid != null) return broken(seq, ChainFault.KEY_UNKNOWN, body.type)
-            warnings += ChainWarning.UNSIGNED_APPROVAL
+            signatureFault(row, body, payload, known)?.let { return broken(seq, it, body.type) }
+            if (payload.keyLevel == KeyLevel.SOFTWARE) warnings += ChainWarning.SOFTWARE_KEY
+            if (body.kid == null) warnings += ChainWarning.UNSIGNED_APPROVAL
         }
         for (hash in payload.refs.values) {
             val blob = blobs[hash.hex] ?: return broken(seq, ChainFault.BLOB_MISSING, body.type)
@@ -494,6 +673,19 @@ class RoomOrderStore internal constructor(
             if (sha256(file.readBytes()) != hash) return broken(seq, ChainFault.BLOB_HASH, body.type)
         }
         return null
+    }
+
+    private fun signatureFault(
+        row: StoreEventRow,
+        body: EventBody,
+        payload: Payload,
+        known: Map<String, SigningKeyRow>,
+    ): ChainFault? {
+        val unsigned = payload.keyLevel == KeyLevel.NONE
+        if (unsigned && body.kid == null && row.signature == null) return null
+        if (unsigned || body.kid == null || row.signature == null) return ChainFault.SIGNATURE
+        val key = known[body.kid.value]?.takeIf { keyId(it.spki) == body.kid } ?: return ChainFault.KEY_UNKNOWN
+        return if (signatureMatches(key.spki, row.body, row.signature)) null else ChainFault.SIGNATURE
     }
 
     private fun broken(seq: Int, code: ChainFault, type: EventType?): ChainStatus.Broken {

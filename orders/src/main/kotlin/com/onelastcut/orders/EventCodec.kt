@@ -5,10 +5,12 @@ import com.onelastcut.core.model.KeyId
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.Payload
 import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.StatedBasis
 import kotlin.time.Instant
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -47,6 +49,9 @@ internal object EventCodec {
         val fields = payloadJson.encodeToJsonElement(serializerOf(payload), payload).jsonObject
         return Canon.write(JsonObject(fields + ("v" to JsonPrimitive(VERSION))))
     }
+
+    fun encodeBasis(basis: StatedBasis): JsonElement =
+        payloadJson.encodeToJsonElement(StatedBasis.serializer(), basis)
 
     /** Null when the bytes are not a version-1 payload of this event type. Does not check canonical form. */
     fun decodePayload(type: EventType, bytes: ByteArray): Payload? {
@@ -134,6 +139,9 @@ internal object EventCodec {
         is Payload.ManualIntake -> Payload.ManualIntake.serializer()
         is Payload.MarkingProgressed -> Payload.MarkingProgressed.serializer()
         is Payload.OrderImported -> Payload.OrderImported.serializer()
+        is Payload.CutDisputed -> Payload.CutDisputed.serializer()
+        is Payload.CutChecked -> Payload.CutChecked.serializer()
+        is Payload.RemnantIntake -> Payload.RemnantIntake.serializer()
     } as KSerializer<Payload>
 
     private fun serializerOf(type: EventType): KSerializer<out Payload> = when (type) {
@@ -157,5 +165,8 @@ internal object EventCodec {
         EventType.MANUAL_INTAKE -> Payload.ManualIntake.serializer()
         EventType.MARKING_PROGRESSED -> Payload.MarkingProgressed.serializer()
         EventType.ORDER_IMPORTED -> Payload.OrderImported.serializer()
+        EventType.CUT_DISPUTED -> Payload.CutDisputed.serializer()
+        EventType.CUT_CHECKED -> Payload.CutChecked.serializer()
+        EventType.REMNANT_INTAKE -> Payload.RemnantIntake.serializer()
     }
 }

@@ -98,7 +98,8 @@ internal fun ClothScan.hold(input: TapeInput): ClothBlock? =
 
 /** Why an order past the cloth step may not go on, whichever version of the app saved it. */
 internal fun LiveTicket.hold(): ClothBlock? {
-    if (scan == null || step == LiveStep.DONE) return null
+    // Once the rest is planned on cut cloth there is no whole cloth to go back to. The scan was cleared before the cut.
+    if (scan == null || step == LiveStep.DONE || input.remnant != null) return null
     return scan.hold(input)
         ?: ClothBlock.SCAN_OUTDATED.takeIf { step > LiveStep.CLOTH && input.photo != scan.photoCloth(input) }
 }
@@ -132,14 +133,18 @@ internal sealed interface SquaredPhoto {
     data class Refused(val message: String, val cause: String) : SquaredPhoto
 }
 
-internal fun squarePhoto(shape: ClassicMatResult.Outline, guard: Um): SquaredPhoto {
-    val edge = Um(EDGE_UM)
-    fun simple(ring: List<ClassicMatPoint>) = simplifiedRing(PolygonUm(ring.map { it.um() }), edge, TRACE_TOLERANCE)
-    val outer = simple(shape.outer) ?: return SquaredPhoto.Refused(SCAN_SQUARE, "No outline left")
-    val holes = shape.holes.map { simple(it) ?: return SquaredPhoto.Refused(SCAN_SQUARE, "Unusable cut-out") }
-    val outline = ScannedOutline(
-        outer.ring.vertices, holes.map { it.ring.vertices }, outer.uncertainty.first(), guard,
+/** Null when a ring has nothing left once it is simplified. */
+internal fun ClassicMatResult.Outline.scanned(guard: Um): ScannedOutline? {
+    fun simple(ring: List<ClassicMatPoint>) =
+        simplifiedRing(PolygonUm(ring.map { it.um() }), Um(EDGE_UM), TRACE_TOLERANCE)
+    val edge = simple(outer) ?: return null
+    return ScannedOutline(
+        edge.ring.vertices, holes.map { (simple(it) ?: return null).ring.vertices }, edge.uncertainty.first(), guard,
     )
+}
+
+internal fun squarePhoto(shape: ClassicMatResult.Outline, guard: Um): SquaredPhoto {
+    val outline = shape.scanned(guard) ?: return SquaredPhoto.Refused(SCAN_SQUARE, "Unusable outline or cut-out")
     // Every opening is tried as an obstacle now, so no answer can make the cloth unusable later.
     val all = shape.skipped.map { it.area().grown(EDGE_UM, EDGE_UM) }
     val cloth = when (val squaring = squareCloth(outline.measured(all))) {
@@ -199,7 +204,7 @@ private fun Mm.um() = value.um()
 
 private fun Double.um() = Um((this * 1_000).roundToLong())
 
-private val EDGE_UM = (CLASSIC_EDGE_UNCERTAINTY.value * 1_000).roundToLong()
+internal val EDGE_UM = (CLASSIC_EDGE_UNCERTAINTY.value * 1_000).roundToLong()
 
 /** One raster pixel, which is as fine as the trace itself. */
 private val TRACE_TOLERANCE = Um(500)

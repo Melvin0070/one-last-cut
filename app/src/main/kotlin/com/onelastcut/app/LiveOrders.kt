@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.ClothSizeOutcome
 import com.onelastcut.vision.capture.CameraJpeg
 import java.io.File
@@ -18,6 +19,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -53,6 +55,10 @@ internal data class LiveTicket(
     val tapeOnly: Boolean = false,
     val consentAt: Long? = null,
     val practice: Boolean = false,
+    /** Everything cut so far. [TapeInput.remnant] has only what was cut before the plan now in use. */
+    val remnant: Remnant? = null,
+    /** A photo after a cut showed that the plan may not hold. Only a photo that clears it, or a new plan, goes on. */
+    val disputed: Boolean = false,
 ) {
     val hasSource get() = when {
         practice -> tapeOnly && photo == null && scan == null && consentAt == null
@@ -278,6 +284,16 @@ internal class TicketFiles(
         return AuditedScanner.read(folder(ticket.id), photo, shot, table, audit)
     }
 
+    /** Traces a photo taken after a cut. Never an estimate: without the facts to audit it with, there is no trace. */
+    suspend fun trace(ticket: LiveTicket, photo: OrderPhoto, table: ScanTable, audit: PhotoAudit): ClothTrace {
+        val shot = photo.shot
+        if (shot?.meta == null || shot.notAudited != null) {
+            val why = shot?.notAudited ?: EstimateReason.NO_SHOT_DATA
+            return ClothTrace.Refused(ClothScan(SCAN_RANGE, estimated = why))
+        }
+        return AuditedScanner.trace(folder(ticket.id), photo, shot, table, audit)
+    }
+
     fun removePrevious(ticket: LiveTicket) {
         val photo = ticket.photo ?: return
         original(ticket).delete()
@@ -303,6 +319,7 @@ internal class LiveOrders(
     var approvalsToRepeat by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     val logFailures get() = studio.logFailures
+    val cards get() = studio.cards
     var active by mutableStateOf<LiveTicket?>(null)
         private set
     var preview by mutableStateOf<Bitmap?>(null)
@@ -313,15 +330,105 @@ internal class LiveOrders(
         private set
     var error by mutableStateOf<Int?>(null)
         private set
+
+    /** The step at fault when [error] is about a record that does not verify. */
+    var fault by mutableStateOf<ChainStatus.Broken?>(null)
+        private set
     private var paused = false
     var checkSession by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     var draft by mutableStateOf<TapeInput?>(null)
         private set
 
+    /** Set while the tailor checks the cloth after a cut. */
+    var recheck by mutableStateOf<RecheckSession?>(null)
+        private set
+
+    fun startRecheck() {
+        val item = active?.takeIf { it.approved != null && !it.practice } ?: return
+        if (item.step != LiveStep.MARK && !(item.step == LiveStep.CHECK && item.disputed)) return
+        runTask(R.string.recheck_error) {
+            val marking = withContext(Dispatchers.Default) { StudioMarker.marking(item) } ?: return@runTask
+            val open = item.uncheckedCuts(marking)
+            if (open.isNotEmpty()) recheck = RecheckSession(open)
+        }
+    }
+
+    private fun rechecked(act: suspend (LiveTicket, RecheckSession) -> Unit) {
+        val item = active?.takeIf { it.approved != null } ?: return
+        val session = recheck ?: return
+        runTask(R.string.recheck_error) { act(item, session) }
+    }
+
+    fun checkByTape(claim: CutClaim, tape: TapeRemnant) = rechecked { item, session ->
+        val report = withContext(Dispatchers.Default) { Recheck.byTape(item, claim, tape) }
+        studio.logCheck(item, claim, report)
+        recheck = session.copy(claim = claim, report = report, still = null)
+    }
+
+    fun checkByPhoto(claim: CutClaim, image: CameraJpeg, shot: ShotRecord?) = rechecked { item, session ->
+        val surveyed = table ?: return@rechecked
+        val photo = checkNotNull(withContext(Dispatchers.IO) { files.attach(item, image, shot) }.photo)
+        var kept = false
+        try {
+            val trace = files.trace(item, photo, surveyed, audit)
+            val result = withContext(Dispatchers.Default) { Recheck.byPhoto(item, claim, trace) }
+            studio.logCheck(item, claim, result.report, result.shape)
+            if (result.report.disputes) {
+                if (!item.disputed) studio.saveDispute(item, claim, photo)
+                keep(item.copy(disputed = true))
+            }
+            kept = result.report is RecheckReport.Checked
+            recheck = session.copy(claim = claim, report = result.report, still = photo.takeIf { kept })
+        } finally {
+            if (!kept) withContext(NonCancellable + Dispatchers.IO) { files.removePrevious(item.copy(photo = photo)) }
+        }
+    }
+
+    /** Acts on the check shown: the plan goes on, or the rest is planned and approved again. */
+    fun acceptRecheck(spoiled: Set<String> = emptySet()) = rechecked { item, session ->
+        val report = session.report as? RecheckReport.Checked ?: return@rechecked
+        studio.saveCheck(item, report, spoiled, session.still)
+        val record = report.record(spoiled)
+        val next = if (report.holds(spoiled)) item.afterCut(record) else item.toReplan(record)
+        if (next.step == LiveStep.SIZE) layouts = emptyMap()
+        keep(next)
+        endRecheck(item, session)
+    }
+
+    /** Shows what the store already holds. A pause since then has moved [active] back to the cloth check. */
+    private fun keep(next: LiveTicket) {
+        orders = orders.map { if (it.id == next.id) next else it }
+        active = if (active?.step == LiveStep.CHECK) next.resume() else next
+    }
+
+    /** Back to the questions, or out of the check when nothing was read yet. */
+    fun leaveRecheck() {
+        if (busy) return
+        val session = recheck ?: return
+        val item = active
+        if (session.report == null || item == null) {
+            recheck = null
+        } else {
+            rechecked { _, _ ->
+                endRecheck(item, session)
+                recheck = RecheckSession(session.open)
+            }
+        }
+    }
+
+    private suspend fun endRecheck(item: LiveTicket, session: RecheckSession) {
+        recheck = null
+        val photo = session.still ?: return
+        withContext(Dispatchers.IO) { files.removePrevious(item.copy(photo = photo)) }
+    }
+
     fun update(input: TapeInput) {
         val item = active ?: return
         if (busy || item.step !in setOf(LiveStep.SIZE, LiveStep.CLOTH)) return
+        // Some pieces are already cut to these sizes. Only a sleeve that is not may still get shorter.
+        if (item.remnant != null && input.copy(alternate = item.input.alternate) != item.input) return
+        if (item.remnant?.sleeveCut == true) return
         draft = input
         if (item.step == LiveStep.CLOTH) noteHold(item, item.scan?.hold(input))
     }
@@ -363,6 +470,7 @@ internal class LiveOrders(
         if (busy) return
         busy = true
         error = null
+        fault = null
         viewModelScope.launch {
             try {
                 block()
@@ -453,7 +561,8 @@ internal class LiveOrders(
     }
 
     fun open(ticket: LiveTicket) = runTask(R.string.live_verify_error) {
-        if (!studio.intact(ticket.id)) {
+        studio.fault(ticket.id)?.let {
+            fault = it
             error = R.string.studio_chain_broken
             return@runTask
         }
@@ -622,8 +731,19 @@ internal class LiveOrders(
     }
     fun confirm() {
         val item = active ?: return
+        if (item.disputed) return
         if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts && !held(item)) {
             runTask(R.string.live_save_error) {
+                if (!item.practice) {
+                    val check = cards.marking(item.id)
+                    fault = (check as? MarkingCheck.Broken)?.fault
+                    error = when (check) {
+                        MarkingCheck.Allowed -> null
+                        MarkingCheck.Unsigned -> R.string.card_mark_unsigned
+                        is MarkingCheck.Broken -> R.string.studio_chain_broken
+                    }
+                    if (check != MarkingCheck.Allowed) return@runTask
+                }
                 commit(item.copy(step = LiveStep.MARK))
                 val photographed = item.input.photo != null
                 // The guide says so on screen. Without an entry nobody could tell later why the cloth went unmarked.
@@ -634,23 +754,34 @@ internal class LiveOrders(
         }
     }
     fun advance(delta: Int) {
-        val item = active?.takeIf { it.step == LiveStep.MARK && it.approved != null } ?: return
+        val item = active?.takeIf { it.step == LiveStep.MARK && it.approved != null && !it.disputed } ?: return
         if (held(item)) return
         val count = markingStepCount(item) ?: return
         val to = item.point + delta
         if (delta !in setOf(-1, 1) || to !in 0..count) return
+        if (to == count && !item.practice) {
+            val open = StudioMarker.marking(item)?.let(item::uncheckedCuts).orEmpty().map { it.piece }
+            if (open.isNotEmpty()) studio.logUnchecked(item, open)
+        }
         save(if (to == count) item.copy(step = LiveStep.DONE) else item.copy(point = to))
     }
     fun edit() {
         val item = active ?: return
-        if (item.step == LiveStep.CHECK) save(item.revise(LiveStep.CLOTH))
+        // The cloth is no longer the one that was measured, and no new cloth can take its place in this order.
+        val whole = item.remnant == null && !item.disputed
+        if (item.step == LiveStep.CHECK && whole) save(item.revise(LiveStep.CLOTH))
     }
     fun back() {
         val item = active ?: return
+        if (recheck != null) return leaveRecheck()
         when (item.step) {
             LiveStep.PHOTO, LiveStep.CHECK, LiveStep.DONE -> home()
             LiveStep.CLOTH -> if (item.tapeOnly) home() else save(item.revise(LiveStep.PHOTO))
-            LiveStep.SIZE -> save(item.revise(LiveStep.CLOTH).copy(input = draft ?: item.input))
+            LiveStep.SIZE -> if (item.remnant != null) {
+                home()
+            } else {
+                save(item.revise(LiveStep.CLOTH).copy(input = draft ?: item.input))
+            }
             LiveStep.LAYOUT -> save(item.revise(LiveStep.SIZE))
             // The tailor going back is not the customer refusing.
             LiveStep.CUSTOMER -> item.decide(false)?.let(::save)
@@ -679,10 +810,12 @@ internal class LiveOrders(
     }
     private fun clearOrder() {
         draft = null
+        recheck = null
         active = null
         layouts = emptyMap()
         preview = null
         error = null
+        fault = null
     }
     fun delete(item: LiveTicket) = runTask(R.string.live_delete_error) {
         studio.delete(item.id)

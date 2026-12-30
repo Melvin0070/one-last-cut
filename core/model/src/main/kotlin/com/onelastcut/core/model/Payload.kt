@@ -261,6 +261,37 @@ sealed interface Payload {
         val layoutsKept: Boolean,
         override val refs: Map<String, Sha256> = emptyMap(),
     ) : Payload
+
+    /**
+     * `pieceIds` are cut and usable, and every other piece keeps its approved place. `maxDeviation` has the furthest
+     * each cut was read from its line, and no entry for a piece that nobody measured. Ref `cloth` says what is gone.
+     */
+    @Serializable
+    data class CutChecked(
+        val pieceIds: Set<PieceId>,
+        val source: ClothSizeSource,
+        val maxDeviation: Map<PieceId, Um>,
+        override val refs: Map<String, Sha256> = emptyMap(),
+    ) : Payload
+
+    /** [CutChecked] from a photo, or [RemnantIntake], ends the lock this puts on marking. A tape cannot. */
+    @Serializable
+    data class CutDisputed(
+        val claimed: Set<PieceId>,
+        override val refs: Map<String, Sha256> = emptyMap(),
+    ) : Payload
+
+    /**
+     * Like [CutChecked], but the rest needs a new plan and the customer a new approval. `pieceIds` is empty when the
+     * only cut spoiled its piece. Cloth has been cut, so no [ManualIntake] may follow.
+     */
+    @Serializable
+    data class RemnantIntake(
+        val pieceIds: Set<PieceId>,
+        val source: ClothSizeSource,
+        val maxDeviation: Map<PieceId, Um>,
+        override val refs: Map<String, Sha256> = emptyMap(),
+    ) : Payload
 }
 
 /** Where a manual cloth size came from. The photo sources are estimates with no survey behind them. */

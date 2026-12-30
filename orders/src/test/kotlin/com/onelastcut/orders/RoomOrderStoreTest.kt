@@ -22,6 +22,7 @@ import com.onelastcut.core.model.EventDraft
 import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.FoldScheme
+import com.onelastcut.core.model.KeyId
 import com.onelastcut.core.model.KeyLevel
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderState
@@ -48,6 +49,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -77,11 +79,14 @@ class RoomOrderStoreTest {
     private val filesDir get() = root.resolve("files").apply { mkdirs() }
     private val cacheDir get() = root.resolve("cache").apply { mkdirs() }
 
+    private var keys: ApprovalKeys = NoKeys
+
     private fun store() = openOrderStore(
         dbFile, filesDir, cacheDir,
         surveyHash = { if (it == survey) surveyHash else null },
         shopName = { SHOP },
         appVersion = 1,
+        keys = keys,
     ) { ClockStamp(boot = 7, elapsedMs = 1000, tzMin = 330) }
 
     private fun <T> withStore(block: suspend (RoomOrderStore) -> T): T = runBlocking { store().use { block(it) } }
@@ -260,6 +265,309 @@ class RoomOrderStoreTest {
         val status = assertIs<ChainStatus.Ok>(s.verify(id))
         assertEquals(listOf(ChainWarning.UNSIGNED_APPROVAL), status.warnings)
         assertEquals(0, status.signed)
+    }
+
+    private suspend fun RoomOrderStore.approve(): Pair<OrderId, Appended> {
+        val (id, walk) = openDecided()
+        return id to append(id, approved(append(id, shown(walk.layout)), walk.layout))
+    }
+
+    private fun <T> column(sql: String, read: (android.database.Cursor) -> T): List<T> =
+        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery(sql, null).use { rows -> buildList { while (rows.moveToNext()) add(read(rows)) } }
+        }
+
+    @Test
+    fun `the signed bytes of the worked example do not change`() {
+        val body = EventBody(
+            1, ClockStamp(57, 412345678, 330), KeyId("f910152c80be10ee"),
+            OrderId("5f3c2a9e-8b1d-4c7a-9e02-6d41b7a0c3f8"),
+            Sha256("b8090064711c1653bfa8bfe165bd7cbf34eff589696ab55f3468330e3cb0b655"),
+            Sha256("1c5ffdb8c322386db78069364a5c533d50bdaa610a09d50a897ebfb74b52cc64"), 11, 1797502530000,
+            EventType.APPROVED,
+        )
+        val bytes = EventCodec.encodeBody(body)
+        assertEquals("cd448e66c4570a4d06cd362c87bbdde32340287e8648cf5179c7aee0b2ed5e4d", sha256(bytes).hex)
+        assertEquals("CD44-8E66-C457", shortCode(sha256(bytes)))
+        val keys = SoftwareKeys()
+        val key = assertIs<KeyCreation.Created>(keys.create(1, null))
+        val signature = assertIs<Signing.Signed>(keys.sign(key.alias, bytes)).der
+        assertTrue(signatureMatches(key.spki, bytes, signature))
+        assertFalse(signatureMatches(key.spki, bytes + 0, signature))
+        assertFalse(signatureMatches(key.spki, bytes, signature.dropLast(1).toByteArray()))
+        assertFalse(signatureMatches("no key".toByteArray(), bytes, signature))
+    }
+
+    @Test
+    fun `an approval is signed over the bytes that name its order, layout and chain head`() {
+        keys = SoftwareKeys()
+        val (id, approval) = withStore { it.approve() }
+        withStore { s ->
+            val check = assertIs<ApprovalCheck.Signed>(s.approval(id))
+            assertEquals(approval.event.seq to approval.event.eventHash, check.seq to check.eventHash)
+            assertEquals(KeyLevel.TRUSTED_ENVIRONMENT, s.payload(id, check.seq).keyLevel)
+            val status = assertIs<ChainStatus.Ok>(s.verify(id, deep = true))
+            assertEquals(1 to emptyList(), status.signed to status.warnings)
+            assertNull(s.signingFault)
+        }
+        val body = column("SELECT body FROM store_event WHERE signature IS NOT NULL") { it.getBlob(0).decodeToString() }
+        val bound = listOf(id.value, approval.event.payloadHash.hex, approval.event.prevHash.hex, "\"kid\":")
+        for (part in bound) assertTrue(part in body.single(), part)
+        // The key's record keeps why it is not in StrongBox.
+        val row = column("SELECT fallback, securityLevel FROM signing_key") { it.getString(0) to it.getString(1) }
+        assertEquals(listOf<Pair<String?, String>>("StrongBox unavailable" to "TRUSTED_ENVIRONMENT"), row)
+    }
+
+    @Test
+    fun `an approval with no key is recorded as unsigned and is not one to mark from`() {
+        val (id, approval) = withStore { s ->
+            assertEquals(ApprovalCheck.None, s.approval(s.openDecided().first))
+            s.approve().also { assertEquals("No keystore", s.signingFault) }
+        }
+        keys = SoftwareKeys()
+        withStore { s ->
+            assertEquals(ApprovalCheck.Unsigned(approval.event.seq), s.approval(id))
+            assertNull(s.proof(id, approval.event.seq))
+            assertIs<ApprovalCheck.Signed>(s.approval(s.approve().first))
+        }
+    }
+
+    @Test
+    fun `a software key signs and is warned about`() {
+        keys = SoftwareKeys(KeyLevel.SOFTWARE)
+        withStore { s ->
+            val id = s.approve().first
+            assertEquals(KeyLevel.SOFTWARE, assertIs<ApprovalCheck.Signed>(s.approval(id)).level)
+            assertEquals(listOf(ChainWarning.SOFTWARE_KEY), assertIs<ChainStatus.Ok>(s.verify(id)).warnings)
+        }
+    }
+
+    @Test
+    fun `a missing, invalidated or swapped key is replaced and earlier approvals still verify`() {
+        val phone = SoftwareKeys()
+        keys = phone
+        val losses = listOf<() -> Unit>(
+            { phone.pairs.remove("key.1") },
+            { phone.refuse = { alias -> Signing.KeyInvalidated.takeIf { alias == "key.2" } } },
+            { phone.pairs["key.3"] = phone.pairs.getValue("key.2") },
+        )
+        withStore { s ->
+            val first = s.approve().first
+            val ids = losses.map { lose ->
+                lose()
+                s.approve().first
+            }
+            val kids = (listOf(first) + ids).map { assertIs<ApprovalCheck.Signed>(s.approval(it)).kid }
+            assertEquals(4, kids.toSet().size)
+        }
+        val retired = column("SELECT retiredBecause FROM signing_key ORDER BY alias") { it.getString(0) }
+        assertEquals(listOf("KeyMissing", "KeyInvalidated", "KeyInvalidated", null), retired)
+    }
+
+    @Test
+    fun `a keystore that fails to sign leaves the approval unsigned and keeps the key`() {
+        val phone = SoftwareKeys()
+        keys = phone
+        withStore { s ->
+            s.approve()
+            phone.refuse = { Signing.Failed("busy") }
+            assertIs<ApprovalCheck.Unsigned>(s.approval(s.approve().first))
+            assertTrue("busy" in assertNotNull(s.signingFault))
+            phone.refuse = { null }
+            assertIs<ApprovalCheck.Signed>(s.approval(s.approve().first))
+            assertNull(s.signingFault)
+        }
+        assertEquals(1, column("SELECT kid FROM signing_key") { it.getString(0) }.size)
+    }
+
+    @Test
+    fun `a StrongBox key that cannot sign is replaced once by an ordinary one`() {
+        val phone = SoftwareKeys(KeyLevel.STRONGBOX, fallback = null)
+        phone.refuse = { alias -> Signing.Failed("no such device").takeIf { alias == "key.1" } }
+        keys = phone
+        withStore { s ->
+            val signed = assertIs<ApprovalCheck.Signed>(s.approval(s.approve().first))
+            assertEquals(KeyLevel.TRUSTED_ENVIRONMENT, signed.level)
+            assertEquals("StrongBox could not sign: no such device", signed.fallback)
+            assertEquals(SigningKey(signed.kid, signed.level, signed.fallback), s.signingKey())
+            assertNull(s.signingFault)
+            // The ordinary key goes missing: StrongBox is not tried again.
+            phone.pairs.remove("key.2")
+            val next = assertIs<ApprovalCheck.Signed>(s.approval(s.approve().first))
+            assertEquals(KeyLevel.TRUSTED_ENVIRONMENT to signed.fallback, next.level to next.fallback)
+        }
+    }
+
+    @Test
+    fun `an approval is unsigned only after the ordinary key fails as well`() {
+        val phone = SoftwareKeys(KeyLevel.STRONGBOX, fallback = null)
+        phone.refuse = { Signing.Failed("dead") }
+        keys = phone
+        withStore { s ->
+            repeat(2) { assertIs<ApprovalCheck.Unsigned>(s.approval(s.approve().first)) }
+            assertTrue("dead" in assertNotNull(s.signingFault))
+        }
+        assertEquals(setOf("key.1", "key.2"), phone.pairs.keys)
+    }
+
+    /** Edits a step and every hash after it, as someone with the database but not the key would. */
+    private fun rewrite(id: OrderId, seq: Int, from: String, to: String) {
+        val rows = column("SELECT body, payload FROM store_event WHERE orderId = '${id.value}' ORDER BY seq") {
+            it.getBlob(0) to it.getBlob(1)
+        }
+        var prev = Sha256("0".repeat(64))
+        for ((i, row) in rows.withIndex()) {
+            val payload = if (i == seq) row.second.decodeToString().replace(from, to).toByteArray() else row.second
+            if (i == seq) assertFalse(payload.contentEquals(row.second), "nothing to change at $seq")
+            val body = assertNotNull(EventCodec.decodeBody(row.first)).copy(payloadHash = sha256(payload), prev = prev)
+            val bytes = EventCodec.encodeBody(body)
+            prev = sha256(bytes)
+            tamper(
+                "UPDATE store_event SET body = CAST('${bytes.decodeToString()}' AS BLOB), eventHash = '${prev.hex}', " +
+                    "payload = CAST('${payload.decodeToString()}' AS BLOB) WHERE orderId = '${id.value}' AND seq = $i",
+            )
+        }
+        tamper("UPDATE store_order SET headHash = '${prev.hex}' WHERE orderId = '${id.value}'")
+    }
+
+    private fun assertNotVerified(id: OrderId, seq: Int, code: ChainFault) = withStore { s ->
+        val fault = assertIs<ApprovalCheck.NotVerified>(s.approval(id)).fault
+        assertEquals(seq to code, fault.seq to fault.code, fault.message)
+    }
+
+    @Test
+    fun `rebuilding every hash around a changed option or layout still fails the signature`() {
+        keys = SoftwareKeys()
+        val (first, approval) = withStore { it.approve() }
+        val second = withStore { it.approve().first }
+        val seq = approval.event.seq
+        rewrite(first, seq - 2, "as_ordered", "other")
+        assertNotVerified(first, seq, ChainFault.SIGNATURE)
+        rewrite(second, seq, "\"joinAcknowledged\":false", "\"joinAcknowledged\":true")
+        assertNotVerified(second, seq, ChainFault.SIGNATURE)
+    }
+
+    @Test
+    fun `a signature from another order, a stripped one and an unknown key are named`() {
+        keys = SoftwareKeys()
+        val (ids, seq) = withStore { s ->
+            val (_, approval) = s.approve()
+            List(4) { s.approve().first } to approval.event.seq
+        }
+        fun where(id: OrderId) = "WHERE orderId = '${id.value}' AND seq = $seq"
+        tamper(
+            "UPDATE store_event SET signature = (SELECT signature FROM store_event ${where(ids[1])}) ${where(ids[0])}",
+        )
+        assertNotVerified(ids[0], seq, ChainFault.SIGNATURE)
+        tamper("UPDATE store_event SET signature = NULL ${where(ids[1])}")
+        assertNotVerified(ids[1], seq, ChainFault.SIGNATURE)
+        tamper("UPDATE store_event SET eventHash = '${"0".repeat(64)}' WHERE orderId = '${ids[2].value}' AND seq = 2")
+        assertNotVerified(ids[2], 2, ChainFault.EVENT_HASH)
+        tamper("DELETE FROM signing_key")
+        assertNotVerified(ids[3], seq, ChainFault.KEY_UNKNOWN)
+    }
+
+    @Test
+    fun `a card is found again by its code and says what it stands for`() {
+        keys = SoftwareKeys()
+        val (id, approval) = withStore { it.approve() }
+        val code = withStore { s ->
+            s.issueCard(id, approval.event.seq, SHOP, "Order 1").code.also {
+                assertEquals(it, s.issueCard(id, approval.event.seq, SHOP, "Order 1").code)
+                assertEquals(1, s.timeline(id).first().count { step -> step.type == EventType.CARD_ISSUED })
+            }
+        }
+        assertEquals(134, code.text.length)
+        assertEquals(code, CardCode.parse(code.text))
+        withStore { s ->
+            val card = assertIs<CardCheck.Matches>(s.checkCard(code.text))
+            assertEquals(id to 1, card.orderId to card.orderNo)
+            assertEquals(EventType.APPROVED to t, card.type to card.time)
+            assertTrue(card.stands)
+            assertEquals(KeyLevel.TRUSTED_ENVIRONMENT, card.level)
+            assertEquals(CardCheck.NotACard, s.checkCard("https://example.com"))
+            assertEquals(CardCheck.NotFound, s.checkCard(code.copy(eventHash = Sha256("a".repeat(64))).text))
+            assertEquals(CardCheck.DetailsDiffer(1), s.checkCard(code.copy(cardHash = Sha256("a".repeat(64))).text))
+            s.append(id, manual)
+            assertFalse(assertIs<CardCheck.Matches>(s.checkCard(code.text)).stands)
+        }
+        tamper(replace("payload", 1, "\"partial\":false", "\"partial\":true"))
+        withStore { s ->
+            val broken = assertIs<CardCheck.NotVerified>(s.checkCard(code.text))
+            assertEquals(1 to ChainFault.PAYLOAD_HASH, broken.fault.seq to broken.fault.code)
+        }
+    }
+
+    @Test
+    fun `a proof file shows another phone who signed, and any change to it shows`() {
+        keys = SoftwareKeys()
+        val file = withStore { s ->
+            val (id, approval) = s.approve()
+            val file = assertNotNull(s.proof(id, approval.event.seq)).value
+            val valid = assertIs<ProofCheck.Valid>(checkProof(file))
+            assertEquals(approval.event.eventHash to approval.event.kid, valid.eventHash to valid.kid)
+            val approved = assertIs<Payload.Approved>(s.payload(id, approval.event.seq))
+            assertEquals(approved.chosenLayoutHash, valid.layoutHash)
+            assertTrue(s.isOwnKey(valid))
+            file.decodeToString()
+        }
+        fun fault(from: String, to: String): ProofFault {
+            assertTrue(from in file, from)
+            return assertIs<ProofCheck.Invalid>(checkProof(file.replace(from, to).toByteArray())).fault
+        }
+        assertEquals(ProofFault.PAYLOAD, fault("joinAcknowledged\\\":false", "joinAcknowledged\\\":true"))
+        assertEquals(ProofFault.SIGNATURE, fault("\\\"seq\\\":7", "\\\"seq\\\":8"))
+        val other = assertIs<KeyCreation.Created>(SoftwareKeys().create(1, null)).spki
+        val spki = file.substringAfter("\"spki\":\"").substringBefore('"')
+        assertEquals(ProofFault.KEY_ID, fault(spki, java.util.Base64.getEncoder().encodeToString(other)))
+        val short = file.replace(Regex("""\\"ph\\":\\"[0-9a-f]+"""), """\\\\"ph\\\\":\\\\"00""")
+        assertTrue(short != file)
+        for (text in listOf("", "{}", "[1]", "photo", short)) {
+            assertEquals(ProofCheck.NotAProof, checkProof(text.toByteArray()))
+        }
+    }
+
+    /** What anyone with a key of their own can write. */
+    private fun forged(body: ByteArray, payload: ByteArray): ByteArray {
+        val phone = SoftwareKeys()
+        val key = assertIs<KeyCreation.Created>(phone.create(1, null))
+        val named = EventCodec.encodeBody(
+            assertNotNull(EventCodec.decodeBody(body)).copy(kid = keyId(key.spki), payloadHash = sha256(payload)),
+        )
+        val signature = assertIs<Signing.Signed>(phone.sign(key.alias, named)).der
+        return writeProof(keyId(key.spki), key.spki, named, payload, signature)
+    }
+
+    @Test
+    fun `a file signed by another key is not this phone's, and a signed step that is no approval is refused`() {
+        keys = SoftwareKeys()
+        val (id, approval) = withStore { it.approve() }
+        val rows = column("SELECT body, payload FROM store_event WHERE orderId = '${id.value}' ORDER BY seq") {
+            it.getBlob(0) to it.getBlob(1)
+        }
+        withStore { s ->
+            val (body, payload) = rows[approval.event.seq]
+            assertFalse(s.isOwnKey(assertIs<ProofCheck.Valid>(checkProof(forged(body, payload)))))
+        }
+        for ((body, payload) in rows.dropLast(1)) {
+            val fault = assertIs<ProofCheck.Invalid>(checkProof(forged(body, payload))).fault
+            assertEquals(ProofFault.NOT_AN_APPROVAL, fault)
+        }
+    }
+
+    @Test
+    fun `an order written by database version 2 opens unsigned and takes a signed approval`() {
+        val (id, approval) = withStore { it.approve() }
+        val schema = File("schemas/com.onelastcut.orders.OrderStoreDatabase/2.json").readText()
+        val old = Json.parseToJsonElement(schema).jsonObject.getValue("database").jsonObject
+        tamper("DROP TABLE signing_key")
+        for (query in old.getValue("setupQueries").jsonArray) tamper(query.jsonPrimitive.content)
+        tamper("PRAGMA user_version = 2")
+        keys = SoftwareKeys()
+        withStore { s ->
+            assertEquals(ApprovalCheck.Unsigned(approval.event.seq), s.approval(id))
+            assertIs<ApprovalCheck.Signed>(s.approval(s.approve().first))
+        }
     }
 
     @Test
@@ -506,9 +814,10 @@ class RoomOrderStoreTest {
         val id = seeded()
         val schema = File("schemas/com.onelastcut.orders.OrderStoreDatabase/1.json").readText()
         val old = Json.parseToJsonElement(schema).jsonObject.getValue("database").jsonObject
-        // Rebuild the file as version 1 left it: no table or identity that version 2 added.
+        // Rebuild the file as version 1 left it: no table or identity that a later version added.
         tamper("DROP TABLE store_draft")
         tamper("DROP TABLE store_deletion")
+        tamper("DROP TABLE signing_key")
         for (query in old.getValue("setupQueries").jsonArray) tamper(query.jsonPrimitive.content)
         tamper("PRAGMA user_version = 1")
         withStore { s ->

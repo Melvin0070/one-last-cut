@@ -17,23 +17,29 @@ import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.FlawId
 import com.onelastcut.core.model.FlawPhase
 import com.onelastcut.core.model.FlawSource
+import com.onelastcut.core.model.KeyLevel
 import com.onelastcut.core.model.LogEntry
+import com.onelastcut.core.model.Mm
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.OrderSummary
 import com.onelastcut.core.model.Payload
+import com.onelastcut.core.model.PieceId
 import com.onelastcut.core.model.PointUm
 import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.RefusalReason
 import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.StaleResult
 import com.onelastcut.core.model.StatedBasis
 import com.onelastcut.core.model.StoredDoc
 import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VariantId
 import com.onelastcut.core.model.VerdictKind
+import com.onelastcut.orders.ApprovalCheck
 import com.onelastcut.orders.DurableRunLog
 import com.onelastcut.orders.RecordedEvent
 import com.onelastcut.orders.RoomOrderStore
+import com.onelastcut.orders.SigningKey
 import com.onelastcut.orders.canonicalDocument
 import com.onelastcut.orders.openOrderStore
 import com.onelastcut.orders.openRunLog
@@ -84,6 +90,8 @@ internal class StudioStore(
     private val files: TicketFiles,
     private val notice: () -> StudioNotice,
 ) {
+    val cards = ApprovalCards(store, filesDir) { rebuild(store.order(it).first()).approved != null }
+
     @Serializable
     private data class Draft(
         val headSeq: Int,
@@ -133,9 +141,9 @@ internal class StudioStore(
         null
     }
 
-    /** True when every step, hash and stored document of the order still matches what was recorded. */
-    suspend fun intact(id: String): Boolean = withContext(Dispatchers.IO) {
-        store.verify(OrderId(id), deep = true) is ChainStatus.Ok
+    /** Null when every step, hash, signature and stored document of the order still matches what was recorded. */
+    suspend fun fault(id: String): ChainStatus.Broken? = withContext(Dispatchers.IO) {
+        store.verify(OrderId(id), deep = true) as? ChainStatus.Broken
     }
 
     /** The store names the order, so the returned ticket has a different id. */
@@ -170,7 +178,9 @@ internal class StudioStore(
             LiveStep.CHECK -> if (have.approved != null) emptyList() else listOf<OrderStep>({ approval(it, next) })
             LiveStep.MARK, LiveStep.DONE -> listOf<OrderStep>({ marking(next) })
         }
+        val key = store.signingKey()
         val after = write(id, history, steps)
+        logKey(id, key, approving = have.approved == null && next.step == LiveStep.CHECK)
         val atLayouts = next.step == LiveStep.LAYOUT && project(next.id, next.reference, after).step != LiveStep.LAYOUT
         if (next.step < LiveStep.LAYOUT || atLayouts) {
             putDraft(next, after.last().event.seq)
@@ -190,6 +200,86 @@ internal class StudioStore(
         runLog.deleteAll()
         files.deleteEverything()
         store.deleteAll()
+    }
+
+    /**
+     * Records a check after a cut. With [holds] the approval stands; otherwise the order goes back to planning on what
+     * is left. [still] is null after a tape check.
+     */
+    suspend fun saveCheck(
+        ticket: LiveTicket,
+        report: RecheckReport.Checked,
+        spoiled: Set<String>,
+        still: OrderPhoto?,
+    ): Unit = withContext(Dispatchers.IO) {
+        check(!ticket.practice)
+        val id = OrderId(ticket.id)
+        val history = checkNotNull(store.history(id))
+        val refs = buildMap<String, BlobSource> {
+            put(BlobRole.CLOTH, BlobSource.InMemory(canonicalDocument(json.encodeToString(report.record(spoiled)))))
+            still?.let { putAll(photoRefs(ticket, it)) }
+        }
+        val done = report.usable(spoiled).map(::PieceId).toSet()
+        val deviation = report.deviation(spoiled)
+        val draft = if (report.holds(spoiled)) {
+            val payload = Payload.CutChecked(done, report.source, deviation)
+            EventDraft(EventType.CUT_CHECKED, Clock.System.now(), payload, refs)
+        } else {
+            val payload = Payload.RemnantIntake(done, report.source, deviation)
+            EventDraft(EventType.REMNANT_INTAKE, Clock.System.now(), payload, refs)
+        }
+        write(id, history, listOf<OrderStep>({ draft }))
+    }
+
+    /** Records at once that a photo shows a change, so that leaving the check or losing the app cannot undo it. */
+    suspend fun saveDispute(ticket: LiveTicket, claim: CutClaim, still: OrderPhoto): Unit =
+        withContext(Dispatchers.IO) {
+            val id = OrderId(ticket.id)
+            val payload = Payload.CutDisputed(claim.pieces.map(::PieceId).toSet())
+            val draft = EventDraft(EventType.CUT_DISPUTED, Clock.System.now(), payload, photoRefs(ticket, still))
+            write(id, checkNotNull(store.history(id)), listOf<OrderStep>({ draft }))
+        }
+
+    private fun photoRefs(ticket: LiveTicket, photo: OrderPhoto): Map<String, BlobSource> {
+        val seen = json.encodeToString(ScanRecord(photo, null)).encodeToByteArray()
+        return mapOf(
+            BlobRole.STILL to BlobSource.InMemory(Bytes(files.photo(ticket.copy(photo = photo)).readBytes())),
+            BlobRole.SCAN to BlobSource.InMemory(Bytes(seen)),
+        )
+    }
+
+    /** Records a check after a cut as it was shown, whether or not the tailor acts on it. */
+    fun logCheck(ticket: LiveTicket, claim: CutClaim, report: RecheckReport, shape: StaleResult? = null) {
+        val now = Clock.System.now()
+        val id = OrderId(ticket.id)
+        if (shape != null) runLog.record(LogEntry.StaleCheck(now, id, null, shape, Mm(HALF_GUARD_MM)))
+        val source = when (report) {
+            is RecheckReport.Checked -> report.source
+            is RecheckReport.CannotTell ->
+                if (report.reason.byTape) ClothSizeSource.TAPE else ClothSizeSource.PHOTO_ESTIMATE
+        }
+        val holds = report is RecheckReport.Checked && report.holds(emptySet())
+        val outcome = if (holds) ClothSizeOutcome.CONFIRMED else ClothSizeOutcome.REFUSED
+        runLog.record(LogEntry.ClothSize(now, id, null, source, outcome, report.logged(claim)))
+    }
+
+    /** The marks are finished and nobody checked the cloth after these cuts. */
+    fun logUnchecked(ticket: LiveTicket, pieces: List<String>) = runLog.record(
+        LogEntry.ClothSize(
+            Clock.System.now(), OrderId(ticket.id), null, ticket.sizeSource, ClothSizeOutcome.REFUSED,
+            "Finished without a cut check of ${pieces.joinToString()}",
+        ),
+    )
+
+    /** Records a new key that is not in StrongBox, whichever step made it, and an approval left unsigned. */
+    private suspend fun logKey(id: OrderId, before: SigningKey?, approving: Boolean) {
+        val key = store.signingKey()
+        if (key?.fallback != null && key.kid != before?.kid) {
+            runLog.record(LogEntry.ApprovalKey(Clock.System.now(), id, null, key.kid, key.level, key.fallback))
+        }
+        if (approving && store.approval(id) is ApprovalCheck.Unsigned) {
+            runLog.record(LogEntry.ApprovalKey(Clock.System.now(), id, null, null, KeyLevel.NONE, store.signingFault))
+        }
     }
 
     /** Records where a cloth size came from, a scan that gave none, or a move to the tape. */
@@ -326,7 +416,11 @@ internal class StudioStore(
         val same = history.lastOf<Payload.OrderEntered>()?.sizes() == entry(emptyList(), next).sizes()
         if (same && have.options == next.options.map { it.hashable() }) return emptyList()
         return when {
-            last !is Payload.OrderEntered -> planSteps(next)
+            last !is Payload.OrderEntered || next.input.remnant != null -> if (same && last is Payload.OrderEntered) {
+                planSteps(next).drop(1)
+            } else {
+                planSteps(next)
+            }
             // The app died between the sizes and their plan. Only a new intake lets different sizes in.
             same -> planSteps(next).drop(1)
             else -> clothSteps(next) + planSteps(next)
@@ -358,7 +452,7 @@ internal class StudioStore(
                 options.allowedJoins, emptyList(),
             ),
             allowances = order.allowances.byClass.mapValues { it.value.value.toUm() },
-            done = order.done,
+            done = ticket.input.remnant?.cut?.map { PieceId(it.id) }?.toSet() ?: order.done,
         )
     }
 
@@ -369,7 +463,8 @@ internal class StudioStore(
         val verdict = ticket.options.first { !it.shorter }.decision.kind()
         val pieces = PiecesRecord(placed(false), placed(true))
         val board = BoardRecord(ticket.options.map { it.hashable() })
-        val cloth = history.last { it.payload is Payload.ManualIntake }.event.refs.getValue(BlobRole.CLOTH)
+        val cloth = history.last { it.payload is Payload.ManualIntake || it.payload is Payload.RemnantIntake }
+            .event.refs.getValue(BlobRole.CLOTH)
         return EventDraft(
             EventType.BOARD_COMPUTED, Clock.System.now(),
             Payload.BoardComputed(
@@ -436,8 +531,12 @@ internal class StudioStore(
         val history = checkNotNull(store.history(row.id))
         val recorded = project(row.id.value, row.name(), history)
         val draft = store.draft(row.id)?.let { json.decodeFromString<Draft>(it) } ?: return recorded
-        // An event written after the draft replaces it.
-        if (draft.headSeq != history.last().event.seq || draft.step > LiveStep.LAYOUT) return recorded
+        // A step written after the draft replaces it. A shared card is not one.
+        if (draft.headSeq < history.last { it.payload !is Payload.CardIssued }.event.seq ||
+            draft.step > LiveStep.LAYOUT
+        ) {
+            return recorded
+        }
         val back = recorded.revise(draft.step).copy(
             input = draft.input, photo = draft.photo, scan = draft.scan, tapeOnly = draft.tapeOnly,
         )
@@ -492,13 +591,19 @@ internal class StudioStore(
                 is Payload.MarkingProgressed -> ticket.copy(
                     step = if (payload.finished) LiveStep.DONE else LiveStep.CHECK, point = payload.step,
                 )
-                is Payload.FlawAdded -> ticket
+                is Payload.CutChecked -> ticket.afterCut(remnant(order, event.refs))
+                is Payload.CutDisputed -> ticket.copy(disputed = true)
+                is Payload.RemnantIntake -> ticket.toReplan(remnant(order, event.refs))
+                is Payload.FlawAdded, is Payload.CardIssued -> ticket
                 else -> error("The studio does not write ${event.type}")
             }
         }
         // Chosen but never shown, so nobody has seen it yet.
         return if (ticket.step == LiveStep.LAYOUT) ticket.copy(selection = null) else ticket
     }
+
+    private suspend fun remnant(order: OrderId, refs: Map<String, Sha256>) =
+        json.decodeFromString<RemnantRecord>(text(order, refs.getValue(BlobRole.CLOTH)))
 
     private suspend fun document(id: OrderId, hash: Sha256): ByteArray =
         File(filesDir, (store.read(id, hash) as StoredDoc.Present).file.path).readBytes()
@@ -524,9 +629,10 @@ internal class StudioStore(
     private fun Um.inches() = BigDecimal(value).divide(UM_PER_INCH).stripTrailingZeros().toPlainString()
 
     companion object {
-        private const val NOTICE_VERSION = 1
+        private const val NOTICE_VERSION = 2
         private const val ENGINE = "studio-1"
         private const val SHORT_ID = 8
+        private const val HALF_GUARD_MM = 5.0
         private val AS_ORDERED = VariantId("as_ordered")
         private val SHORTER_SLEEVE = VariantId("shorter_sleeve")
         private val UM_PER_INCH = BigDecimal(25_400)
@@ -542,8 +648,8 @@ internal class StudioStore(
             val failed = MutableStateFlow(false)
             val log = openRunLog(app, scope) { failed.value = true }
             return StudioStore(
-                // The studio takes no surveyed photo and issues no card, so it has neither a survey nor a shop name.
-                openOrderStore(app, surveyHash = { null }, shopName = { "" }), log, app.filesDir,
+                // The studio takes no surveyed photo and asks for no shop name.
+                openOrderStore(app, { null }, { "" }, (app as OneLastCutApp).approvalKeys), log, app.filesDir,
                 TicketFiles(File(app.noBackupFilesDir, "tape-orders")), { studioNotice(app) },
             ).also { it.logFailures = failed.asStateFlow() }
         }

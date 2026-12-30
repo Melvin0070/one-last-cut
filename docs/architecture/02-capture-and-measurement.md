@@ -239,6 +239,8 @@ Equipment: 1 m steel rule (EU class II or better), steel tape, L-square, matte c
 
 A new cut or flaw always re-plans regardless.
 
+**In the studio** (decision 0032) `RigidStalePlanCheck.register` lines a photo taken after a cut up with the planned outline, holes and marked cuts, and `checkRemnant` in `core:planning` judges the cut and every piece still to cut. A cut that leaves them all verified does not re-plan. The result of this section is written to the run log beside it. The 10-minute and app-resume triggers are not built.
+
 ## 10. Final-only extension (Final; interfaces only, 0014)
 
 Not built for Round 2. Shown only after its rig test (US-605: point error ≤ 1.5 mm†).

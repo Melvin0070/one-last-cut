@@ -24,6 +24,8 @@ import com.onelastcut.core.model.EventType.BOARD_COMPUTED
 import com.onelastcut.core.model.EventType.CARD_ISSUED
 import com.onelastcut.core.model.EventType.CLOTH_CONFIRMED
 import com.onelastcut.core.model.EventType.CONSENT_TICKED
+import com.onelastcut.core.model.EventType.CUT_CHECKED
+import com.onelastcut.core.model.EventType.CUT_DISPUTED
 import com.onelastcut.core.model.EventType.CUT_RECORDED
 import com.onelastcut.core.model.EventType.FLAW_ADDED
 import com.onelastcut.core.model.EventType.INTAKE_CAPTURED
@@ -35,6 +37,7 @@ import com.onelastcut.core.model.EventType.ORDER_ENTERED
 import com.onelastcut.core.model.EventType.ORDER_IMPORTED
 import com.onelastcut.core.model.EventType.ORDER_STOPPED
 import com.onelastcut.core.model.EventType.REFUSED
+import com.onelastcut.core.model.EventType.REMNANT_INTAKE
 import com.onelastcut.core.model.EventType.REPLANNED
 import com.onelastcut.core.model.EventType.STALE_PLAN_REFUSED
 import com.onelastcut.core.model.FlawId
@@ -57,6 +60,7 @@ import com.onelastcut.core.model.RemoteChannel
 import com.onelastcut.core.model.ReplanReason
 import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.StopReason
+import com.onelastcut.core.model.Um
 import com.onelastcut.core.model.VerdictKind
 import java.util.Collections
 import kotlin.time.Instant
@@ -165,6 +169,9 @@ private fun Payload.matches(event: OrderEvent): Boolean {
         is Payload.ManualIntake -> MANUAL_INTAKE
         is Payload.MarkingProgressed -> MARKING_PROGRESSED
         is Payload.OrderImported -> ORDER_IMPORTED
+        is Payload.CutChecked -> CUT_CHECKED
+        is Payload.CutDisputed -> CUT_DISPUTED
+        is Payload.RemnantIntake -> REMNANT_INTAKE
     }
     if (event.type != type) return false
     val signedType = when (type) {
@@ -184,18 +191,23 @@ private fun Payload.matches(event: OrderEvent): Boolean {
         REPLANNED -> setOf(CLOTH, BOARD)
         STALE_PLAN_REFUSED -> setOf(CLOTH_NOW)
         ORDER_IMPORTED -> setOf(IMPORTED)
+        CUT_DISPUTED -> setOf(STILL, SCAN)
         else -> emptySet()
     }
     return when (this) {
         is Payload.ApprovedRemotely -> refs.keys.all { it == EVIDENCE }
         // An estimate must name the photo and the scan it came from. A tape size may sit beside a photo that gave none.
-        is Payload.ManualIntake -> when (refs.keys) {
-            setOf(CLOTH, STILL, SCAN) -> true
-            setOf(CLOTH) -> source == ClothSizeSource.TAPE
-            else -> false
-        }
+        is Payload.ManualIntake -> showsItsPhoto(source)
+        is Payload.CutChecked -> showsItsPhoto(source)
+        is Payload.RemnantIntake -> showsItsPhoto(source)
         else -> refs.keys == required
     }
+}
+
+private fun Payload.showsItsPhoto(source: ClothSizeSource) = when (refs.keys) {
+    setOf(CLOTH, STILL, SCAN) -> true
+    setOf(CLOTH) -> source == ClothSizeSource.TAPE
+    else -> false
 }
 
 private data class Presentation(val seq: Int, val image: Sha256)
@@ -218,6 +230,8 @@ private class OrderReplay {
     private var approvedLayout: Sha256? = null
     private var hold: PhotoHold? = null
     private var flawPending = false
+    private var clothCut = false
+    private var disputed = false
     private var retakeRaster: Sha256? = null
     private var closed: Instant? = null
     private val done = linkedSetOf<PieceId>()
@@ -261,7 +275,7 @@ private class OrderReplay {
             is Payload.ManualIntake -> {
                 if (payload.length.value <= 0 || payload.width.value <= 0) return false
                 // Once a piece is cut, or a check is open, only a surveyed photo can say what cloth is left.
-                if (done.isNotEmpty() || hold != null || flawPending) return false
+                if (done.isNotEmpty() || clothCut || hold != null || flawPending) return false
                 cloth = payload.refs.getValue(CLOTH)
                 board = null
                 boardDirty = false
@@ -271,7 +285,7 @@ private class OrderReplay {
                 state = READ
             }
             is Payload.MarkingProgressed -> {
-                if (state != CUTTING || hold != null || flawPending || payload.step < 0) return false
+                if (state != CUTTING || hold != null || flawPending || disputed || payload.step < 0) return false
                 if (approvedLayout == null) return false
             }
             is Payload.FlawAdded -> {
@@ -285,12 +299,13 @@ private class OrderReplay {
                 }
             }
             is Payload.ClothConfirmed -> {
-                if (state != READ || payload.corrections < 0) return false
+                if (state != READ || payload.corrections < 0 || clothCut) return false
                 cloth = payload.refs.getValue(CLOTH)
                 if (entry != null) state = ORDERED
             }
             is Payload.OrderEntered -> {
-                if (state != READ && state != DECIDED) return false
+                // Cut cloth has no new intake to go back to, so other sizes may replace ones that were never planned.
+                if (state != READ && state != DECIDED && !(state == ORDERED && clothCut)) return false
                 val prior = entry
                 val reason = if (prior == null) EntryReason.INITIAL else EntryReason.CHANGED
                 if (payload.reason != reason || payload.revision != (prior?.revision ?: 0) + 1) return false
@@ -352,7 +367,7 @@ private class OrderReplay {
             }
             is Payload.CardIssued -> error("Handled before state transitions")
             is Payload.CutRecorded -> {
-                if (state != CUTTING || hold == PhotoHold.STALE || flawPending) return false
+                if (state != CUTTING || hold == PhotoHold.STALE || flawPending || disputed) return false
                 if (retakeRaster != null && payload.refs[RASTER] != retakeRaster) return false
                 if (payload.pieceIds.isEmpty() || payload.pieceIds.any { it in done }) return false
                 if (!payload.slid &&
@@ -374,6 +389,34 @@ private class OrderReplay {
                 hold = null
                 retakeRaster = null
             }
+            is Payload.CutDisputed -> {
+                if (state != CUTTING || approvedLayout == null || hold != null || flawPending ||
+                    payload.claimed.isEmpty() || payload.claimed.any { it in done }
+                ) {
+                    return false
+                }
+                disputed = true
+                clothCut = true
+            }
+            is Payload.CutChecked -> {
+                if (disputed && payload.source == ClothSizeSource.TAPE) return false
+                if (payload.pieceIds.isEmpty() || approvedLayout == null || layout != approvedLayout ||
+                    !recordCuts(payload.pieceIds, payload.maxDeviation)
+                ) {
+                    return false
+                }
+            }
+            is Payload.RemnantIntake -> {
+                if (disputed && payload.source == ClothSizeSource.TAPE) return false
+                if (approval == null || !recordCuts(payload.pieceIds, payload.maxDeviation)) return false
+                cloth = payload.refs.getValue(CLOTH)
+                board = null
+                boardDirty = false
+                asOrderedNoFit = false
+                clearChoice()
+                clearApproval()
+                state = READ
+            }
             is Payload.Replanned -> {
                 if (state != CUTTING || approval?.seq != payload.previousApprovalSeq ||
                     layout != payload.previousLayoutHash
@@ -393,6 +436,7 @@ private class OrderReplay {
                 clearChoice()
                 clearApproval()
                 flawPending = false
+                disputed = false
                 hold = null
                 retakeRaster = null
                 state = DECIDED
@@ -407,7 +451,8 @@ private class OrderReplay {
                 retakeRaster = null
             }
             is Payload.OrderCompleted -> {
-                if (state != CUTTING || hold != null || flawPending || payload.piecesDone != done || done.isEmpty() ||
+                if (state != CUTTING || hold != null || flawPending || disputed || payload.piecesDone != done ||
+                    done.isEmpty() ||
                     (payload.remnantAreaMm2 ?: 0) < 0
                 ) {
                     return false
@@ -432,6 +477,16 @@ private class OrderReplay {
                 closed = event.time
             }
         }
+        return true
+    }
+
+    /** A check the surveyed path has open is closed by a surveyed photo only. */
+    private fun recordCuts(ids: Set<PieceId>, deviation: Map<PieceId, Um>): Boolean {
+        if (state != CUTTING || hold != null || flawPending || ids.any { it in done }) return false
+        if (deviation.any { (id, distance) -> id !in ids || distance.value < 0 }) return false
+        done.addAll(ids)
+        clothCut = true
+        disputed = false
         return true
     }
 
@@ -493,7 +548,7 @@ private class OrderReplay {
             else -> ResumeStep.REVIEW_OPTIONS
         }
         CUTTING -> when {
-            hold == PhotoHold.STALE -> ResumeStep.RETAKE_PHOTO
+            hold == PhotoHold.STALE || disputed -> ResumeStep.RETAKE_PHOTO
             flawPending -> ResumeStep.RECHECK_FLAW
             hold != null -> ResumeStep.CHECK_RETAKE
             done.isEmpty() -> ResumeStep.APPROVED

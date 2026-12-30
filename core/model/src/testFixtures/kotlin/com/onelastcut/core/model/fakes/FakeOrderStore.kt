@@ -209,6 +209,9 @@ private fun Payload.filled(refs: Map<String, Sha256>): Payload = when (this) {
     is Payload.OrderStopped -> copy(keyLevel = KeyLevel.NONE)
     is Payload.ManualIntake -> copy(refs = refs)
     is Payload.OrderImported -> copy(refs = refs)
+    is Payload.CutChecked -> copy(refs = refs)
+    is Payload.CutDisputed -> copy(refs = refs)
+    is Payload.RemnantIntake -> copy(refs = refs)
     is Payload.FlawAdded, is Payload.OrderEntered, is Payload.MarkingProgressed -> this
 }.also { check(it.refs == refs) { "${javaClass.simpleName} refers to no documents" } }
 
@@ -256,10 +259,14 @@ private fun step(state: OrderState?, event: EventType, before: List<EventType>):
     EventType.ORDER_COMPLETED -> OrderState.DONE.takeIf { state == OrderState.CUTTING }
     EventType.ORDER_STOPPED -> OrderState.STOPPED.takeIf { state in open }
     EventType.MANUAL_INTAKE -> OrderState.READ.takeIf {
-        (state == OrderState.INTAKE || state in open) && EventType.CUT_RECORDED !in before
+        (state == OrderState.INTAKE || state in open) && before.none { it in cuts }
     }
     EventType.MARKING_PROGRESSED -> state.takeIf { it == OrderState.CUTTING }
     EventType.ORDER_IMPORTED -> OrderState.INTAKE.takeIf { state == null }
+    EventType.CUT_CHECKED, EventType.CUT_DISPUTED -> state.takeIf { it == OrderState.CUTTING }
+    EventType.REMNANT_INTAKE -> OrderState.READ.takeIf { state == OrderState.CUTTING }
 }
+
+private val cuts = setOf(EventType.CUT_RECORDED, EventType.CUT_CHECKED, EventType.REMNANT_INTAKE)
 
 private val open = setOf(OrderState.READ, OrderState.ORDERED, OrderState.DECIDED, OrderState.CUTTING)
