@@ -50,4 +50,8 @@
     <string name="recheck_sizes_fixed">शरीर के नाप नहीं बदलेंगे। आस्तीन कटने से पहले आप छोटी आस्तीन दे सकते हैं।</string>
     <string name="recheck_disputed">फ़ोटो में इस कपड़े में बदलाव दिखा है। अभी न काटें। दूसरी फ़ोटो लें या बाकी का प्लान फिर बनाएँ।</string>
     <string name="recheck_photo_disputes">फ़ोटो में दिखे बदलाव को टेप से नहीं हटा सकते। दूसरी फ़ोटो लें। फ़ोटो न पढ़ी जाए तो बचे कपड़े पर नया ऑर्डर बनाएँ।</string>
+    <string name="recheck_customer_cut">यह कपड़ा कुछ कट चुका है। तैयार हिस्से: %1$s। बाकी के लिए नई योजना है, और आपका जवाब फिर चाहिए।</string>
+    <string name="recheck_customer_spoiled">यह कपड़ा कुछ कट चुका है, और कटा हुआ कोई हिस्सा काम का नहीं है। नई योजना है, और आपका जवाब फिर चाहिए।</string>
+    <string name="recheck_customer_sleeve">%1$s इंच की आस्तीन, जो आस्तीन कट चुकी है उसी के बराबर।</string>
+    <string name="recheck_customer_gone">लाल धारियाँ: कट चुका या ख़राब कपड़ा। उस पर कोई हिस्सा नहीं रखा है। यहाँ फ़ोटो हो तो वह कटाई से पहले की है।</string>
 </resources>

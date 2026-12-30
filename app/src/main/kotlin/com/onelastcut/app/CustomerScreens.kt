@@ -208,6 +208,7 @@ private fun BoardScreen(desk: CustomerDesk, cards: List<CustomerCard>) {
         }
         CustomerTitle(stringResource(title))
         Text(clothSize(desk.ticket.input), style = customerText)
+        desk.ticket.input.remnant?.let { Text(alreadyCut(it), style = customerText) }
         if (cards.none { it.canOpen }) Text(stringResource(R.string.customer_ask_tailor), style = customerText)
         for (card in cards) ChoiceCard(desk, card)
     }
@@ -218,7 +219,7 @@ private fun ChoiceCard(desk: CustomerDesk, card: CustomerCard) {
     val body: @Composable () -> Unit = {
         Column(Modifier.padding(OlcSpace.md), verticalArrangement = Arrangement.spacedBy(OlcSpace.sm)) {
             Text(stringResource(R.string.live_sleeves, card.sleeve), style = MaterialTheme.typography.headlineSmall)
-            Text(card.comparedWithOrder(), style = customerText)
+            Text(card.comparedWithOrder(desk.ticket.input), style = customerText)
             AnswerLine(card.answer)
             if (card.canOpen) {
                 Picture(desk, card.index) { picture ->
@@ -316,8 +317,10 @@ private fun TermsScreen(desk: CustomerDesk, card: CustomerCard) {
         CustomerTitle(stringResource(R.string.customer_terms))
         LargePicture(desk, card, share = 0.3f)
         val pieces = desk.model.layouts[card.index].orEmpty().size
+        desk.ticket.input.remnant?.let { Term(alreadyCut(it)) }
         Term(
-            card.insteadOf?.let { stringResource(R.string.customer_term_changed, card.sleeve, it) }
+            desk.ticket.input.sleeveAsCut(card.sleeve)
+                ?: card.insteadOf?.let { stringResource(R.string.customer_term_changed, card.sleeve, it) }
                 ?: stringResource(R.string.customer_term_asked, card.sleeve),
         )
         Term(pluralStringResource(R.plurals.customer_term_pieces, pieces, pieces))
@@ -439,7 +442,7 @@ private fun LargePicture(desk: CustomerDesk, card: CustomerCard, share: Float) {
         Text(stringResource(R.string.customer_grain), style = MaterialTheme.typography.bodyMedium)
         if (picture.damaged) {
             Text(
-                stringResource(R.string.customer_damage),
+                stringResource(desk.ticket.input.keptClearText),
                 style = MaterialTheme.typography.bodyMedium, color = OlcColors.Negative,
             )
         }
@@ -459,7 +462,7 @@ private fun pictureDescription(desk: CustomerDesk, index: Int, picture: Customer
     val parts = listOfNotNull(
         clothSize(desk.ticket.input), stringResource(R.string.customer_picture, names),
         stringResource(R.string.customer_grain), stringResource(picture.source.caption()),
-        if (picture.damaged) stringResource(R.string.customer_damage) else null,
+        if (picture.damaged) stringResource(desk.ticket.input.keptClearText) else null,
     )
     return parts.joinToString(" ")
 }
@@ -471,8 +474,9 @@ private fun clothSize(input: TapeInput): String {
 }
 
 @Composable
-private fun CustomerCard.comparedWithOrder() =
-    insteadOf?.let { stringResource(R.string.customer_instead, it) } ?: stringResource(R.string.customer_as_asked)
+private fun CustomerCard.comparedWithOrder(input: TapeInput) =
+    input.sleeveAsCut(sleeve) ?: insteadOf?.let { stringResource(R.string.customer_instead, it) }
+        ?: stringResource(R.string.customer_as_asked)
 
 @Composable
 private fun CustomerCard.leftOverText() = when {

@@ -175,6 +175,54 @@ class CustomerScreensTest {
     }
 
     @Test
+    fun `a plan made again after a cut goes back through the customer's hands`() =
+        phone(sample.copy(length = "1800", width = "1300")) {
+            fun approve() {
+                tap(R.string.customer_show)
+                assertTrue(reads(R.string.customer_hand_over))
+                tap(R.string.customer_arrive)
+                tap(R.string.customer_look)
+                tap(R.string.customer_choose_this)
+                tap(R.string.customer_agree)
+                tap(R.string.customer_approve)
+                tap(R.string.customer_tailor)
+            }
+            fun act(step: LiveOrders.() -> Unit) {
+                model.step()
+                settle()
+            }
+            approve()
+            act { confirm() }
+            val marking = assertNotNull(StudioMarker.marking(assertNotNull(model.active)))
+            while (assertNotNull(model.active).uncheckedCuts(marking).isEmpty()) act { advance(1) }
+            val cut = assertNotNull(model.active).uncheckedCuts(marking).single().piece
+            act { startRecheck() }
+            act { checkByTape(CutClaim(setOf(cut), true), TapeRemnant("1740", "1300", null)) }
+            act { acceptRecheck() }
+            assertEquals(LiveStep.SIZE, model.active?.step)
+            act { plan(assertNotNull(active).input) }
+
+            tap(R.string.customer_show)
+            tap(R.string.customer_arrive)
+            val names = mapOf(
+                "front" to R.string.live_hint_front, "back" to R.string.live_hint_back,
+                "sleeve" to R.string.live_hint_left_sleeve, "sleeve_r" to R.string.live_hint_right_sleeve,
+            )
+            assertTrue(reads(R.string.recheck_customer_cut, app.getString(names.getValue(cut))))
+            assertFalse(reads(R.string.customer_damage), "Cloth that was cut away is not damage")
+            tap(R.string.customer_hand_back)
+            tap(R.string.customer_tailor)
+            assertFalse(
+                EventType.APPROVED in events(assertNotNull(model.active).id).takeLastWhile {
+                    it != EventType.REMNANT_INTAKE
+                },
+            )
+            approve()
+            assertEquals(LiveStep.CHECK, model.active?.step)
+            assertEquals(2, events(assertNotNull(model.active).id).count { it == EventType.APPROVED })
+        }
+
+    @Test
     fun `a no goes back to the choices with the refused one marked`() = phone(sample) {
         tap(R.string.customer_show)
         tap(R.string.customer_arrive)

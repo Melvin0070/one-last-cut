@@ -195,6 +195,26 @@ internal fun RemnantNote(ticket: LiveTicket, remnant: Remnant) {
     }
 }
 
+/** What the customer has to know before a second approval: cloth is gone, and which pieces are safe. */
+@Composable
+internal fun alreadyCut(remnant: Remnant): String {
+    val pieces = remnant.cut.map { pieceName(it.id) }.joinToString(", ")
+    return if (pieces.isEmpty()) {
+        stringResource(R.string.recheck_customer_spoiled)
+    } else {
+        stringResource(R.string.recheck_customer_cut, pieces)
+    }
+}
+
+/** With one sleeve cut, the other is not a wish any more. */
+@Composable
+internal fun TapeInput.sleeveAsCut(sleeve: String): String? =
+    if (remnant?.sleeveCut == true) stringResource(R.string.recheck_customer_sleeve, sleeve) else null
+
+/** The picture hatches what was cut away like damage, so its caption must not call all of it damaged. */
+internal val TapeInput.keptClearText
+    get() = if (remnant == null) R.string.customer_damage else R.string.recheck_customer_gone
+
 private val RecheckRefusal.text
     get() = when (this) {
         RecheckRefusal.NO_PHOTO_PLAN -> R.string.recheck_no_photo_plan
