@@ -233,6 +233,31 @@ class RemnantTest {
     }
 
     @Test
+    fun `a place taken as cut on the tailor's word proves nothing once the hole shows elsewhere`() = runBlocking<Unit> {
+        val job = job()
+        for (earlier in job.marked.keys) {
+            val claimed = job.marked.keys.first { it != earlier }
+            val real = job.cut(earlier).shifted(12, 12)
+            val word = GoneArea(job.marked.getValue(earlier), CUTTING_ALLOWANCE, certain = true)
+            val hole = real.readClose()
+            val now = job.read(emptyList())
+                .copy(holes = listOf(MeasuredRing(hole, List(hole.vertices.size) { Um(doubt) })))
+            for (settled in listOf(false, true)) {
+                val result = checkRemnant(
+                    job.stock, if (settled) emptyList() else listOf(word), job.placed(earlier), job.placed(claimed),
+                    emptyList(), now, if (settled) listOf(word) else emptyList(),
+                )
+                val proof = result.earlier.filter { it.certain }
+                assertTrue(proof.isNotEmpty(), "The hole that is there still counts")
+                for (area in proof) {
+                    val ring = PolygonRegionUm(job.onTable(area.ring))
+                    assertTrue(PolygonRegionUm(real.grown(5)).coversWithClearance(ring, Um(0)), "$earlier")
+                }
+            }
+        }
+    }
+
+    @Test
     fun `an opening the reading skipped counts as missing under a waiting piece`() = runBlocking<Unit> {
         val job = job()
         val (first, second) = job.marked.keys.toList()

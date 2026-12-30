@@ -64,7 +64,7 @@ internal sealed interface RecheckReport {
 
     /**
      * [findings] is empty after a tape check, which measures no cut. [lost] are pieces still to cut whose approved
-     * place is not proven to be free.
+     * place is not proven to be free, and claimed pieces that were not found cut and whose place another cut has reached.
      */
     class Checked(
         val source: ClothSizeSource,
@@ -84,7 +84,8 @@ internal sealed interface RecheckReport {
         val misplaced get() = findings.filterValues { it == CutFinding.NotFound }.keys
 
         /** A misplaced cut ends the plan even if every other place is free, because later checks look at its line. */
-        fun holds(spoiled: Set<String>) = lost.isEmpty() && spoiled.isEmpty() && (misplaced.isEmpty() || last)
+        fun holds(spoiled: Set<String>) =
+            usable(spoiled).containsAll(lost) && spoiled.isEmpty() && (misplaced.isEmpty() || last)
 
         fun usable(spoiled: Set<String>) = claimed.map { it.id }.toSet() - spoiled
 
@@ -264,24 +265,26 @@ internal object Recheck {
         }
         val moved = ceil(found.doubt.value * 1_000).toLong() + 1
         val reading = now.back(found.move, moved, traced.gaps.filterNot { ticket.answeredSound(it, found.move) })
-        val approvedAreas = ticket.input.remnant?.lost.orEmpty().toSet()
+        val (settled, since) = before.lost.partition { it in ticket.input.remnant?.lost.orEmpty() }
         val result = checkRemnant(
-            plan.stock, (before.lost - approvedAreas).map { it.area() },
+            plan.stock, since.map { it.area() },
             ticket.since().map { placed(it.id, it.line) }, plan.claimed.map { placed(it.id, it.line) }, plan.waiting,
-            reading,
+            reading, settled.map { it.area() },
         )
         if (!result.explained) return refuse(RecheckRefusal.UNEXPLAINED, shape = shape)
         val findings = result.findings.mapKeys { it.key.value }
-        val gone = result.gone.map { LostCloth(it.ring, it.uncertainty, it.certain) }
+        val gone = (result.earlier + result.gone).map { LostCloth(it.ring, it.uncertainty, it.certain) }
         val missing = findings.filterValues { it == CutFinding.NotFound }
-        val lost = result.room.filterValues { it == PieceRoom.LOST || (it == PieceRoom.UNPROVEN && !claim.onLine) }
+        val broken = (result.room + result.uncut).filterValues { it == PieceRoom.LOST }
+        val lost = broken + result.room.filterValues { it == PieceRoom.UNPROVEN && !claim.onLine }
         // A piece cut round and left lying shows as thin openings along its line.
-        val solid = result.gone.size - if (lost.isEmpty()) result.openings else 0
-        if (missing.isNotEmpty() && solid <= findings.size - missing.size) {
+        val solid = result.gone.size - result.openings
+        // Not finding one cut never hides that another has reached a piece still to cut.
+        if (broken.isEmpty() && missing.isNotEmpty() && solid <= findings.size - missing.size) {
             return refuse(RecheckRefusal.CUT_NOT_FOUND, shape = shape)
         }
         val record = RemnantRecord(
-            ticket.input.length, ticket.input.width, ticket.input.flaw, before.copy(lost = before.lost + gone),
+            ticket.input.length, ticket.input.width, ticket.input.flaw, before.copy(lost = gone),
         )
         return PhotoRecheck(
             RecheckReport.Checked(

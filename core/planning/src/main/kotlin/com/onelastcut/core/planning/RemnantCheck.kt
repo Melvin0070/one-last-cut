@@ -44,6 +44,10 @@ enum class PieceRoom {
  * [gone] is the cloth missing now that the approved cloth still had, for [SquaredCloth.without]. When [explained] is
  * false some missing cloth is in none of its areas, and nothing may be planned from it. [openings] of the areas are ones
  * that the reading itself skipped as too small or thin to be a hole.
+ *
+ * [uncut] is the room of each claimed piece that was not found cut. [earlier] replaces the areas recorded by the checks
+ * before this one: where the new reading shows cloth that an area called gone, that area no longer proves anything, and
+ * the hole that is really there takes its place.
  */
 class RemnantCheck(
     val findings: Map<PieceId, CutFinding>,
@@ -52,6 +56,8 @@ class RemnantCheck(
     val doubt: Um,
     val explained: Boolean,
     val openings: Int,
+    val uncut: Map<PieceId, PieceRoom>,
+    val earlier: List<GoneArea>,
 )
 
 /**
@@ -60,7 +66,8 @@ class RemnantCheck(
  * [stock] is the cloth the plan was approved on and [before] what an earlier check found gone from it. [claimed] are
  * the marked cut lines the tailor says are cut since, [earlier] those cut before, and [waiting] those still to cut, all
  * in the squared frame. [now] is the new reading moved into the frame of [SquaredCloth.measured]; its uncertainties
- * include the doubt of that move.
+ * include the doubt of that move. [settled] are the areas recorded before the plan was approved, which [stock] is
+ * already without.
  *
  * An edge that agrees with the approved cloth has to stay half a guard away from a waiting piece, any other edge a
  * whole one. Both are on top of the reading's uncertainty and the chalk's reach. The approved cloth is checked again
@@ -76,11 +83,12 @@ fun checkRemnant(
     claimed: List<PlacedPiece>,
     waiting: List<PlacedPiece>,
     now: MeasuredCloth,
-): RemnantCheck = Remnant(stock, before, earlier, claimed, now).check(waiting)
+    settled: List<GoneArea> = emptyList(),
+): RemnantCheck = Remnant(stock, before, settled, earlier, claimed, now).check(waiting)
 
 private class Spot(val x: Double, val y: Double)
 
-private class Trace(ring: PolygonUm, val spread: Double) {
+private class Trace(val ring: PolygonUm, val spread: Double) {
     val points = ring.vertices.map { Spot(it.x.value.toDouble(), it.y.value.toDouble()) }
     val x0 = points.minOf { it.x }
     val y0 = points.minOf { it.y }
@@ -143,6 +151,7 @@ private class Run(val ring: Int, val spots: List<Spot>)
 private class Remnant(
     private val stock: SquaredStock,
     private val before: List<GoneArea>,
+    private val settled: List<GoneArea>,
     earlier: List<PlacedPiece>,
     private val claimed: List<PlacedPiece>,
     private val now: MeasuredCloth,
@@ -157,8 +166,12 @@ private class Remnant(
     private val lines = claimed.map { it to Trace(it.cutLine, 0.0) }
     private val cutBefore = earlier.map { Trace(it.cutLine, 0.0) }
     private val doubt = rings.maxOf { it.spread }
+    private val spread = ceil(doubt).toLong()
     private val kinds = rings.map { ring -> Array(ring.points.size) { EdgeKind.CUT } }
     private val runs = mutableListOf<Run>()
+
+    /** Rings already taken in by [restated]. */
+    private val replacing = mutableSetOf<Int>()
 
     private fun MeasuredRing.trace() =
         Trace(cloth.frame.nearestSquared(ring), uncertainty.maxOf { it.value }.toDouble())
@@ -176,13 +189,18 @@ private class Remnant(
         // The furthest that an edge counted as this cut's can lie from its line and still matter to a waiting piece.
         val nearby = 2 * guard + 2 * doubt + (stock.chalk?.reach?.value ?: 0) + LINE_STEP_UM
         fun asSaid(cut: PolygonUm) = Trace(cut, 0.0).samples(LINE_STEP_UM).none { (_, p) ->
-            strayed.any { it.covers(p, nearby) }
+            strayed.any { it.ring != cut && it.covers(p, nearby) }
         }
+        val stands = (settled + before).flatMap(::restated)
         val openings = newOpenings(findings)
         val gone = goneAreas(findings) + openings
         return RemnantCheck(
             findings, waiting.associate { it.id to room(it.cutLine, asSaid(it.cutLine)) }, gone,
-            Um(ceil(doubt).toLong()), explains(gone), openings.size,
+            Um(ceil(doubt).toLong()), explains(gone + stands), openings.size,
+            // A piece cut round and left lying has openings all along its own line.
+            claimed.filter { findings[it.id] == CutFinding.NotFound }
+                .associate { it.id to room(it.cutLine, asSaid(it.cutLine), openings = false) },
+            stands,
         )
     }
 
@@ -260,26 +278,55 @@ private class Remnant(
         GoneArea(piece.cutLine, Um(maxOf(off, CUTTING_ALLOWANCE.value)), certain = true)
     }
 
+    /** What the new reading leaves of an area that an earlier check recorded as gone. */
+    private fun restated(area: GoneArea): List<GoneArea> {
+        val ring = Trace(area.ring, 0.0)
+        val inside = ring.grid(GRID_STEP_UM).toList()
+        if (!area.certain || inside.isEmpty()) return listOf(area)
+        val certain = (settled + before).filter { it.certain }.map { Trace(it.ring, 0.0) }
+        val others = (lines.map { it.second } + cutBefore + certain).filter { it.ring != area.ring }
+        val finding = finding(ring, others)
+        fun reach(out: Um, short: Um) =
+            area.copy(uncertainty = Um(maxOf(area.uncertainty.value, out.value + spread, short.value + spread)))
+        if (finding is CutFinding.OnLine) return listOf(reach(finding.outward, finding.inward))
+        val open = inside.filterNot(::onCloth)
+        val seen = rings.indices.drop(1).filter { i -> open.any(rings[i]::contains) }
+        // Without a hole that takes in all of it, cloth is missing there that only this area accounts for.
+        if (seen.isNotEmpty() && open.all { p -> seen.any { rings[it].contains(p) } }) {
+            replacing += seen
+            return seen.map(::holeArea)
+        }
+        val wide = if (finding is CutFinding.OffLine) reach(finding.outward, finding.inward) else area
+        return listOf(wide.copy(certain = false))
+    }
+
+    private fun holeArea(ring: Int): GoneArea {
+        val hole = cloth.frame.nearestSquared(now.holes[ring - 1].ring)
+        // A trace that crosses itself still says where the hole is, but not what is certainly missing.
+        val sound = PolygonRegionUm(hole).isSimpleRegion()
+        return GoneArea(if (sound) hole else hole.boundingBox().ring(), Um(spread), certain = sound)
+    }
+
     private fun GoneArea.trace() = Trace(ring, uncertainty.value.toDouble())
 
     private fun goneAreas(findings: Map<PieceId, CutFinding>): List<GoneArea> {
         val asPlanned = cutAsPlanned(findings)
         val drawn = asPlanned.map { it.trace() }
-        val spread = Um(ceil(doubt).toLong())
         val seen = runs.filter { run -> run.spots.any { p -> drawn.none { it.covers(p, it.spread) } } }
+            .filter { it.ring !in replacing || it.isBesideClaim() }
             .distinctBy { if (it.ring == 0) it else it.ring }
             .map { run ->
                 if (run.ring > 0) {
-                    val hole = cloth.frame.nearestSquared(now.holes[run.ring - 1].ring)
-                    // A trace that crosses itself still says where the hole is, but not what is certainly missing.
-                    val sound = PolygonRegionUm(hole).isSimpleRegion()
-                    GoneArea(if (sound) hole else hole.boundingBox().ring(), spread, certain = sound)
+                    holeArea(run.ring)
                 } else {
-                    GoneArea(run.boxToOldEdge(), spread, certain = false)
+                    GoneArea(run.boxToOldEdge(), Um(spread), certain = false)
                 }
             }
         return asPlanned + seen
     }
+
+    private fun Run.isBesideClaim() =
+        spots.any { p -> lines.any { (_, line) -> line.near(p, guard) && line.covers(p, guard) } }
 
     private fun newOpenings(findings: Map<PieceId, CutFinding>): List<GoneArea> {
         val known = holes + goneBefore + cutAsPlanned(findings).map { it.trace() }
@@ -310,7 +357,7 @@ private class Remnant(
         }
     }
 
-    private fun room(cut: PolygonUm, asSaid: Boolean): PieceRoom {
+    private fun room(cut: PolygonUm, asSaid: Boolean, openings: Boolean = true): PieceRoom {
         val reach = stock.chalk?.reach?.value ?: 0
         // Its neighbours were planned nearer than the guard, so what was cut out as planned is judged by its edges.
         val others = before.filterNot { it.certain }
@@ -327,7 +374,9 @@ private class Remnant(
             copy(uncertainty = uncertainty.mapIndexed { i, doubt -> kept(kinds[index][i], doubt) })
         val charged = MeasuredCloth(
             now.outline.charged(0), now.holes.mapIndexed { i, hole -> hole.charged(i + 1) }, emptyList(), now.grain,
-            now.avoid.map { area -> area.copy(uncertainty = area.uncertainty.map { kept(EdgeKind.NEW, it) }) },
+            now.avoid.filter {
+                openings
+            }.map { area -> area.copy(uncertainty = area.uncertainty.map { kept(EdgeKind.NEW, it) }) },
         )
         if (SquaredCloth(charged, cloth.frame, cloth.inner, cloth.outer).clearsMeasuredCloth(cut, Um(0))) {
             return PieceRoom.SAFE

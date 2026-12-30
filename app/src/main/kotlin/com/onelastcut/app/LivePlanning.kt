@@ -192,9 +192,15 @@ internal object LivePlanning {
         val fit = decided?.verdict as? Verdict.Fits
         if (fit == null) {
             val (reason, minimum) = if (decided == null) LiveDecision.DRAFT to 0L else missDecision(decided)
+            // No single length or width describes what a cloth with cut-out holes would need.
+            if (input.remnant != null && reason in SIZE_MISSES) {
+                return LiveOption(shorter, sleeve, null, LiveDecision.NO_FIT.name, LiveDecision.NO_FIT)
+            }
             return LiveOption(shorter, sleeve, null, reason.name, reason, minimum)
         }
         val route = if (decided.route == PlanRoute.ROWS) LiveDecision.ROWS else LiveDecision.GRID
+        // The holes of the pieces already cut may lie beyond the last one still to cut, so no length is known to be left.
+        if (input.remnant != null) return LiveOption(shorter, sleeve, fit, "Fits", route)
         val right = checkNotNull(replayFit(decided.problem, fit)) { "The planner returned an unchecked fit" }
             .maxOf { piece -> piece.cutLine.vertices.maxOf { it.x.value } }
         val remaining = (sheet.length.value - right - sheet.margin.value) / 1000
@@ -279,6 +285,7 @@ internal object LivePlanning {
         return Um(length.roundToLong()) to Um(width.roundToLong())
     }
 
+    private val SIZE_MISSES = setOf(LiveDecision.SHORT, LiveDecision.NARROW, LiveDecision.AREA)
     private const val TAPE_TURN_DEG = 0.1
     private const val MAX_TAPE_TURNS = 50
 

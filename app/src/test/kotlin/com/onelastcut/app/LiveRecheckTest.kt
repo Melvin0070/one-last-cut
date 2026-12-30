@@ -48,6 +48,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -261,6 +262,101 @@ class LiveRecheckTest {
         }
     }
 
+    /** The drawn truth behind a plan that holds: each piece still to cut lies on cloth that no cut has reached. */
+    private fun LiveOrders.assertRestClearOf(cuts: List<List<ScanPoint>>, done: Set<String>) {
+        for ((id, line) in marking().cuts.filterKeys { it !in done }) {
+            val place = region(onTable(line))
+            assertTrue(region(cloth.cloth).coversWithClearance(place, Um(5_000)), "$id leaves the cloth")
+            for (cut in cuts) assertTrue(place.isSeparatedFrom(region(cut), Um(2_000)), "$id is cut into")
+        }
+    }
+
+    private fun LiveOrders.reached(cut: List<ScanPoint>, except: Set<String>) = marking().cuts
+        .filter { (id, line) -> id !in except && !region(onTable(line)).isSeparatedFrom(region(cut), Um(0)) }.keys
+
+    /** The ring with a point at least every 5 mm. */
+    private fun dense(ring: List<ScanPoint>) = ring.indices.flatMap { i ->
+        val (a, b) = ring[i] to ring[(i + 1) % ring.size]
+        val parts = (hypot(b.x - a.x, b.y - a.y) / 5).toInt() + 1
+        (0 until parts).map { ScanPoint(a.x + (b.x - a.x) * it / parts, a.y + (b.y - a.y) * it / parts) }
+    }
+
+    /**
+     * [cut] with a bite [deep] millimetres into the place of [into], or null when they lie
+     * far apart. Below zero it stops short of it.
+     */
+    private fun LiveOrders.biting(cut: List<ScanPoint>, into: String, deep: Double): List<ScanPoint>? {
+        val place = dense(onTable(marking().cuts.getValue(into)))
+        val from = dense(cut)
+        fun gap(i: Int, q: ScanPoint) = hypot(from[i].x - q.x, from[i].y - q.y)
+        val pairs = from.indices.flatMap { i -> place.map { i to it } }.filter { (i, q) -> gap(i, q) < 45 }
+        for ((i, near) in pairs.sortedBy { (i, q) -> gap(i, q) }) {
+            val d = gap(i, near)
+            val (nx, ny) = (near.x - from[i].x) / d to (near.y - from[i].y) / d
+            fun bite(side: Double) = ScanPoint(near.x + nx * deep - ny * side, near.y + ny * deep + nx * side)
+            for (side in listOf(12.0, -12.0)) {
+                val bitten = from.take(i + 1) + bite(side) + bite(-side) + from.drop(i + 1)
+                if (inside(place, bite(side)) == (deep > 0) && !crossesItself(bitten)) return bitten
+            }
+        }
+        return null
+    }
+
+    private fun crossesItself(ring: List<ScanPoint>): Boolean {
+        val sides = ring.indices.map { ring[it] to ring[(it + 1) % ring.size] }
+        fun turn(a: ScanPoint, b: ScanPoint, c: ScanPoint) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+        return sides.indices.any { i ->
+            sides.indices.any { j ->
+                val (a, b) = sides[i]
+                val (c, d) = sides[j]
+                turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0
+            }
+        }
+    }
+
+    /** No area that may prove NO FIT covers cloth that is still there, beyond the edge it is allowed to be off by. */
+    private fun LiveOrders.assertCertainAreasGone(cuts: List<List<ScanPoint>>) {
+        val certain = assertNotNull(ticket.remnant).lost.filter { it.certain }.map {
+            onTable(it.ring) to
+                it.uncertainty.value / 1e3
+        }
+        for ((ring, spread) in certain) {
+            val edge = ring + ring.first()
+            fun depth(p: ScanPoint) = edge.zipWithNext().minOf { (a, b) ->
+                val (dx, dy) = b.x - a.x to b.y - a.y
+                val t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)).coerceIn(0.0, 1.0)
+                hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+            }
+            for (p in grid(ring).filter { depth(it) > spread }) {
+                assertTrue(cuts.any { inside(it, p) }, "Sound cloth at ${p.x}, ${p.y} counts as gone")
+            }
+        }
+        for (cut in cuts) {
+            val points = grid(cut)
+            val proven = points.count { p -> certain.any { (ring, _) -> inside(ring, p) } }
+            assertTrue(proven > points.size * 9 / 10, "Only $proven of ${points.size} points of a hole are certain")
+        }
+    }
+
+    private fun grid(ring: List<ScanPoint>): List<ScanPoint> {
+        val across = ring.minOf { it.x }.toInt()..ring.maxOf { it.x }.toInt() step 7
+        val down = ring.minOf { it.y }.toInt()..ring.maxOf { it.y }.toInt() step 7
+        return across.flatMap { x -> down.map { ScanPoint(x.toDouble(), it.toDouble()) } }.filter { inside(ring, it) }
+    }
+
+    private fun inside(ring: List<ScanPoint>, p: ScanPoint) = ring.indices.count { i ->
+        val (a, b) = ring[i] to ring[(i + 1) % ring.size]
+        (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x
+    } % 2 == 1
+
+    private fun assertLocked(piece: String) {
+        assertEquals(EventType.CUT_DISPUTED, types().last())
+        val again = reopened()
+        assertTrue(again.ticket.disputed, piece)
+        again.run { confirm() }
+        assertEquals(LiveStep.CHECK, again.ticket.step)
+    }
+
     private fun LiveOrders.stillFiles() = File(app.noBackupFilesDir, "tape-orders/${ticket.id}").list().orEmpty().size
 
     @Test
@@ -275,6 +371,7 @@ class LiveRecheckTest {
         assertIs<CutFinding.OnLine>(report.findings[first])
         assertEquals(emptyList(), report.lost)
         assertTrue(report.holds(emptySet()))
+        model.assertRestClearOf(listOf(cut), setOf(first))
         assertEquals(EventType.MARKING_PROGRESSED, types().last(), "Nothing is recorded before the tailor goes on")
         model.run { acceptRecheck() }
         assertEquals(EventType.CUT_CHECKED, types().last())
@@ -283,9 +380,11 @@ class LiveRecheckTest {
         assertEquals(1, model.stillFiles(), "The photo is kept in the order, not beside it")
 
         val (second, secondLine) = model.markNext()
-        scene = Scene(cloth.cloth, listOf(cut, model.onTable(secondLine))).moved(-1.5, -10.0, 6.0)
+        val both = listOf(cut, model.onTable(secondLine))
+        scene = Scene(cloth.cloth, both).moved(-1.5, -10.0, 6.0)
         model.photo(setOf(second))
         assertTrue(model.checked().holds(emptySet()), "${model.checked().findings} ${model.checked().lost}")
+        model.assertRestClearOf(both, setOf(first, second))
         model.run { acceptRecheck() }
 
         val again = reopened()
@@ -335,9 +434,11 @@ class LiveRecheckTest {
         assertEquals(2, types().count { it == EventType.APPROVED })
         assertTrue(again.marking().steps.none { it.piece == first })
         val (next, nextLine) = again.markNext()
-        scene = Scene(cloth.cloth, listOf(cut, again.onTable(nextLine))).moved(-1.0, 3.0, 3.0)
+        val both = listOf(cut, again.onTable(nextLine))
+        scene = Scene(cloth.cloth, both).moved(-1.0, 3.0, 3.0)
         again.photo(setOf(next))
         assertTrue(again.checked().holds(emptySet()), "${again.checked().findings} ${again.checked().lost}")
+        again.assertRestClearOf(both, setOf(next))
     }
 
     @Test
@@ -463,6 +564,131 @@ class LiveRecheckTest {
         assertTrue(EventType.CUT_DISPUTED !in types())
         model.run { leaveRecheck() }.run { checkByPhoto(CutClaim(setOf(piece), true), jpeg(), shot) }
         assertTrue(model.checked().holds(emptySet()))
+        model.assertRestClearOf(cuts, setOf(piece) + model.ticket.remnant?.cut.orEmpty().map { it.id })
+    }
+
+    @Test
+    fun `a cut into a waiting piece locks the plan even when another ticked piece was never cut`() {
+        val model = photographed()
+        val two = listOf(model.markNext(), model.markNext())
+        val ticked = two.map { it.first }.toSet()
+        val waiting = model.marking().cuts.keys - ticked
+        val (cut, into) = two.flatMap { (_, line) ->
+            waiting.mapNotNull { id -> model.biting(model.onTable(line), id, 20.0)?.let { it to id } }
+        }.first { (cut, into) -> model.reached(cut, emptySet()) - ticked == setOf(into) }
+        scene = Scene(cloth.cloth, listOf(cut))
+        model.photo(ticked)
+        assertTrue(CutFinding.NotFound in model.checked().findings.values)
+        assertTrue(into in model.checked().lost)
+        assertTrue(model.ticket.disputed)
+        assertLocked(into)
+    }
+
+    @Test
+    fun `an earlier cut that strayed up to a waiting piece locks the plan when nothing new was cut`() {
+        val model = photographed()
+        val lines = List(2) { model.markNext() }
+        val done = lines.map { it.first }.toSet()
+        model.tape(CutClaim(done, true), "1341", "1090").run { acceptRecheck() }
+        assertEquals(EventType.CUT_CHECKED, types().last())
+        val (next, _) = model.markNext()
+        // Within what the tape check already counts as gone, but too near the last piece to be proven clear of it.
+        val into = (model.marking().cuts.keys - done - next).single()
+        val cut = lines.firstNotNullOf { (_, line) -> model.biting(model.onTable(line), into, -2.5) }
+        val other = lines.map { model.onTable(it.second) }.single {
+            it !== cut && middle(it).x != middle(cut).x &&
+                region(it).isSeparatedFrom(region(cut), Um(0))
+        }
+        scene = Scene(cloth.cloth, listOf(other, cut))
+        model.photo(setOf(next))
+        assertEquals(CutFinding.NotFound, model.checked().findings[next])
+        assertTrue(into in model.checked().lost)
+        assertLocked(into)
+    }
+
+    @Test
+    fun `a cut into a ticked piece that was never cut locks the plan`() {
+        val model = photographed()
+        val two = listOf(model.markNext(), model.markNext())
+        val (cut, uncut) = listOf(two, two.reversed()).firstNotNullOf { (a, b) ->
+            model.biting(model.onTable(a.second), b.first, 20.0)
+                ?.takeIf { model.reached(it, setOf(a.first)) == setOf(b.first) }?.let { it to b.first }
+        }
+        scene = Scene(cloth.cloth, listOf(cut))
+        model.photo(two.map { it.first }.toSet())
+        assertEquals(CutFinding.NotFound, model.checked().findings[uncut])
+        assertTrue(uncut in model.checked().lost)
+        assertLocked(uncut)
+    }
+
+    @Test
+    fun `a good cut beside a ticked piece that was left lying is undecided and does not lock`() {
+        val model = photographed()
+        val two = listOf(model.markNext(), model.markNext())
+        scene = Scene(cloth.cloth, listOf(model.onTable(two[0].second)))
+        model.photo(two.map { it.first }.toSet())
+        assertEquals(RecheckRefusal.CUT_NOT_FOUND, model.refusal())
+        assertFalse(model.ticket.disputed)
+    }
+
+    @Test
+    fun `a photo that shows a taped cut elsewhere takes back the proof that its marked place is gone`() {
+        val model = photographed()
+        val (first, line) = model.markNext()
+        model.tape(CutClaim(setOf(first), true), "1341", "1090").run { acceptRecheck() }
+        val (second, next) = model.markNext()
+        val marked = model.onTable(line)
+        val c = middle(marked)
+        val real = marked.map { ScanPoint(it.x + if (c.x < 800) 25 else -25, it.y + if (c.y < 795) 25 else -25) }
+        val cuts = listOf(real, model.onTable(next))
+        assertTrue(region(cuts[0]).isSeparatedFrom(region(cuts[1]), Um(0)))
+        scene = Scene(cloth.cloth, cuts)
+        model.photo(setOf(second))
+        model.run { acceptRecheck(setOf(second)) }
+        assertEquals(EventType.REMNANT_INTAKE, types().last())
+        model.assertCertainAreasGone(cuts)
+        assertEquals(model.ticket.remnant, reopened().ticket.remnant)
+    }
+
+    @Test
+    fun `a taped cut in an approved new plan loses its proof too when a photo shows it elsewhere`() {
+        val model = photographed()
+        val (first, line) = model.markNext()
+        // Taken as cut on its line, but another piece is spoiled, so the rest is planned round the marked place.
+        val (second, _) = model.markNext()
+        model.tape(CutClaim(setOf(first, second), true), "1341", "1090").run { acceptRecheck(setOf(second)) }
+        assertEquals(EventType.REMNANT_INTAKE, types().last())
+        val other = model.onTable(assertNotNull(model.ticket.remnant).lost.last().ring)
+        val marked = model.onTable(line)
+        val c = middle(marked)
+        val real = marked.map { ScanPoint(it.x + if (c.x < 800) 25 else -25, it.y + if (c.y < 795) 25 else -25) }
+        model.run { plan(ticket.input) }
+        if (model.layouts.isEmpty()) fail("Nothing to approve: ${model.ticket.options.map { it.message }}")
+        model.approve()
+        val (third, next) = model.markNext()
+        val cuts = listOf(real, other, model.onTable(next))
+        scene = Scene(cloth.cloth, cuts)
+        model.photo(setOf(third))
+        model.run { acceptRecheck(setOf(third)) }
+        model.assertCertainAreasGone(cuts)
+    }
+
+    @Test
+    fun `cloth left over is not stated once pieces are cut out of it`() {
+        val model = taped()
+        assertTrue(CustomerBoard.cards(model.ticket, model.layouts).any { it.leftOver != null })
+        val (first, _) = model.markNext()
+        model.tape(CutClaim(setOf(first), true), "${LENGTH.toInt() - 60}").run { acceptRecheck() }
+        model.run { plan(ticket.input) }
+        assertTrue(model.layouts.isNotEmpty())
+        // The right-most piece still to cut says nothing about the hole beyond it.
+        assertTrue(model.ticket.options.all { it.remainingMm < 0 })
+        assertTrue(CustomerBoard.cards(model.ticket, model.layouts).all { it.leftOver == null })
+        // Nor can a cloth with a hole in it be described by one length that would be enough.
+        val small = model.ticket.input.copy(length = "300")
+        for (option in runBlocking { LivePlanning.solve(small) }) {
+            assertEquals(LiveDecision.NO_FIT to 0L, option.decision to option.minimumMm)
+        }
     }
 
     @Test
