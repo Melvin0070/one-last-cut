@@ -201,8 +201,8 @@ State chips, in the shop's words: `NEW`, `CLOTH READ`, `ORDER ENTERED`, `OPTIONS
 
 Purpose: record the customer's agreement before the first photo (US-507, privacy doc). Content: one sentence, large, in the customer's chosen language (toggle at top); an order label field (first name or number); a tick. Primary: `Agreed, take photo` (enabled once ticked). Copy:
 
-- EN: `We will photograph your cloth and note its marks. It stays on this phone. We delete it when you ask.`
-- HI: `हम आपके कपड़े की फ़ोटो लेंगे और उसके दाग़ नोट करेंगे। यह इसी फ़ोन में रहेगा। आप कहें तो हम इसे मिटा देंगे।`
+- EN: `We will photograph your cloth and note its marks. It stays on this phone, unless we share an approval card. We delete it when you ask, but a shared card stays with whoever has it.`
+- HI: `हम आपके कपड़े की फ़ोटो लेंगे और उसके दाग़ नोट करेंगे। यह इसी फ़ोन में रहेगा, सिवाय मंज़ूरी कार्ड के अगर हम उसे साझा करें। आप कहें तो हम इसे मिटा देंगे, पर साझा किया गया कार्ड जिसके पास है, उसी के पास रहेगा।`
 
 ### S07 Capture
 

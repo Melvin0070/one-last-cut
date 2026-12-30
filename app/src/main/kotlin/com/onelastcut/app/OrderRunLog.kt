@@ -60,6 +60,9 @@ private fun LogEntry.toRow(): RunLogRow = when (this) {
     is LogEntry.ClothSize -> RunLogRow(
         time, R.string.log_cloth_size, details = listOfNotNull(outcome.name, source.name, cause),
     )
+    is LogEntry.ApprovalKey -> RunLogRow(
+        time, R.string.log_approval_key, details = listOfNotNull(level.name, keyId?.value, cause),
+    )
     is LogEntry.Session -> RunLogRow(time, R.string.log_session, details = listOf(event.name))
 }
 

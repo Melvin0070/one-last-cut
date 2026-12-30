@@ -6,6 +6,7 @@ plugins {
 
 android {
     namespace = "com.onelastcut.orders"
+    defaultConfig { testInstrumentationRunner = "com.onelastcut.orders.KeystoreInstrumentation" }
 }
 
 room3 {

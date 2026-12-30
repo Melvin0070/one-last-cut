@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.ClothSizeOutcome
 import com.onelastcut.vision.capture.CameraJpeg
 import java.io.File
@@ -303,6 +304,7 @@ internal class LiveOrders(
     var approvalsToRepeat by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     val logFailures get() = studio.logFailures
+    val cards get() = studio.cards
     var active by mutableStateOf<LiveTicket?>(null)
         private set
     var preview by mutableStateOf<Bitmap?>(null)
@@ -312,6 +314,10 @@ internal class LiveOrders(
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<Int?>(null)
+        private set
+
+    /** The step at fault when [error] is about a record that does not verify. */
+    var fault by mutableStateOf<ChainStatus.Broken?>(null)
         private set
     private var paused = false
     var checkSession by androidx.compose.runtime.mutableIntStateOf(0)
@@ -363,6 +369,7 @@ internal class LiveOrders(
         if (busy) return
         busy = true
         error = null
+        fault = null
         viewModelScope.launch {
             try {
                 block()
@@ -453,7 +460,8 @@ internal class LiveOrders(
     }
 
     fun open(ticket: LiveTicket) = runTask(R.string.live_verify_error) {
-        if (!studio.intact(ticket.id)) {
+        studio.fault(ticket.id)?.let {
+            fault = it
             error = R.string.studio_chain_broken
             return@runTask
         }
@@ -624,6 +632,16 @@ internal class LiveOrders(
         val item = active ?: return
         if (item.step == LiveStep.CHECK && item.approved != null && item.selection in layouts && !held(item)) {
             runTask(R.string.live_save_error) {
+                if (!item.practice) {
+                    val check = cards.marking(item.id)
+                    fault = (check as? MarkingCheck.Broken)?.fault
+                    error = when (check) {
+                        MarkingCheck.Allowed -> null
+                        MarkingCheck.Unsigned -> R.string.card_mark_unsigned
+                        is MarkingCheck.Broken -> R.string.studio_chain_broken
+                    }
+                    if (check != MarkingCheck.Allowed) return@runTask
+                }
                 commit(item.copy(step = LiveStep.MARK))
                 val photographed = item.input.photo != null
                 // The guide says so on screen. Without an entry nobody could tell later why the cloth went unmarked.
@@ -683,6 +701,7 @@ internal class LiveOrders(
         layouts = emptyMap()
         preview = null
         error = null
+        fault = null
     }
     fun delete(item: LiveTicket) = runTask(R.string.live_delete_error) {
         studio.delete(item.id)

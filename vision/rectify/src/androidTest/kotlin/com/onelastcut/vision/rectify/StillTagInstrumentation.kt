@@ -32,14 +32,29 @@ class StillTagInstrumentation : Instrumentation() {
     override fun onCreate(arguments: Bundle?) = start()
 
     override fun onStart() {
-        val failure = runCatching { runBlocking { exerciseDetector() } }.exceptionOrNull()
+        val failure = runCatching {
+            runBlocking { exerciseDetector() }
+            exerciseQrCodes()
+        }.exceptionOrNull()
         finish(
             if (failure == null) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply {
-                putString("stream", failure?.stackTraceToString() ?: "Still tag JNI checks passed\n")
+                putString("stream", failure?.stackTraceToString() ?: "Still tag and QR JNI checks passed\n")
             },
         )
     }
+}
+
+/** The round trip decision 0024 asks for, at the length of a card's code. */
+private fun exerciseQrCodes() {
+    val text = "OLC1:${"0123456789abcdef".repeat(4)}:${"fedcba9876543210".repeat(4)}"
+    val drawing = QrCodes.draw(text)
+    check(drawing is QrDrawing.Ready) { "$drawing" }
+    for (scale in listOf(3, 6, 10)) {
+        val (side, luma) = drawing.modules.luma(scale)
+        check(QrCodes.read(side, side, luma) == QrReading.Text(text)) { "At $scale px a module" }
+    }
+    check(QrCodes.read(200, 200, ByteArray(200 * 200) { -1 }) == QrReading.NoCode)
 }
 
 private suspend fun exerciseDetector() {
