@@ -505,6 +505,7 @@ private fun BasisLabel(card: CustomerCard) {
         SizeBasis.ESTIMATE -> if (card.canOpen) R.string.live_verified_estimate else R.string.live_confirmed
         SizeBasis.AUDITED -> if (card.canOpen) R.string.live_verified_audited else R.string.customer_basis_outline
     }
+    if (card.readBy == ReadBy.AI) OlcPill(stringResource(R.string.reading_note_ai), tone = OlcTone.Warning)
     val color = if (card.basis == SizeBasis.ESTIMATE) OlcColors.Warning else OlcColors.MutedInk
     Text(stringResource(label), style = MaterialTheme.typography.bodyLarge, color = color)
 }

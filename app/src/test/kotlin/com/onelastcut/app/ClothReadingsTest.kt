@@ -216,6 +216,9 @@ class ClothReadingsTest {
         assertTrue(causes.last().endsWith("Outline by AI"), "$causes")
         assertTrue(causes.any { "Outline by AI on CPU, 900 ms. CLASSIC not used: " in it }, "$causes")
 
+        val cards = CustomerBoard.cards(assertNotNull(order.active), order.layouts)
+        assertTrue(cards.isNotEmpty() && cards.all { it.readBy == ReadBy.AI }, "$cards")
+
         order.run { choose(layouts.keys.first()) }.run { respond(true) }
         val ticket = assertNotNull(order.active)
         val receipt = assertNotNull(studioReceipt(ticket, order.layouts.getValue(assertNotNull(ticket.selection))))

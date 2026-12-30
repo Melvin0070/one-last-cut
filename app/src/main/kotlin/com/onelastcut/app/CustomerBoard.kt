@@ -81,6 +81,7 @@ internal data class CustomerCard(
     /** The least length or width the planner proved necessary, rounded up. */
     val needs: String?,
     val basis: SizeBasis,
+    val readBy: ReadBy?,
     val refused: Boolean,
 ) {
     val canOpen get() = answer == CustomerAnswer.FITS
@@ -101,6 +102,7 @@ internal object CustomerBoard {
                     ?.let { inches(Um(it * 1000), up = false) },
                 needs = option.minimumMm.takeIf { it > 0 }?.let { inches(Um(it * 1000), up = true) },
                 basis = ticket.basis,
+                readBy = ticket.readBy,
                 refused = index in refused,
             )
         }
