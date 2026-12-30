@@ -23,5 +23,4 @@
     <string name="receipt_audited">दर्ज़ी ने जाँची गई फ़ोटो की पुष्टि की · सटीकता जाँची नहीं गई</string>
     <string name="receipt_basis_estimate">फ़ोटो के अनुमान पर जाँच, फ़ोटो की जाँच नहीं हुई · किनारे पर %1$s मिमी · टुकड़ों में %2$s मिमी दूरी</string>
     <string name="receipt_basis_audited">फ़ोटो वाले किनारों पर जाँच · किनारे पर %1$s मिमी · टुकड़ों में %2$s मिमी दूरी</string>
-    <string name="receipt_ai">AI से मिला किनारा, परीक्षण मॉडल मंज़ूर नहीं</string>
 </resources>

@@ -274,8 +274,6 @@ class FullSizeScanTest {
         assertTrue(assertNotNull(model.preview).width <= 1500)
         model.scanAgain()
         settle()
-        // Two runs take different times. Everything measured has to be the same.
-        fun untimed(scan: ClothScan?) = scan?.eachReading { it.copy(reading = it.reading?.copy(millis = 0)) }
-        assertEquals(untimed(captured), untimed(model.active?.scan))
+        assertEquals(captured, model.active?.scan)
     }
 }

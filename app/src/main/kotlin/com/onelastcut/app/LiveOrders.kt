@@ -248,7 +248,7 @@ internal class TicketFiles(
     suspend fun scan(
         ticket: LiveTicket,
         table: ScanTable?,
-        read: suspend (Bitmap, ScanTable?) -> ClothScan = ClothScanner::read,
+        read: (Bitmap, ScanTable?) -> ClothScan = ClothScanner::read,
     ): ClothScan = when (val still = withContext(Dispatchers.IO) { still(ticket) }) {
         StillDecode.OutOfMemory -> ClothScan(SCAN_LOW_MEMORY)
         StillDecode.Unreadable -> ClothScan(SCAN_UNREADABLE)
@@ -258,7 +258,7 @@ internal class TicketFiles(
             try {
                 // Rotating the photo would need a second full-size copy, so the corners are turned instead.
                 withContext(Dispatchers.Default) { read(photo, table) }
-                    .turned(checkNotNull(ticket.photo).rotation).eachReading { it.copy(pixels = pixels) }
+                    .turned(checkNotNull(ticket.photo).rotation).copy(pixels = pixels)
             } catch (_: OutOfMemoryError) {
                 ClothScan(SCAN_LOW_MEMORY, pixels = pixels)
             } finally {
@@ -268,24 +268,14 @@ internal class TicketFiles(
     }
 
     /** Audited wherever the camera gave the facts to audit with; otherwise [scan], with the reason on the result. */
-    suspend fun measure(ticket: LiveTicket, table: ScanTable?, audit: PhotoAudit = StillAudit): ClothScan =
-        measure(ticket, table, audit, ClothReadings())
-
-    suspend fun measure(
-        ticket: LiveTicket,
-        table: ScanTable?,
-        audit: PhotoAudit,
-        readings: ClothReadings,
-    ): ClothScan {
+    suspend fun measure(ticket: LiveTicket, table: ScanTable?, audit: PhotoAudit = StillAudit): ClothScan {
         val photo = checkNotNull(ticket.photo)
         if (table == null) return scan(ticket, null)
         val shot = photo.shot
         if (shot?.meta == null || shot.notAudited != null) {
-            val why = shot?.notAudited ?: EstimateReason.NO_SHOT_DATA
-            return scan(ticket, table) { still, survey -> ClothScanner.read(still, survey, readings) }
-                .eachReading { it.copy(estimated = why) }
+            return scan(ticket, table).copy(estimated = shot?.notAudited ?: EstimateReason.NO_SHOT_DATA)
         }
-        return AuditedScanner.read(folder(ticket.id), photo, shot, table, audit, readings)
+        return AuditedScanner.read(folder(ticket.id), photo, shot, table, audit)
     }
 
     fun removePrevious(ticket: LiveTicket) {
@@ -299,9 +289,8 @@ internal class LiveOrders(
     app: Application,
     private val studio: StudioStore,
     private val audit: PhotoAudit = StillAudit,
-    private val model: ModelReading = NoModelReading,
 ) : AndroidViewModel(app) {
-    constructor(app: Application) : this(app, (app as OneLastCutApp).studio, model = app.clothModel)
+    constructor(app: Application) : this(app, (app as OneLastCutApp).studio)
 
     private val setup = AtomicFile(File(app.noBackupFilesDir, "scan-table.json"))
     var table by mutableStateOf<ScanTable?>(null)
@@ -518,7 +507,7 @@ internal class LiveOrders(
         runTask(R.string.live_photo_error) {
             val next = withContext(Dispatchers.IO) { files.attach(old, image, shot) }
             val (picture, result) = try {
-                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table, audit, readings(next))
+                withContext(Dispatchers.IO) { files.preview(next) } to files.measure(next, table, audit)
             } catch (failure: Exception) {
                 if (failure !is CancellationException) withContext(Dispatchers.IO) { files.removePrevious(next) }
                 throw failure
@@ -535,26 +524,13 @@ internal class LiveOrders(
     fun scanAgain() {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null } ?: return
         runTask(R.string.live_scan_error) {
-            val result = files.measure(item, table, audit, readings(item))
+            val result = files.measure(item, table, audit)
             val input = draft ?: item.input
             val stale = item.scan?.grain != null && item.scan.applyTo(input) == input
             val revised = if (result.grain != null || stale) result.applyTo(input) else input
             val read = item.copy(scan = result, input = revised)
             commit(read)
             logScan(read)
-        }
-    }
-
-    private fun readings(item: LiveTicket) = ClothReadings(model) { studio.logInference(item, it) }
-
-    /** Puts another reading of the same photo in use. Its openings are asked about on their own. */
-    fun pick(by: ReadBy) {
-        val item = active?.takeIf { it.step == LiveStep.CLOTH } ?: return
-        val scan = item.scan?.picked(by) ?: return
-        val next = item.copy(scan = scan, input = scan.applyTo(draft ?: item.input).copy(photo = null))
-        runTask(R.string.live_save_error) {
-            commit(next)
-            logScan(next)
         }
     }
 

@@ -26,6 +26,7 @@ import com.onelastcut.vision.capture.ClothRegion
 import com.onelastcut.vision.capture.SurveyResult
 import com.onelastcut.vision.capture.meta
 import com.onelastcut.vision.reading.ClassicMatResult
+import com.onelastcut.vision.reading.ClassicMatSegmenter
 import com.onelastcut.vision.rectify.AuditedStillRectifier
 import com.onelastcut.vision.rectify.MetricRasterSink
 import com.onelastcut.vision.rectify.MissingRotations
@@ -194,29 +195,26 @@ internal object AuditedScanner {
         shot: ShotRecord,
         table: ScanTable,
         audit: PhotoAudit = StillAudit,
-        readings: ClothReadings = ClothReadings(),
     ): ClothScan = withContext(Dispatchers.Default) {
         val survey = table.survey() ?: return@withContext ClothScan(SCAN_RANGE)
         try {
             when (val result = audit.audit(folder, photo, shot, survey)) {
                 is AuditedPhoto.No -> ClothScan(SCAN_REFUSED, basis = ScanBasis.AUDITED, refusal = result.refusal)
-                is AuditedPhoto.Yes ->
-                    readings.read(view(result, survey, table, checkNotNull(shot.meta))).turned(photo.rotation)
+                is AuditedPhoto.Yes -> measure(result, survey, table, checkNotNull(shot.meta)).turned(photo.rotation)
             }
         } catch (_: OutOfMemoryError) {
             ClothScan(SCAN_LOW_MEMORY)
         }
     }
 
-    private fun view(
+    private fun measure(
         photo: AuditedPhoto.Yes,
         survey: TableSurvey,
         table: ScanTable,
         meta: CaptureMeta,
-    ): ScanView {
-        val outOfRange = ScanView.None(ClothScan(SCAN_RANGE))
+    ): ClothScan {
         val raster = photo.raster
-        val region = ClothRegion.of(survey.tagPositions) ?: return outOfRange
+        val region = ClothRegion.of(survey.tagPositions) ?: return ClothScan(SCAN_RANGE)
         val x0 = ceil((region.left - raster.origin.x.value) / raster.mmPerPx).toInt()
         val x1 = floor((region.right - raster.origin.x.value) / raster.mmPerPx).toInt()
         val y0 = ceil((raster.origin.y.value - region.far) / raster.mmPerPx).toInt()
@@ -226,54 +224,36 @@ internal object AuditedScanner {
         if (x0 < 0 || y0 < 0 || x1 > raster.widthPx || y1 > raster.heightPx ||
             w !in 121..4096 || h !in 121..4096 || w * h > 8_100_000
         ) {
-            return outOfRange
+            return ClothScan(SCAN_RANGE)
         }
         val rgb = IntArray(w * h) {
             val i = ((y0 + it / w) * raster.widthPx + x0 + it % w) * 4
             (raster.rgba[i].toInt() and 255 shl 16) or (raster.rgba[i + 1].toInt() and 255 shl 8) or
                 (raster.rgba[i + 2].toInt() and 255)
         }
-        val (plan, facts) = photo.plan to photo.audit
-        val corner = ScanPoint(
-            raster.origin.x.value + x0 * raster.mmPerPx, raster.origin.y.value - y0 * raster.mmPerPx,
-        )
-        val (wide, high) = w * raster.mmPerPx to h * raster.mmPerPx
-        return ScanView.Table(
-            TopView(w, h, rgb) { shape, edge -> size(shape, edge, wide, high, corner, plan, facts, table, meta) },
-        )
-    }
-
-    private fun size(
-        shape: ClassicMatResult.Outline,
-        edge: Um,
-        wide: Double,
-        high: Double,
-        corner: ScanPoint,
-        rectified: RectifiedPlan,
-        audit: ScanAudit,
-        table: ScanTable,
-        meta: CaptureMeta,
-    ): ClothScan {
+        val shape = ClassicMatSegmenter.segment(w, h, rgb, matPresent = true) as? ClassicMatResult.Outline
+            ?: return ClothScan(SCAN_UNCLEAR)
+        val wide = w * raster.mmPerPx
+        val high = h * raster.mmPerPx
         val bare = ClothRegion.BARE_MAT_MM
         if (shape.outer.any { it.x.value !in bare..(wide - bare) || it.y.value !in bare..(high - bare) }) {
             return ClothScan(SCAN_BARE)
         }
-        fun onTable(p: ScanPoint) = ScanPoint(corner.x + p.x, corner.y - p.y)
+        fun onTable(p: ScanPoint) = ScanPoint(
+            raster.origin.x.value + x0 * raster.mmPerPx + p.x,
+            raster.origin.y.value - y0 * raster.mmPerPx - p.y,
+        )
         // Outside the markers' inner corners the transform is extrapolated, and nothing there was audited.
-        if (shape.outer.any { !inside(rectified.tagHull.vertices, onTable(ScanPoint(it.x.value, it.y.value))) }) {
+        if (shape.outer.any { !inside(photo.plan.tagHull.vertices, onTable(ScanPoint(it.x.value, it.y.value))) }) {
             return ClothScan(SCAN_BARE)
         }
         if (shape.skipped.size > MAX_GAPS) return ClothScan(SCAN_GAPS)
-        fun onPhoto(points: List<ScanPoint>) = photoPoints(rectified.imageToTable, points.map(::onTable))
+        fun onPhoto(points: List<ScanPoint>) = photoPoints(photo.plan.imageToTable, points.map(::onTable))
             ?.map { ImageFraction((it.x + 0.5) / meta.widthPx, (it.y + 0.5) / meta.heightPx) }
         val gaps = shape.gaps(::onPhoto)
-        val guard = Um((audit.guard.value * 1_000).roundToLong())
-        val trace = shape.trace(edge, ::onPhoto)
-        val squared = when (val result = squarePhoto(shape, guard, edge)) {
+        val squared = when (val result = squarePhoto(shape, Um((photo.audit.guard.value * 1_000).roundToLong()))) {
             is SquaredPhoto.Refused ->
-                return ClothScan(
-                    result.message, basis = ScanBasis.AUDITED, skipped = gaps, cause = result.cause, trace = trace,
-                )
+                return ClothScan(result.message, basis = ScanBasis.AUDITED, skipped = gaps, cause = result.cause)
             is SquaredPhoto.Ready -> result
         }
         val size = nominalRectangle(shape, squared.cloth)
@@ -282,8 +262,8 @@ internal object AuditedScanner {
             "Audited photo", onPhoto(plan) ?: return ClothScan(SCAN_RANGE),
             ((size.right.value - size.left.value) / 1_000).toInt(),
             ((size.bottom.value - size.top.value) / 1_000).toInt(), table,
-            ScanPixels(meta.widthPx, meta.heightPx, 1), ScanBasis.AUDITED, audit = audit,
-            skipped = gaps, origin = PointUm(size.left, size.top), outline = squared.outline, trace = trace,
+            ScanPixels(meta.widthPx, meta.heightPx, 1), ScanBasis.AUDITED, audit = photo.audit,
+            skipped = gaps, origin = PointUm(size.left, size.top), outline = squared.outline,
         )
     }
 

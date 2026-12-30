@@ -139,7 +139,7 @@ internal class PlanSheet(
 
 /** The studio's words for the planner in `core:planning`. No solver problem is built here. */
 internal object LivePlanning {
-    internal val guard = Um(10_000)
+    private val guard = Um(10_000)
     private val drafter by lazy { TemplateDrafter.bundledPlainDartedBlouse() }
     private val planner by lazy {
         val shop = PlanSettings(grid = Um(10_000), pieceGap = Um(3_000))

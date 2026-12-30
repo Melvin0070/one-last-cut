@@ -48,17 +48,16 @@ sealed interface ClassicMatResult {
 
 /** Operates on an sRGB crop of the prompt box, sampled at 0.5 mm/px; alpha bits are ignored. */
 object ClassicMatSegmenter {
-    internal const val RING_PX = 60
-    internal const val CLOSE_RADIUS_PX = 4
+    private const val RING_PX = 60
+    private const val CLOSE_RADIUS_PX = 4
     private const val MAX_SIDE_PX = 4096
     private const val MAX_PIXELS = 8_100_000
     private const val MAX_HOLES = 128
-    internal const val HOLE_MIN_PIXELS = 1600 // 4 cm² = 400 mm² at 0.25 mm²/px.
+    private const val HOLE_MIN_PIXELS = 1600 // 4 cm² = 400 mm² at 0.25 mm²/px.
     private const val OPEN: Byte = 2 // Outside the cloth, or inside a reported hole.
     private const val SMALL: Byte = 3
-    private const val DOUBT: Byte = 4
     private const val MAX_MAT_SPREAD = 8.0
-    internal const val MIN_CLOTH_CONTRAST = 10.0
+    private const val MIN_CLOTH_CONTRAST = 10.0
     private const val MIN_SEPARABILITY = 0.5
 
     /**
@@ -67,7 +66,11 @@ object ClassicMatSegmenter {
      */
     fun segment(width: Int, height: Int, rgb: IntArray, matPresent: Boolean): ClassicMatResult {
         if (!matPresent) return ClassicMatResult.NeedsMat
-        if (!accepts(width, height, rgb)) return ClassicMatResult.InvalidCrop
+        if (width !in (2 * RING_PX + 1)..MAX_SIDE_PX || height !in (2 * RING_PX + 1)..MAX_SIDE_PX ||
+            width * height > MAX_PIXELS || rgb.size != width * height
+        ) {
+            return ClassicMatResult.InvalidCrop
+        }
         val mat = sampleMat(width, height, rgb) ?: return ClassicMatResult.NeedsMat
         val lab = DoubleArray(3)
         val delta = FloatArray(rgb.size)
@@ -102,32 +105,8 @@ object ClassicMatSegmenter {
         if ((0 until MIN_CLOTH_CONTRAST.toInt()).sumOf { histogram[it] } >= (clothPixels + 1) / 2) {
             return ClassicMatResult.AmbiguousColor
         }
-        return interior(mask, component, gaps, delta, byColour = false)
-    }
-
-    internal fun accepts(width: Int, height: Int, rgb: IntArray) =
-        width in (2 * RING_PX + 1)..MAX_SIDE_PX && height in (2 * RING_PX + 1)..MAX_SIDE_PX &&
-            width * height <= MAX_PIXELS && rgb.size == width * height
-
-    /**
-     * The outline of [component], its cut-outs, and what the tailor must be asked about. [component] is the closed
-     * mask with only the largest piece left, [cloth] the mask before closing, and [delta] the distance from the mat's
-     * colour. Both masks are overwritten.
-     *
-     * With [byColour] the outline came from something that does not see openings, and [cloth] leaves out what has the
-     * mat's colour. Openings are then taken from [cloth], and a doubtful one is asked about instead of refused. The
-     * outer edge is not corrected here, so [contradiction] must have found none first.
-     */
-    internal fun interior(
-        mask: ClassicMatMask,
-        component: ByteArray,
-        cloth: ByteArray,
-        delta: FloatArray,
-        byColour: Boolean,
-    ): ClassicMatResult {
         val outer = mask.trace(component, component.indexOf(1), hole = false) ?: return ClassicMatResult.UnsafeShape
         mask.flood(component, 0, 0, OPEN)
-        if (byColour) openByColour(mask, component, cloth)
         val holes = ArrayList<List<ClassicMatPoint>>()
         for (i in component.indices) {
             if (component[i].toInt() != 0) continue
@@ -140,44 +119,25 @@ object ClassicMatSegmenter {
             for (j in 0 until count) {
                 if (delta[mask.queue[j]] <= MIN_CLOTH_CONTRAST) matPixels++
             }
-            if (matPixels <= count / 2 && byColour) {
-                for (j in 0 until count) component[mask.queue[j]] = DOUBT
-                continue
-            }
             if (matPixels <= count / 2 || holes.size == MAX_HOLES) return ClassicMatResult.UnsafeShape
             holes += mask.trace(component, i, hole = true) ?: return ClassicMatResult.UnsafeShape
         }
-        return ClassicMatResult.Outline(outer, holes, skippedRegions(mask, component, cloth))
-    }
-
-    /** Clears from [component] what is not cloth by colour, closed first as the classic mask is. */
-    private fun openByColour(mask: ClassicMatMask, component: ByteArray, cloth: ByteArray) {
-        val closed = cloth.copyOf()
-        mask.close(closed, CLOSE_RADIUS_PX)
-        for (i in component.indices) {
-            if (component[i].toInt() == 1 && closed[i].toInt() == 0) component[i] = 0
-        }
+        return ClassicMatResult.Outline(outer, holes, skippedRegions(mask, component, gaps))
     }
 
     /** [component] holds the final labels; [gaps] is the cloth mask before closing and is overwritten. */
-    private fun skippedRegions(
-        mask: ClassicMatMask,
-        component: ByteArray,
-        gaps: ByteArray,
-    ): List<SkippedRegion> {
-        val edgePx = CLASSIC_EDGE_UNCERTAINTY.value / CLASSIC_MM_PER_PIXEL
+    private fun skippedRegions(mask: ClassicMatMask, component: ByteArray, gaps: ByteArray): List<SkippedRegion> {
         for (i in gaps.indices) {
-            val asked = component[i] == SMALL || component[i] == DOUBT
-            gaps[i] = if (asked || (component[i].toInt() == 1 && gaps[i].toInt() == 0)) 1 else 0
+            val lost = component[i] == SMALL || (component[i].toInt() == 1 && gaps[i].toInt() == 0)
+            gaps[i] = if (lost) 1 else 0
         }
+        val edgePx = ClassicClothReader.CLASSIC_UNREFINED_UNCERTAINTY.value / CLASSIC_MM_PER_PIXEL
         val regions = ArrayList<SkippedRegion>()
         for (i in gaps.indices) {
             if (gaps[i].toInt() != 1) continue
             val count = mask.flood(gaps, i, 1, 2, diagonal = true)
             val pixels = 0 until count
-            if (pixels.any { component[mask.queue[it]] == DOUBT }) {
-                regions += mask.skipped(count, SkippedKind.UNCLEAR)
-            } else if (pixels.any { component[mask.queue[it]] == SMALL }) {
+            if (pixels.any { component[mask.queue[it]] == SMALL }) {
                 regions += mask.skipped(count, SkippedKind.SMALL_HOLE)
             } else if (!pixels.all { mask.near(component, mask.queue[it], OPEN, edgePx) }) {
                 // Shallower closing only smooths a reported edge, inside the uncertainty that edge carries.
@@ -187,7 +147,7 @@ object ClassicMatSegmenter {
         return regions
     }
 
-    internal fun sampleMat(width: Int, height: Int, rgb: IntArray): DoubleArray? {
+    private fun sampleMat(width: Int, height: Int, rgb: IntArray): DoubleArray? {
         val ringSize = rgb.size - (width - 2 * RING_PX) * (height - 2 * RING_PX)
         val samples = Array(3) { DoubleArray(ringSize) }
         val lab = DoubleArray(3)

@@ -51,12 +51,32 @@ class ClassicClothReader(private val source: ClassicRasterSource) : ClothReader 
         return when (val result = ClassicMatSegmenter.segment(crop.width, crop.height, crop.rgb, matPresent = true)) {
             is ClassicMatResult.Refusal -> refusal(result)
             is ClassicMatResult.Outline -> if (result.skipped.isEmpty()) {
-                result.record(crop, plan, CaptureMode.CLASSIC, CLASSIC_UNREFINED_UNCERTAINTY)
+                record(result, crop, plan)
             } else {
                 // ClothRecord cannot carry a region that awaits the tailor, so a record would hide it.
                 refused("unconfirmed_gaps", "use_manual_mode")
             }
         }
+    }
+
+    private fun record(shape: ClassicMatResult.Outline, crop: ClassicRasterCrop, plan: RectifiedPlan) = ClothRecord(
+        outline = toTable(shape.outer, crop),
+        holes = frozen(shape.holes.map { toTable(it, crop) }),
+        borders = emptyList(),
+        flaws = emptyList(),
+        // Irregular blocks phase rules until the tailor states the repeat; None would claim a plain cloth.
+        repeat = PrintRepeat.Irregular,
+        grainAxis = Axis.X,
+        oneWay = false,
+        tableToCloth = null,
+        captureMode = CaptureMode.CLASSIC,
+        corrections = 0,
+        partial = plan.partial,
+    )
+
+    private fun toTable(ring: List<ClassicMatPoint>, crop: ClassicRasterCrop): UncertainPolygon {
+        val vertices = ring.map { PointMm(Mm(crop.left.value + it.x.value), Mm(crop.top.value - it.y.value)) }
+        return UncertainPolygon(frozen(vertices), frozen(List(vertices.size) { CLASSIC_UNREFINED_UNCERTAINTY }))
     }
 
     private fun refusal(result: ClassicMatResult.Refusal): Refused {
@@ -80,35 +100,6 @@ class ClassicClothReader(private val source: ClassicRasterSource) : ClothReader 
 
         fun <T> frozen(items: List<T>): List<T> = Collections.unmodifiableList(ArrayList(items))
     }
-}
-
-/** The outline in the table frame, with [uncertainty] on every segment. The caller must have dealt with `skipped`. */
-internal fun ClassicMatResult.Outline.record(
-    crop: ClassicRasterCrop,
-    plan: RectifiedPlan,
-    mode: CaptureMode,
-    uncertainty: Mm,
-): ClothRecord {
-    fun toTable(ring: List<ClassicMatPoint>): UncertainPolygon {
-        val vertices = ring.map { PointMm(Mm(crop.left.value + it.x.value), Mm(crop.top.value - it.y.value)) }
-        return UncertainPolygon(
-            ClassicClothReader.frozen(vertices), ClassicClothReader.frozen(List(vertices.size) { uncertainty }),
-        )
-    }
-    return ClothRecord(
-        outline = toTable(outer),
-        holes = ClassicClothReader.frozen(holes.map(::toTable)),
-        borders = emptyList(),
-        flaws = emptyList(),
-        // Irregular blocks phase rules until the tailor states the repeat; None would claim a plain cloth.
-        repeat = PrintRepeat.Irregular,
-        grainAxis = Axis.X,
-        oneWay = false,
-        tableToCloth = null,
-        captureMode = mode,
-        corrections = 0,
-        partial = plan.partial,
-    )
 }
 
 /**

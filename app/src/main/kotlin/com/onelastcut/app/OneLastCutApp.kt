@@ -40,23 +40,18 @@ class OneLastCutApp : Application() {
     /** The tailor studio's real orders and their run log. One per process, since each owns its database. */
     internal val studio by lazy { StudioStore.open(this, applicationScope) }
 
-    /** The AI cloth reading, from files a person installed (ml/README.md). Without them it says so. */
-    internal val clothModel by lazy {
-        InstalledModel(File(noBackupFilesDir, "models/mobilesam"), soc, Build.FINGERPRINT, applicationScope, ::device)
-    }
-
-    private fun device() = DeviceFacts(
-        pssMbPeak = null,
-        thermalStatus = null,
-        thermalHeadroom = null,
-        batteryPct = null,
-        socModel = soc,
-        deviceModel = Build.MODEL,
-        pageSize = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE).toInt() }.getOrDefault(0),
-    )
-
     private fun models() = deviceModelRuntime(
-        device = ::device,
+        device = {
+            DeviceFacts(
+                pssMbPeak = null,
+                thermalStatus = null,
+                thermalHeadroom = null,
+                batteryPct = null,
+                socModel = soc,
+                deviceModel = Build.MODEL,
+                pageSize = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE).toInt() }.getOrDefault(0),
+            )
+        },
         soc = soc,
         fingerprint = Build.FINGERPRINT,
         releaseScope = applicationScope,
