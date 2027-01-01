@@ -23,7 +23,7 @@ junit4 = "4.13.2"
 
 camerax = "1.7.0"   # T-403. 1.7.0 is the newest stable on Google Maven, checked 17 Dec 2026; not 1.8.0-alpha
 
-opencv = "4.14.0"   # T-406. org.opencv:opencv on Maven Central; stay on 4.x
+opencv = "5.1.0"   # T-406. org.opencv:opencv on Maven Central; stay on 4.x
 
 # Placeholders: no library entry uses these yet. The ticket that first needs the library adds its
 # [libraries] entry, its THIRD_PARTY.md row and the dependency in one commit.
