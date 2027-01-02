@@ -18,11 +18,11 @@ A run on a backend that reported "fully accelerated" logs 0 of 0 nodes; the log 
 
 ## Opt-in LiteRT GPU adapter
 
-`-Polc.enableLiteRtGpu=true` adds `bundledLiteRtGpuBinder` to `:ml` debug only, together with the CPU adapter below, and `com.google.ai.edge.litert:litert-gpu` 2.5.0 (one native library, Apache-2.0). The app does not call it. It follows the proposed amendment to decision 0005, which is not accepted:
+`-Polc.enableLiteRtGpu=true` adds `bundledLiteRtGpuBinder` to `:ml` debug only, together with the CPU adapter below, and `com.google.ai.edge.litert:litert-gpu` 2.5.0 (one native library, Apache-2.0). The app tries it before the CPU for the installed pair ("The ladder", below). It follows the proposed amendment to decision 0005, which is not accepted:
 
 - The GPU step is `CompiledModel` with `Accelerator.GPU` and CPU fallback disabled. A graph the GPU cannot take whole fails to load and the chain moves to CPU.
-- `CompiledModel` loads an asset by name, not from memory. The adapter first compares the asset's bytes with the authenticated buffer, then loads the same asset.
-- `CompiledModel` addresses tensors by signature name (`args_0`, `output_0`), not by the tensor names the `Interpreter` reports. `CompiledModelAsset` carries the mapping.
+- `CompiledModel` loads an asset or a file by name, not from memory. The adapter first compares its bytes with the authenticated buffer, then loads the same asset or file.
+- `CompiledModel` addresses tensors by signature name (`args_0`, `output_0`), not by the tensor names the `Interpreter` reports. `CompiledModelAsset` carries the mapping. For an installed file, `readSignature` asks the `Interpreter` for it.
 - The GPU library reports no version. The delegate build in the log is the pinned package name passed in by the caller, and says so.
 - The opt-in app manifest allows the phone's `libOpenCL.so` and no other vendor library.
 
@@ -35,11 +35,26 @@ Checked on an Android 16 arm64 emulator on 26 Dec 2026, with the unapproved cand
 
 This shows the adapter and the chain work together. It says nothing about the iQOO 16's GPU, where OpenCL may take a different share of the encoder, and it is not a self-test record: the model is not approved and the reference is not a cloth.
 
+## The ladder
+
+Proposed decision 0033. Each model goes from NPU to GPU to CPU, and `ModelInstall.Ready.ladder` gives every step with its outcome, times and reported share. An accelerator must pass the packaged reference and then agree with this phone's own CPU (`CpuAgreement`). `openModelFolder(cpuOnly = true)` opens no accelerator and the ladder says that this was asked for. An NPU adapter joins by adding an opener to `bundledOpeners()`.
+
+In the app, "Phone check" has "Test the AI model" and the "Use CPU" switch, so the ladder can be read without a photo. On 30 Dec 2026 that ran on an Android 16 arm64 emulator (software OpenGL, unapproved pair, synthetic reference):
+
+| Model | GPU step | Used | Load, run |
+|---|---|---|---|
+| Encoder | Did not load: 52 of 775 nodes | CPU | 73 ms, 940 ms |
+| Decoder | All nodes; IoU 0.9966 and relative error 0.0025 against the CPU | GPU | 430 ms, 9,469 ms |
+
+With the emulator's other renderer neither model loaded on the GPU and both ran on the CPU. The times are the emulator's and say nothing about a phone. **Still to check on a phone:** that the GPU loads at all, its share, its agreement with the CPU, the times, and that a photo finishes within 30 seconds.
+
+`-Polc.target37=true` makes the app target Android 17 and declare the NPU. It can be combined with either LiteRT property. It has not been installed on Android 17.
+
 ## Installing a MobileSAM pair for a test
 
 **Nothing is approved. Whatever is installed this way is shown as "test model, not approved".** See decision 0030.
 
-`openModelFolder` opens `/data/data/com.onelastcut.app/no_backup/models/mobilesam`. It answers *not in this build*, *missing*, *refused* with the reason, or *ready*. It refuses a manifest whose image layout, normalisation, prompt labels or slots, candidate order, tensor names or shapes differ from `MobileSamAbi`, and a reference made for other files. Each file's SHA-256 is compared with the manifest before it is loaded, and the self-test runs before the first check. The pair is opened for each photo and closed after it. The CPU is the only backend asked for.
+`openModelFolder` opens `/data/data/com.onelastcut.app/no_backup/models/mobilesam`. It answers *not in this build*, *missing*, *refused* with the reason, or *ready*. It refuses a manifest whose image layout, normalisation, prompt labels or slots, candidate order, tensor names or shapes differ from `MobileSamAbi`, and a reference made for other files. Each file's SHA-256 is compared with the manifest before it is loaded, and the self-test runs before the first check. The pair is opened for each photo and closed after it, in one place, `InstalledClothModel.withPair`. `-Polc.enableLiteRtGpu=true` in step 2 below gives a build that also tries the GPU.
 
 The pair only cross-checks the colour reading. Its outline is never a size or a plan. A pair that loads can still give no check, when its outline is ambiguous or too vague, and the screen says so. Decision 0030 has the rules.
 

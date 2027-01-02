@@ -143,6 +143,27 @@ sealed interface LogEntry {
         val cause: String?,
     ) : LogEntry
 
+    /** The user turned "Use CPU" on or off (decision 0033). `orderId` is null outside an order. */
+    @Serializable
+    data class BackendChoice(
+        override val time: Instant,
+        override val orderId: OrderId?,
+        override val captureId: CaptureId?,
+        val cpuOnly: Boolean,
+    ) : LogEntry
+
+    /**
+     * The way from NPU to GPU to CPU that a self-test took, in words (decision 0033). [BackendSelfTest] has the figures,
+     * and cannot tell a backend that failed from one this build does not have.
+     */
+    @Serializable
+    data class BackendPath(
+        override val time: Instant,
+        override val orderId: OrderId?,
+        override val captureId: CaptureId?,
+        val path: String,
+    ) : LogEntry
+
     @Serializable
     data class Session(
         override val time: Instant,

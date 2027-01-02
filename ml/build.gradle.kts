@@ -15,7 +15,15 @@ android {
     sourceSets.named("release") { kotlin.directories.add("src/noLitert/kotlin") }
     sourceSets.named("debug") {
         kotlin.directories.add(if (enableLiteRtCpu) "src/litertCpu/kotlin" else "src/noLitert/kotlin")
-        if (enableLiteRtGpu) kotlin.directories.add("src/litertGpu/kotlin")
+        // Each combination has its own list of backends to try.
+        if (enableLiteRtCpu) {
+            kotlin.directories.add(if (enableLiteRtGpu) "src/litertGpu/kotlin" else "src/litertCpuOnly/kotlin")
+        }
+    }
+    if (enableLiteRtGpu) {
+        // The GPU library reports no version, so the log names the package this build pinned.
+        buildFeatures { buildConfig = true }
+        defaultConfig { buildConfigField("String", "LITERT_GPU", "\"${libs.litert.gpu.get()}\"") }
     }
 }
 

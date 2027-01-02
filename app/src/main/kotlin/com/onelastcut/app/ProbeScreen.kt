@@ -49,7 +49,13 @@ internal class ProbeViewModel(application: Application) : AndroidViewModel(appli
 }
 
 @Composable
-internal fun ProbeScreen(state: ProbeState, onRun: () -> Unit, onExport: (String) -> Unit, onBack: () -> Unit) {
+internal fun ProbeScreen(
+    state: ProbeState,
+    onRun: () -> Unit,
+    onExport: (String) -> Unit,
+    onBack: () -> Unit,
+    model: ModelTester? = null,
+) {
     Scaffold { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
@@ -58,7 +64,7 @@ internal fun ProbeScreen(state: ProbeState, onRun: () -> Unit, onExport: (String
             Text(stringResource(R.string.story_probe_title), style = MaterialTheme.typography.headlineMedium)
             when (state) {
                 ProbeState.Idle, ProbeState.Running -> Text(stringResource(R.string.probe_running))
-                is ProbeState.Ready -> ProbeBody(state.probe, onExport)
+                is ProbeState.Ready -> ProbeBody(state.probe, onExport, model)
             }
             SecondaryAction(onRun) { Text(stringResource(R.string.probe_again)) }
             SecondaryAction(onBack) { Text(stringResource(R.string.story_back)) }
@@ -67,7 +73,7 @@ internal fun ProbeScreen(state: ProbeState, onRun: () -> Unit, onExport: (String
 }
 
 @Composable
-private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit) {
+private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit, model: ModelTester?) {
     if (probe.internetPermission) {
         StatusLabel(stringResource(R.string.probe_internet_requested), isError = true)
     } else {
@@ -97,8 +103,12 @@ private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit)
     }
     HorizontalDivider()
     Text(stringResource(R.string.probe_backends), style = MaterialTheme.typography.titleMedium)
-    Text(probe.backends.joinToString(", "))
-    Text(stringResource(R.string.probe_selftest_not_run))
+    if (model == null) {
+        Text(probe.backends.joinToString(", "))
+        Text(stringResource(R.string.probe_selftest_not_run))
+    } else {
+        ModelTestSection(model)
+    }
     HorizontalDivider()
     Text(stringResource(R.string.probe_voices), style = MaterialTheme.typography.titleMedium)
     when (val voices = probe.voices) {
@@ -119,7 +129,9 @@ private fun ColumnScope.ProbeBody(probe: PhoneProbe, onExport: (String) -> Unit)
         VoiceProbe.VoiceListUnavailable -> Text(stringResource(R.string.probe_voice_list_unavailable))
         VoiceProbe.TimedOut -> Text(stringResource(R.string.probe_voices_timeout))
     }
-    PrimaryAction({ onExport(PhoneProbeText.export(probe)) }) { Text(stringResource(R.string.probe_export)) }
+    PrimaryAction({
+        onExport(PhoneProbeText.export(probe, model?.state?.value))
+    }) { Text(stringResource(R.string.probe_export)) }
 }
 
 @Composable

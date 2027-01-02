@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backend_title">What the AI ran on</string>
+    <string name="backend_unknown">Not known for this photo. No run ended.</string>
+    <string name="backend_later">The later look, which gave nothing, ran on:</string>
+    <string name="backend_chip">%1$s · %2$s</string>
+    <string name="backend_encoder">Encoder</string>
+    <string name="backend_decoder">Decoder</string>
+    <string name="backend_none">did not run</string>
+    <string name="backend_times">Load %1$.0f ms · run %2$.0f ms (runs: %3$d)</string>
+    <string name="backend_no_times">Passed its self-test. No completed run to time.</string>
+    <string name="backend_share">Accelerator share: %1$s</string>
+    <string name="backend_share_counted">%1$d of %2$d nodes</string>
+    <string name="backend_share_all">all nodes, no count reported</string>
+    <string name="backend_share_not_all">not all nodes, no count reported</string>
+    <string name="backend_share_not_reported">not reported</string>
+    <string name="backend_share_cpu">none, this is the CPU</string>
+    <string name="backend_agrees">Against this phone\'s CPU: %1$s</string>
+    <string name="backend_step">%1$s: %2$s</string>
+    <string name="backend_used">used</string>
+    <string name="backend_not_needed">passed, not needed</string>
+    <string name="backend_in_build">in this build</string>
+    <string name="backend_not_in_build">not in this build</string>
+    <string name="backend_forced_off">not used, because \"Use CPU\" is on</string>
+    <string name="backend_not_on_phone">not found on this phone</string>
+    <string name="backend_load_failed">not used, the model did not load on it</string>
+    <string name="backend_run_failed">not used, the model did not run on it</string>
+    <string name="backend_release_failed">stopped, it did not give its memory back</string>
+    <string name="backend_not_enough_share">not used, too little of the model ran on it</string>
+    <string name="backend_differs_reference">not used, its answer differs from the reference</string>
+    <string name="backend_differs_cpu">not used, its answer differs from the CPU\'s</string>
+    <string name="backend_no_cpu">not used, there was no CPU answer to compare it with</string>
+    <string name="backend_not_tried">not tried</string>
+    <string name="backend_forced">CPU only · chosen by you</string>
+    <string name="backend_use_cpu">Use CPU</string>
+    <string name="backend_use_cpu_help">Skips the GPU and NPU, and can be slower. It counts from the next time the AI runs. Turn it on if the AI stops the app or does not answer. If it still does not answer, close the app and open it again.</string>
+    <string name="model_test_run">Test the AI model</string>
+    <string name="model_test_not_run">The AI model has not been tested since the app started.</string>
+    <string name="model_test_running">Testing the AI model…</string>
+    <string name="model_test_passed">The test model passed its self-test on this phone. It is still not approved.</string>
+    <string name="log_backend_choice">Backend choice</string>
+    <string name="log_backend_cpu_only">Use CPU turned on</string>
+    <string name="log_backend_automatic">Use CPU turned off</string>
+    <string name="log_backend_path">Backend path</string>
+</resources>

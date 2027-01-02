@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backend_title">AI किस पर चला</string>
+    <string name="backend_unknown">इस फ़ोटो के लिए पता नहीं। AI की कोई जाँच पूरी नहीं हुई।</string>
+    <string name="backend_later">बाद की जाँच, जिससे कुछ नहीं मिला, इस पर चली:</string>
+    <string name="backend_chip">%1$s · %2$s</string>
+    <string name="backend_encoder">एनकोडर</string>
+    <string name="backend_decoder">डिकोडर</string>
+    <string name="backend_none">नहीं चला</string>
+    <string name="backend_times">लोड %1$.0f मि.से. · चलने में %2$.0f मि.से. (बार: %3$d)</string>
+    <string name="backend_no_times">अपनी जाँच में सही निकला। समय बताने के लिए कोई पूरा रन नहीं है।</string>
+    <string name="backend_share">एक्सेलरेटर का हिस्सा: %1$s</string>
+    <string name="backend_share_counted">%2$d में से %1$d नोड</string>
+    <string name="backend_share_all">सभी नोड, गिनती नहीं बताई गई</string>
+    <string name="backend_share_not_all">सभी नोड नहीं, गिनती नहीं बताई गई</string>
+    <string name="backend_share_not_reported">नहीं बताया गया</string>
+    <string name="backend_share_cpu">कोई नहीं, यह CPU है</string>
+    <string name="backend_agrees">इस फ़ोन के CPU से तुलना: %1$s</string>
+    <string name="backend_step">%1$s: %2$s</string>
+    <string name="backend_used">इस्तेमाल हुआ</string>
+    <string name="backend_not_needed">सही निकला, ज़रूरत नहीं पड़ी</string>
+    <string name="backend_in_build">इस संस्करण में है</string>
+    <string name="backend_not_in_build">इस संस्करण में नहीं है</string>
+    <string name="backend_forced_off">इस्तेमाल नहीं हुआ, क्योंकि \"CPU इस्तेमाल करें\" चालू है</string>
+    <string name="backend_not_on_phone">इस फ़ोन पर नहीं मिला</string>
+    <string name="backend_load_failed">इस्तेमाल नहीं हुआ, मॉडल इस पर लोड नहीं हुआ</string>
+    <string name="backend_run_failed">इस्तेमाल नहीं हुआ, मॉडल इस पर नहीं चला</string>
+    <string name="backend_release_failed">रुक गया, इसने मेमोरी वापस नहीं दी</string>
+    <string name="backend_not_enough_share">इस्तेमाल नहीं हुआ, मॉडल का बहुत कम हिस्सा इस पर चला</string>
+    <string name="backend_differs_reference">इस्तेमाल नहीं हुआ, इसका जवाब संदर्भ से अलग है</string>
+    <string name="backend_differs_cpu">इस्तेमाल नहीं हुआ, इसका जवाब CPU के जवाब से अलग है</string>
+    <string name="backend_no_cpu">इस्तेमाल नहीं हुआ, तुलना के लिए CPU का जवाब नहीं था</string>
+    <string name="backend_not_tried">आज़माया नहीं गया</string>
+    <string name="backend_forced">सिर्फ़ CPU · आपने चुना</string>
+    <string name="backend_use_cpu">CPU इस्तेमाल करें</string>
+    <string name="backend_use_cpu_help">GPU और NPU को छोड़ देता है, और धीमा हो सकता है। AI के अगली बार चलने से लागू होगा। AI से ऐप बंद हो या जवाब न आए तो इसे चालू करें। फिर भी जवाब न आए तो ऐप बंद करके दोबारा खोलें।</string>
+    <string name="model_test_run">AI मॉडल की जाँच करें</string>
+    <string name="model_test_not_run">ऐप शुरू होने के बाद से AI मॉडल की जाँच नहीं हुई है।</string>
+    <string name="model_test_running">AI मॉडल की जाँच हो रही है…</string>
+    <string name="model_test_passed">परीक्षण मॉडल इस फ़ोन पर अपनी जाँच में सही निकला। वह अब भी मंज़ूर नहीं है।</string>
+    <string name="log_backend_choice">बैकएंड का चुनाव</string>
+    <string name="log_backend_cpu_only">\"CPU इस्तेमाल करें\" चालू किया गया</string>
+    <string name="log_backend_automatic">\"CPU इस्तेमाल करें\" बंद किया गया</string>
+    <string name="log_backend_path">बैकएंड का रास्ता</string>
+</resources>

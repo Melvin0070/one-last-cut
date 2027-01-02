@@ -3,6 +3,7 @@ agp = "9.5.3"
 kotlin = "2.4.21"
 androidMinSdk = "31"
 androidTargetSdk = "36"
+androidNpuTargetSdk = "37"   # Only with -Polc.target37=true (decision 0033)
 androidCompileSdk = "37"
 androidCompileSdkMinor = "1"   # Compose BOM 2026.12.00 needs 37.1 or later
 androidBuildTools = "36.0.0"

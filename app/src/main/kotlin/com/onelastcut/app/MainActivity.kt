@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                         } catch (_: ActivityNotFoundException) {
                             Toast.makeText(this, R.string.live_share_failed, Toast.LENGTH_SHORT).show()
                         }
-                    }) { checking = false }
+                    }, { checking = false }, (application as OneLastCutApp).modelTester)
                 } else if (demo) {
                     val state by viewModel.state.collectAsState()
                     LaunchedEffect(Unit) { viewModel.openSample() }

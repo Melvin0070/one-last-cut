@@ -27,6 +27,12 @@ internal enum class SelfTestEligibility {
     DelegationUnavailable,
     InvalidDelegation,
     PartialDelegation,
+
+    /** Right against the packaged reference, but not close enough to what this phone's own CPU gives. */
+    DiffersFromCpu,
+
+    /** This phone's CPU gave no answer that passed, so there is nothing to hold the accelerator against. */
+    NoCpuAnswer,
 }
 
 /** Applies cloth-reading spec 8.3 and 8.4 to evidence from the same verified asset and backend trial. */

@@ -63,6 +63,11 @@ private fun LogEntry.toRow(): RunLogRow = when (this) {
     is LogEntry.ApprovalKey -> RunLogRow(
         time, R.string.log_approval_key, details = listOfNotNull(level.name, keyId?.value, cause),
     )
+    is LogEntry.BackendChoice -> RunLogRow(
+        time, R.string.log_backend_choice,
+        if (cpuOnly) R.string.log_backend_cpu_only else R.string.log_backend_automatic,
+    )
+    is LogEntry.BackendPath -> RunLogRow(time, R.string.log_backend_path, details = listOf(path))
     is LogEntry.Session -> RunLogRow(time, R.string.log_session, details = listOf(event.name))
 }
 

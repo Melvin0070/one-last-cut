@@ -186,6 +186,8 @@ Runs in every mode on the usable region (outline minus holes, flaws and confirme
 
 `NPU_QNN` (Qualcomm QNN LiteRT delegate) → `GPU` (LiteRT GPU delegate) → `CPU` (XNNPACK). Same `.tflite` at every step. The self-test also tries LiteRT `CompiledModel` with `Accelerator.NPU` and records it as a probe; captures do not use it unless decision 0005 is changed after the loaner test. Each model chooses its backend independently (the decoder may run on GPU while the encoder runs on the NPU). The QNN step is skipped when the SoC is not Qualcomm or the delegate fails to load. MediaPipe's segmenter, if adopted, runs outside this chain (conflict C7).
 
+How the cross-check (0030) walks this chain today, what it holds a GPU or NPU against, and the "Use CPU" switch are in proposed decision 0033. In code: `BackendLadder` and `CpuAgreement`.
+
 ### 8.3 First-launch self-test with reference tensors
 
 ```kotlin

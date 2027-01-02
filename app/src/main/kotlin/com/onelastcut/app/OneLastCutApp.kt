@@ -8,6 +8,7 @@ import android.os.Build
 import android.system.Os
 import android.system.OsConstants
 import com.onelastcut.core.model.DeviceFacts
+import com.onelastcut.ml.backendsInBuild
 import com.onelastcut.ml.deviceModelRuntime
 import com.onelastcut.orders.ApprovalKeys
 import com.onelastcut.orders.KeystoreKeys
@@ -45,10 +46,19 @@ open class OneLastCutApp : Application() {
     /** The tailor studio's real orders and their run log. One per process, since each owns its database. */
     internal val studio by lazy { StudioStore.open(this, applicationScope) }
 
+    internal val backendPreference by lazy {
+        BackendPreference(getSharedPreferences("backend", MODE_PRIVATE)) { studio.runLog.record(it) }
+    }
+
+    internal val modelTester by lazy {
+        ModelTester(clothChecker, backendPreference, backendsInBuild(), applicationScope) { studio.runLog.record(it) }
+    }
+
     /** The model that cross-checks the cloth, from files a person installed (ml/README.md). It says when it cannot. */
     internal val clothChecker by lazy {
         val model = InstalledClothModel(
-            File(noBackupFilesDir, "models/mobilesam"), soc, Build.FINGERPRINT, applicationScope, ::device,
+            File(noBackupFilesDir, "models/mobilesam"), soc, Build.FINGERPRINT, applicationScope,
+            { backendPreference.cpuOnly.value }, ::device,
         )
         ClothChecker(model, File(noBackupFilesDir, "model-check-running"))
     }

@@ -7,7 +7,7 @@ Status: draft v1, 17 Dec 2026. Evidence: [R7](../research/R7-device-platform.md)
 | Setting | Value | Why |
 |---|---|---|
 | minSdk | 31 | LiteRT NPU needs API 31; on-device speech recognition also starts there |
-| targetSdk | 36 | Meets the Play rule at no cost |
+| targetSdk | 36; 37 with `-Polc.target37=true` | 36 meets the Play rule at no cost. 37 also declares the NPU, which Android 17 asks of apps that target it (proposed decision 0033) |
 | compileSdk | 37 | The iQOO 16 ships Android 17; CameraX 1.7 Compose artefact needs it |
 | ABI | arm64-v8a only | NPU runtimes are arm64 only; halves the APK |
 | Page size | 16 KB-safe | The loaner may boot a 16 KB kernel; an unaligned `.so` would fail to load |
