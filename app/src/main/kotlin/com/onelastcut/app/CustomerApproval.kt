@@ -93,7 +93,9 @@ internal class CustomerApproval(
         subject = next
         job = viewModelScope.launch {
             for ((index, pieces) in layouts) {
-                drawn[index] = withContext(drawing) { attempt(ticket, pieces, photo) }
+                drawn[index] = withContext(drawing) {
+                    Stages.time(Stage.DRAW) { attempt(ticket, pieces, photo) }
+                }
             }
         }
     }

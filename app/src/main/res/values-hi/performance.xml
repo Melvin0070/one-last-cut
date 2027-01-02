@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="heat_warm">फ़ोन गर्म हो रहा है। कैमरा हर सेकंड कम तस्वीरें जाँच रहा है।</string>
+    <string name="heat_hot">फ़ोन गर्म है। कैमरा हर सेकंड कम तस्वीरें जाँच रहा है और AI मॉडल कपड़े की जाँच नहीं कर रहा।</string>
+    <string name="heat_same">नाप और लेआउट पहले की तरह ही निकाले जाते हैं।</string>
+    <string name="heat_recovered">फ़ोन ठंडा हो गया है। सब कुछ फिर सामान्य रूप से चल रहा है।</string>
+    <string name="log_heat">फ़ोन की गर्मी</string>
+    <string name="log_stages">लगा समय</string>
+    <string name="perf_title">प्रदर्शन</string>
+    <string name="perf_note">केवल परीक्षण बिल्ड में दिखता है। फ़्रेम का समय ऐप खुलने से गिना जाता है।</string>
+    <string name="perf_frames">फ़्रेम: %1$d · मध्यिका %2$.1f ms · 90%% %3$.1f ms के अंदर · 99%% %4$.1f ms के अंदर</string>
+    <string name="perf_late">देर से आए फ़्रेम: %1$d (%2$.1f%%)</string>
+    <string name="perf_no_frames">अभी कोई फ़्रेम नहीं मापा गया।</string>
+    <string name="perf_memory">मेमोरी: ऐप हीप %2$d में से %1$d MB · नेटिव हीप %3$d MB</string>
+    <string name="perf_heat">गर्मी: चरण %1$s · स्थिति %2$s · पूर्वानुमान %3$s</string>
+    <string name="perf_stages">हर चरण का पिछला समय</string>
+    <string name="perf_no_stages">अभी कोई चरण नहीं चला।</string>
+</resources>

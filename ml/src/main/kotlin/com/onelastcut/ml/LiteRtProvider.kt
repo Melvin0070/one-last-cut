@@ -58,9 +58,10 @@ internal class LiteRtBinder(
     monotonicMillis: () -> Long,
     private val contract: InferenceContract,
     openers: Map<Backend, (ByteBuffer) -> LiteRtInterpreter>,
+    keepEncoder: Boolean = false,
 ) {
     private val providers = openers.mapValues { (backend, open) -> LiteRtProvider(backend, contract, open) }
-    private val binder = ModelBinder(dispatcher, monotonicMillis) { _, backend -> providers[backend] }
+    private val binder = ModelBinder(dispatcher, monotonicMillis, keepEncoder) { _, backend -> providers[backend] }
 
     suspend fun bind(asset: SelfTestAsset, fixture: ReferenceFixture, qnnUnsupported: Boolean = false): BindResult =
         binder.bind(asset, contract, fixture, qnnUnsupported)

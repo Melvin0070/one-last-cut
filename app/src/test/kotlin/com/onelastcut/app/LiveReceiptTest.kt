@@ -25,7 +25,7 @@ class LiveReceiptTest {
         LiveTicket(
             "private label", input = input, step = LiveStep.LAYOUT,
             photo = OrderPhoto("private.jpg", 0, "private digest"),
-            options = runBlocking { LivePlanning.solve(input) },
+            options = runBlocking { solveUnhurried(input) },
         )
     }
 

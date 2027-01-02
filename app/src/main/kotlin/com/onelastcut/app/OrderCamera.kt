@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,8 +36,10 @@ import com.onelastcut.vision.capture.CameraOutcome
 import com.onelastcut.vision.capture.CameraSessionState
 import com.onelastcut.vision.capture.CameraXSession
 import java.util.concurrent.Executors
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -89,6 +92,13 @@ internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
             executor.shutdown()
         }
     }
+    // The guided camera gives up after the same time. Without a limit this one runs until someone looks at the phone.
+    LaunchedEffect(state) {
+        if (state == CameraSessionState.Ready) {
+            delay(CAMERA_IDLE)
+            session?.stop()
+        }
+    }
     Text(stringResource(guide))
     if (!permitted) {
         PrimaryAction({ request.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.live_permission)) }
@@ -131,3 +141,5 @@ internal fun androidx.compose.foundation.layout.ColumnScope.OrderCamera(
         }, enabled = state == CameraSessionState.Ready) { Text(stringResource(R.string.live_take)) }
     }
 }
+
+private val CAMERA_IDLE = 60.seconds

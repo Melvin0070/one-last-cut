@@ -104,8 +104,10 @@ internal class ApprovalCards(
                 store.proof(id, seq)?.let { bytes -> File(folder, "$name.json").apply { writeBytes(bytes.value) } },
                 hasQr = qr != null,
             )
-            files.picture.outputStream().use { card.writePicture(context, it) }
-            files.pdf.outputStream().use { card.writePdf(context, it) }
+            Stages.time(Stage.CARD) {
+                files.picture.outputStream().use { card.writePicture(context, it) }
+                files.pdf.outputStream().use { card.writePdf(context, it) }
+            }
             image.recycle()
             files
         }

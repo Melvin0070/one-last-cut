@@ -22,7 +22,8 @@ sealed interface ModelInstall {
 
     /**
      * The folder's own description is consistent. Each file is hashed and self-tested when [runtime] first needs it.
-     * [clothReference] is false when the self-test compares against a drawn pattern. [close] frees both models.
+     * [clothReference] is false when the self-test compares against a drawn pattern. The encoder stays loaded between
+     * photos until it has been idle for 30 s. [close] frees both models at once.
      */
     class Ready(
         val runtime: ModelRuntime,
@@ -64,7 +65,7 @@ internal fun openModelFolder(
         if (fixture == null) {
             BindResult.InvalidReference(null)
         } else {
-            LiteRtBinder(dispatcher, { System.nanoTime() / NANOS_PER_MS }, contract, openers)
+            LiteRtBinder(dispatcher, { System.nanoTime() / NANOS_PER_MS }, contract, openers, keepEncoder = true)
                 .bind(pack.asset(model), fixture)
         }
     }

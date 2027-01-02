@@ -41,7 +41,7 @@ class LiveGuideTest {
         runBlocking {
             val review = LiveTicket(
                 "A", tapeOnly = true, consentAt = 1, input = input,
-                options = LivePlanning.solve(input), step = LiveStep.LAYOUT,
+                options = solveUnhurried(input), step = LiveStep.LAYOUT,
             ).select(0)
             assertNotNull(review?.decide(true)).copy(step = LiveStep.MARK)
         }

@@ -21,7 +21,7 @@ class LivePlanningTest {
 
     @Test
     fun `real measurements produce four whole pieces and replay rejects a shifted placement`() = runBlocking<Unit> {
-        val options = LivePlanning.solve(input)
+        val options = solveUnhurried(input)
         assertEquals(2, options.size)
         for (option in options) {
             val fit = assertNotNull(option.fit, option.message)
@@ -38,9 +38,9 @@ class LivePlanningTest {
 
     @Test
     fun `invalid input never creates an approvable option`() = runBlocking<Unit> {
-        assertTrue(LivePlanning.solve(input.copy(width = "0")).isEmpty())
-        assertTrue(LivePlanning.solve(input.copy(values = emptyMap())).isEmpty())
-        assertTrue(LivePlanning.solve(input.copy(alternate = "9")).isEmpty())
+        assertTrue(solveUnhurried(input.copy(width = "0")).isEmpty())
+        assertTrue(solveUnhurried(input.copy(values = emptyMap())).isEmpty())
+        assertTrue(solveUnhurried(input.copy(alternate = "9")).isEmpty())
     }
 
     /** The stain at the left end leaves room for the two sleeves only with their hems towards it. */
@@ -64,7 +64,7 @@ class LivePlanningTest {
     }
 
     private suspend fun assertTurnedFit(input: TapeInput) {
-        val option = LivePlanning.solve(input).single()
+        val option = solveUnhurried(input).single()
         assertEquals(LiveDecision.GRID, option.decision)
         val turns = assertNotNull(option.fit).layout.placements.associate { it.pieceId.value to it.turn }
         assertEquals(Turn.DEG_180, turns["sleeve"])
@@ -91,7 +91,7 @@ class LivePlanningTest {
     @Test
     fun `no fit is reported only after searching every turn the template allows for every piece`() = runBlocking<Unit> {
         val small = TapeInput("950", "800", sampleSizeM)
-        assertEquals(LiveDecision.NO_FIT, LivePlanning.solve(small).single().decision)
+        assertEquals(LiveDecision.NO_FIT, solveUnhurried(small).single().decision)
 
         val order = assertNotNull(small.order(false))
         val draft = assertIs<DraftResult.Drafted>(TemplateDrafter.bundledPlainDartedBlouse().draft(order))
@@ -110,7 +110,7 @@ class LivePlanningTest {
     fun `replay rejects a pair of sleeves on different turns`() = runBlocking<Unit> {
         // Plenty of cloth, so turning one sleeve on the spot breaks nothing but the pair rule.
         val roomy = TapeInput("5000", "5000", sampleSizeM)
-        val option = LivePlanning.solve(roomy).single()
+        val option = solveUnhurried(roomy).single()
         val fit = assertNotNull(option.fit)
         fun moved(turned: Set<String>) = option.copy(
             fit = fit.copy(

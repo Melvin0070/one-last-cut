@@ -208,7 +208,7 @@ internal object AuditedScanner {
     ): ClothScan = withContext(Dispatchers.Default) {
         val survey = table.survey() ?: return@withContext ClothScan(SCAN_RANGE)
         try {
-            when (val result = audit.audit(folder, photo, shot, survey)) {
+            when (val result = Stages.time(Stage.RECTIFY) { audit.audit(folder, photo, shot, survey) }) {
                 is AuditedPhoto.No -> ClothScan(SCAN_REFUSED, basis = ScanBasis.AUDITED, refusal = result.refusal)
                 is AuditedPhoto.Yes ->
                     measure(result, survey, table, checkNotNull(shot.meta), seen).turned(photo.rotation)
@@ -228,7 +228,7 @@ internal object AuditedScanner {
     ): ClothTrace = withContext(Dispatchers.Default) {
         val survey = table.survey() ?: return@withContext ClothTrace.Refused(ClothScan(SCAN_RANGE))
         try {
-            when (val result = audit.audit(folder, photo, shot, survey)) {
+            when (val result = Stages.time(Stage.RECTIFY) { audit.audit(folder, photo, shot, survey) }) {
                 is AuditedPhoto.No -> ClothTrace.Refused(
                     ClothScan(SCAN_REFUSED, basis = ScanBasis.AUDITED, refusal = result.refusal),
                 )
@@ -264,8 +264,8 @@ internal object AuditedScanner {
             (raster.rgba[i].toInt() and 255 shl 16) or (raster.rgba[i + 1].toInt() and 255 shl 8) or
                 (raster.rgba[i + 2].toInt() and 255)
         }
-        val shape = ClassicMatSegmenter.segment(w, h, rgb, matPresent = true) as? ClassicMatResult.Outline
-            ?: return refuse(SCAN_UNCLEAR)
+        val read = Stages.time(Stage.COLOUR) { ClassicMatSegmenter.segment(w, h, rgb, matPresent = true) }
+        val shape = read as? ClassicMatResult.Outline ?: return refuse(SCAN_UNCLEAR)
         val wide = w * raster.mmPerPx
         val high = h * raster.mmPerPx
         val bare = ClothRegion.BARE_MAT_MM

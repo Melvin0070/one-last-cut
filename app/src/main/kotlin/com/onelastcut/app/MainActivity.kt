@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private val orders: LiveOrders by viewModels()
     private val customer: CustomerApproval by viewModels { viewModelFactory { initializer { CustomerApproval() } } }
     private val probe: ProbeViewModel by viewModels()
+    private var frames: AutoCloseable? = null
 
     override fun attachBaseContext(base: Context) {
         val language = base.getSharedPreferences("studio", Context.MODE_PRIVATE).getString("language", null)
@@ -100,6 +101,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val app = application as OneLastCutApp
+        if (app.testBuild) frames = watchFrames(this, app.frames)
         setContent {
             WorkwearTheme {
                 var checking by rememberSaveable { mutableStateOf(false) }
@@ -112,13 +115,14 @@ class MainActivity : ComponentActivity() {
                 if (checking) {
                     val status by probe.state.collectAsState()
                     BackHandler { checking = false }
-                    ProbeScreen(status, probe::run, { text ->
+                    val app = application as OneLastCutApp
+                    ProbeScreen(status, probe::run, onExport = { text ->
                         try {
                             startActivity(probeShareIntent(text))
                         } catch (_: ActivityNotFoundException) {
                             Toast.makeText(this, R.string.live_share_failed, Toast.LENGTH_SHORT).show()
                         }
-                    }) { checking = false }
+                    }, onBack = { checking = false }, { performance(app.frames, app.heat) }.takeIf { app.testBuild })
                 } else if (demo) {
                     val state by viewModel.state.collectAsState()
                     LaunchedEffect(Unit) { viewModel.openSample() }
@@ -143,6 +147,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        frames?.close()
+        super.onDestroy()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as OneLastCutApp).heat.start()
+    }
+
     override fun onPause() {
         orders.pause(true)
         super.onPause()
@@ -150,6 +164,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (!isChangingConfigurations) customer.interrupted()
+        (application as OneLastCutApp).heat.stop()
         super.onStop()
     }
 

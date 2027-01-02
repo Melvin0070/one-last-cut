@@ -71,7 +71,13 @@ sealed interface CrossCheckResult {
  * A second look at a crop that the colour reading has outlined. MobileSAM outlines the cloth from the photo alone, and
  * the two are compared. Its mask never leaves this class: it is not an outline to plan on.
  */
-class ClothCrossCheck(runtime: ModelRuntime, abi: MobileSamAbi, record: (MobileSamCall) -> Unit) {
+class ClothCrossCheck(
+    runtime: ModelRuntime,
+    abi: MobileSamAbi,
+    /** Runs the comparison, so that the caller can time it apart from the model calls. */
+    private val comparing: (() -> CrossCheckResult) -> CrossCheckResult = { it() },
+    record: (MobileSamCall) -> Unit,
+) {
     private val sam = MobileSamSegmenter(runtime, abi, record)
 
     /** The crop is the one [ClassicMatSegmenter.segment] read [colour] from. The caller must not modify [rgb]. */
@@ -97,7 +103,7 @@ class ClothCrossCheck(runtime: ModelRuntime, abi: MobileSamAbi, record: (MobileS
             is MobileSamResult.Mask -> result
         }
         if (!agree(first, second, width, height)) return refused(CrossCheckFault.OUTLINE_AMBIGUOUS)
-        return compare(second, width, height, colour)
+        return comparing { compare(second, width, height, colour) }
     }
 
     private fun compare(

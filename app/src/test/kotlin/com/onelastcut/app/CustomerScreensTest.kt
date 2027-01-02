@@ -16,7 +16,6 @@ import com.onelastcut.core.model.EventType
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.orders.openOrderStore
 import java.time.Duration
-import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -27,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -48,7 +48,7 @@ class CustomerScreensTest {
     private val sample = TapeInput("720", "1200", sampleSizeM + (OrderField.SLEEVE_LENGTH to "24"), "6")
     private var switched = 0
 
-    @AfterTest
+    @After
     fun close() = scope.cancel()
 
     private inner class Phone(
@@ -108,7 +108,7 @@ class CustomerScreensTest {
     }
 
     private fun phone(size: TapeInput, use: Phone.() -> Unit) {
-        val model = LiveOrders(app, StudioStore.open(app, scope))
+        val model = unhurriedOrders(app, StudioStore.open(app, scope))
         val customer = CustomerApproval(Dispatchers.Main)
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             val activity = controller.setup().get()

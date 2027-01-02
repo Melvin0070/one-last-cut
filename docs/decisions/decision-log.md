@@ -38,6 +38,7 @@ Template: Context (what forced a choice), Decision, Why, Consequences, Revisit w
 | 0030 | An installed test model cross-checks the colour reading in an opt-in debug build; it is never the outline, and a disagreement holds the cloth until answered | Accepted 30 Dec 2026 by Melvin |
 | 0031 | Marking starts only from a signed approval; the QR code names the signature and a separate file carries it | Accepted 30 Dec 2026 by Melvin |
 | 0032 | After a cut, the plan goes on only when every piece still to cut is verified again; otherwise the rest is planned and approved again | Accepted 30 Dec 2026 by Melvin |
+| 0034 | When the phone is hot the camera judges fewer frames and the model rests, and both say so; a search is never cut for heat. The encoder stays loaded 30 s between photos | Proposed 30 Dec 2026 |
 
 ---
 
@@ -391,3 +392,29 @@ Accepted 30 Dec 2026 by Melvin. Adds three event types to `core:model`. Changes 
 - **What one photo from above cannot prove.** That the piece taken away is whole, or is the piece named; a cut in a lower layer; a slit under about 4 mm; a stretched or lifted cloth; a cut nearer to its neighbour than the doubt; that the same cloth was not turned round, when neither its outline nor its holes show it.
 - **Consequences.** The check is offered and not forced. An order finished with unchecked cuts says so in the run log. The lining-up doubt is the 95th percentile of the distance left between the outlines, not a bound. If no photo can clear a disputed plan, what is left of the cloth needs a new order. The surveyed events stay for the surveyed path.
 - **Revisit when.** Cuts have been checked on real cloth against a rule, or orders are cut from folded cloth.
+
+## 0034 What gives way to heat, how long things stay loaded, and what the run log says of both
+
+Proposed 30 Dec 2026. Adds two run-log entry types to `core:model`. Changes no existing type and no database schema. Changes 02 section 7 (the camera at SEVERE) and 03 section 8.5 (the encoder after its encode).
+
+- **Context.** 07 and 03 section 8.6 ask for a thermal step-down, a 30 s idle release and traces. None of them ran: the app gave the model a thermal status of null, nobody called the idle release, and each photo opened, hashed, self-tested and closed both model files. The run log could not say that a phone was hot or how long a stage took.
+- **Decision proposed.**
+  1. **Three steps**, from `getCurrentThermalStatus` and, every 10 s while the app is on screen, `getThermalHeadroom(10)`.
+
+     | Step | When | Camera frames judged | Model |
+     |---|---|---|---|
+     | `NORMAL` | otherwise | 15 a second | runs |
+     | `WARM` | status MODERATE, or headroom at least 0.90† | 7.5† a second | at status MODERATE, one backend down for the encode, or no encode if none is left |
+     | `HOT` | status SEVERE or worse | 5† a second | not run; the cloth card says "Could not check: the phone is hot" |
+
+     A forecast alone never makes the phone `HOT`. An unknown reading is no heat. The app steps down at once and back up one step after each 30 s† without a warmer reading. It leaves `WARM` only with headroom under 0.80†.
+  2. **The camera stays on at SEVERE**, at 5 frames a second, where 02 unbinds it. The photo is what ends the camera's work, and the shutter's rule of a verdict at most 400 ms old still holds.
+  3. **Heat never reaches the planner.** Its limits, its input and its answer are the same at every step. A missing cross-check does not hold or change the cloth, as 0030 already has it.
+  4. **It is said.** `HEAT` in the run log holds the step left and entered, the status and the headroom, with the order that was open. The order list and the order show a note while a step is down, and for 20 s after the last recovery.
+  5. **The encoder stays loaded for 30 s after a photo**, with the decoder, so that a retake does not start from the files again. It is released on idle, at `HOT`, when the app is hidden or the system is short of memory, after any run that failed, and before a photo is measured when less than 300 MB† of the app's heap is free.
+  6. **Idle and hidden.** The plain camera stops after 60 s† without a photo, with a button to start it again. The motion sensors stop with the camera. A hidden app drops the photo shown on screen and reads it back from its file.
+  7. **`STAGE_TIMES`** in the run log holds, per stage, the number of runs, the median, the 95th percentile and the longest, under the names a system trace shows. It is written after each photo, each search and on leaving the order. The practice order writes none.
+- **For the team to decide: the search's 8 s.** The budget is a wall clock. The limit of 200,000 placements beside it is far out of reach: proving that a shirt does not fit 950 x 800 mm took 1,316 placements and 5.3 s on a cold laptop, 2.0 s on a warm one. A phone several times slower, or a hot one, will therefore answer "undecided" where the laptop answers NO FIT. That is sound, but it is no answer. The choices are to keep 8 s, to allow longer for a proof while the screen shows progress, or to limit placements, which gives the same answer on every phone in a time that differs. This record changes nothing here. It needs times from the demo phone.
+- **Consequences.** Memory holds both models between photos, at most 30 s after the last. Two encodes in a row use a backend that has already been compiled. The tests that ask what the planner answers run it without its clock and with the same limit of placements.
+- **Not covered.** All thresholds (†) are starting values, and none was tried on a hot phone. Battery, real frame times and peak memory on a full-size photo are unmeasured.
+- **Revisit when.** A 20-minute session on the demo phone shows which step it reaches and what each saves.

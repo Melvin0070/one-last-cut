@@ -71,6 +71,7 @@ data class PlanSettings(
     val pieceGap: Um,
     val boardMillis: Long = 8_000,
     val perOption: Budget = Budget(8_000, 200_000),
+    val rankingMillis: Long = RANKING_MILLIS,
 )
 
 /** Joins the shop and customer allow, drafted by the caller. The join solver takes exact rectangular panels only. */
@@ -110,7 +111,8 @@ class OrderPlanner internal constructor(
     private val settings: PlanSettings,
     internal val decision: FlatDecision,
 ) {
-    constructor(drafter: TemplateDrafter, settings: PlanSettings) : this(drafter, settings, FlatDecision())
+    constructor(drafter: TemplateDrafter, settings: PlanSettings) :
+        this(drafter, settings, FlatDecision(rankingMillis = settings.rankingMillis))
 
     /**
      * Emits the whole plan each time an option settles, starting with every option pending. [joins] are tried only

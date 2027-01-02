@@ -222,6 +222,48 @@ class CameraXSessionTest {
         }
     }
 
+    @Test
+    fun `a slow judge is given only the newest frame, and a longer interval gives it fewer`() {
+        val fixture = Fixture()
+        shadowOf(fixture.application).grantPermissions(Manifest.permission.CAMERA)
+        fixture.owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        var now = 0L
+        var interval = FRAME_INTERVAL_NANOS
+        var judged = 0
+        val request = cameraXProviderRequest({ fixture.future }) { it }
+        CameraXSession(
+            fixture.application, fixture.owner, Preview.SurfaceProvider {}, Executor {}, { judged++ }, request,
+            clock = { now }, frameIntervalNanos = { interval },
+        ).use { session ->
+            fixture.ready(session)
+            val analysis = fixture.provider.bound[1] as ImageAnalysis
+            assertEquals(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST, analysis.backpressureStrategy)
+            val analyzer = ImageAnalysis::class.java.getDeclaredField("mSubscribedAnalyzer").run {
+                isAccessible = true
+                get(analysis) as ImageAnalysis.Analyzer
+            }
+
+            // Two seconds of a camera that gives 30 frames a second.
+            fun twoSeconds(): Int {
+                val before = judged
+                repeat(60) {
+                    now += 33_400_000
+                    val frame = JpegProxy()
+                    analyzer.analyze(frame)
+                    assertEquals(1, frame.closes)
+                }
+                return judged - before
+            }
+            assertEquals(30, twoSeconds())
+            interval = 2 * FRAME_INTERVAL_NANOS
+            assertEquals(15, twoSeconds())
+            interval = 3 * FRAME_INTERVAL_NANOS
+            assertEquals(10, twoSeconds())
+            interval = FRAME_INTERVAL_NANOS
+            assertEquals(30, twoSeconds())
+        }
+    }
+
     private fun refusesJpegSize(size: Int) = withSession { session ->
         ready(session)
         val frame = JpegProxy(buffer = ByteBuffer.allocate(size))

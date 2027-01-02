@@ -112,12 +112,17 @@ class ModelFolderTest {
             openRuns++
         }
 
+        init {
+            opened++
+        }
+
         override fun close() {
             closed++
         }
     }
 
     private var openRuns = 0
+    private var opened = 0
     private var closed = 0
 
     private fun TestScope.open(
@@ -153,6 +158,21 @@ class ModelFolderTest {
         ready.close()
         val after = ready.runtime.run(ModelId.MOBILESAM_ENC, mapOf("args_0" to floats(MobileSamAbi.IMAGE_SHAPE)))
         assertEquals("failed:closed", after.facts.delegateStatus)
+    }
+
+    @Test
+    fun `photos in a row open each file once after its self-test`() = runTest {
+        install()
+        val ready = assertIs<ModelInstall.Ready>(open())
+        ready.runtime.selfTest()
+        assertEquals(2 to 2, opened to closed)
+        repeat(4) {
+            val result = ready.runtime.run(ModelId.MOBILESAM_ENC, mapOf("args_0" to floats(MobileSamAbi.IMAGE_SHAPE)))
+            assertEquals("ok", result.facts.delegateStatus)
+        }
+        assertEquals(3 to 2, opened to closed)
+        ready.close()
+        assertEquals(opened, closed)
     }
 
     @Test

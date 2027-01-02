@@ -13,6 +13,8 @@ import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.Tensor
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,6 +37,7 @@ internal class BoundModelRuntime(
     private val releaseScope: CoroutineScope,
 ) : ModelRuntime {
     private val gate = Mutex()
+    private var idle: Job? = null
 
     // Read without the gate by the non-suspending release.
     private val bound = ConcurrentHashMap<ModelId, BindResult>()
@@ -61,7 +64,11 @@ internal class BoundModelRuntime(
         }
         val report = ready.report
         val requested = report.attempts.map { it.backend }
-        return when (val result = ready.invoke(inputs)) {
+        // Read once, so that the logged status is the one that chose the backend.
+        val phone = device()
+        val invoked = ready.invoke(inputs, encodeThermal(phone.thermalStatus))
+        expireLater()
+        return when (val result = invoked) {
             is InvocationResult.Ok -> {
                 val actual = result.selection.backend
                 val identity = report.attempts.first { it.backend == actual }.evidence?.identity
@@ -74,18 +81,34 @@ internal class BoundModelRuntime(
                         requested = requested,
                         actual = actual,
                         delegateStatus = "ok",
-                        fallback = report.fallbackBefore(actual),
+                        fallback = if (result.selection.thermalStepDown) {
+                            FallbackReason.THERMAL_MODERATE
+                        } else {
+                            report.fallbackBefore(actual)
+                        },
                         // A backend that reports full acceleration without counts logs 0 of 0; `actual` names it.
                         nodesDelegated = (result.delegation as? DelegationCounts)?.delegated ?: 0,
                         nodesTotal = (result.delegation as? DelegationCounts)?.total ?: 0,
                         cacheHit = result.initMs == 0L,
                         initMs = result.initMs.toDouble(),
                         runMs = result.runMs.toDouble(),
-                        device = device(),
+                        device = phone,
                     ),
                 )
             }
-            else -> refused(result.statusReason(), report.fallbackBefore(report.chosen), report.pin, requested)
+            else -> refused(
+                result.statusReason(), result.thermalReason() ?: report.fallbackBefore(report.chosen), report.pin,
+                requested,
+            )
+        }
+    }
+
+    /** The idle check of 07 has no other owner, so each run puts it off and the last one is followed by it. */
+    private suspend fun expireLater() = gate.withLock {
+        idle?.cancel()
+        idle = releaseScope.launch {
+            delay(ModelSession.IDLE_MILLIS)
+            expireIdle()
         }
     }
 
@@ -94,7 +117,7 @@ internal class BoundModelRuntime(
         releaseScope.launch { ready.expireIdle() }
     }
 
-    /** Frees native handles idle for 30 s. Call from a lifecycle tick; it never releases a model in use. */
+    /** Frees native handles idle for 30 s. Runs by itself after the last [run]; it never releases a model in use. */
     suspend fun expireIdle() {
         val models = gate.withLock { bound.values.mapNotNull { (it as? BindResult.Ready)?.model } }
         models.forEach { it.expireIdle() }
@@ -102,7 +125,10 @@ internal class BoundModelRuntime(
 
     /** Frees every model for good. A later [run] on one that was bound answers `failed:closed`. */
     suspend fun close() {
-        val models = gate.withLock { bound.values.mapNotNull { (it as? BindResult.Ready)?.model } }
+        val models = gate.withLock {
+            idle?.cancel()
+            bound.values.mapNotNull { (it as? BindResult.Ready)?.model }
+        }
         models.forEach { it.close() }
     }
 
@@ -176,11 +202,28 @@ private fun InvocationResult.statusReason(): String = when (this) {
     is InvocationResult.InvalidOutput -> "invalid_output"
     is InvocationResult.SelectionRefused -> when (selection) {
         EncodeSelection.ThermalSevere -> "thermal_severe"
+        EncodeSelection.NoThermallyEligibleBackend -> "thermal_moderate"
         else -> "no_eligible_backend"
     }
     is InvocationResult.BackendRefused -> "backend_refused"
     is InvocationResult.SessionFailed -> "session_failed"
 }
+
+private fun InvocationResult.thermalReason(): FallbackReason? =
+    when ((this as? InvocationResult.SelectionRefused)?.selection) {
+        EncodeSelection.ThermalSevere -> FallbackReason.THERMAL_SEVERE
+        EncodeSelection.NoThermallyEligibleBackend -> FallbackReason.THERMAL_MODERATE
+        else -> null
+    }
+
+/** `PowerManager.currentThermalStatus`. An unknown status is no reason to step down. */
+internal fun encodeThermal(status: Int?) = when {
+    status == null || status < THERMAL_STATUS_MODERATE -> EncodeThermal.Normal
+    status == THERMAL_STATUS_MODERATE -> EncodeThermal.Moderate
+    else -> EncodeThermal.Severe
+}
+
+private const val THERMAL_STATUS_MODERATE = 2
 
 /** The reason the first backend that was passed over before [actual] could not be used. */
 private fun BackendSelfTest.Completed.fallbackBefore(actual: Backend?): FallbackReason? {

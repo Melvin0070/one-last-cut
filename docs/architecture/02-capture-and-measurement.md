@@ -275,7 +275,7 @@ interface ChalkCheck { fun check(plan: RectifiedPlan, pieces: List<Piece>, layou
 | Still capped below 12 MP | capture size | Logged; mm/px recomputed; refuse below 8 MP† |
 | No lock for 60 s | capture timer | Refused with lighting and view advice |
 | No measured profile | rectify | 10 mm base guard; plan labelled "accuracy not yet measured"; suggest the protocol |
-| Camera error or thermal SEVERE | CameraX callbacks, ADPF | Unbind; tell the user to retry |
+| Camera error or thermal SEVERE | CameraX callbacks, ADPF | Unbind; tell the user to retry. Proposed 0034 keeps the camera at SEVERE and judges 5 frames a second |
 
 **Run log** (`RunLog.record`, per order, US-801): capture start and end; gate states at the shutter (values and thresholds) and time to lock; manual or auto shutter; still size, ISO, exposure, focus distance, OIS, distortion mode, intrinsics source; tags used and ids discarded; H_c scale, per-tag size and position residuals, RMS px, max incidence; refusal cause if any; survey id and profile key; base guard; raster size and time to rectify; stale-check result, residual, rotation and translation.
 

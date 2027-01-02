@@ -16,7 +16,7 @@ class LiveDecisionTest {
     @Test
     fun `an order with too little area can still offer a separately verified short sleeve`() = runBlocking<Unit> {
         val input = TapeInput("720", "1200", sampleSizeM + (OrderField.SLEEVE_LENGTH to "24"), "6")
-        val (long, short) = LivePlanning.solve(input)
+        val (long, short) = solveUnhurried(input)
         assertEquals(LiveDecision.AREA, long.decision)
         assertTrue(long.minimumMm > input.length.toLong())
         assertNull(long.fit)
@@ -32,7 +32,7 @@ class LiveDecisionTest {
             roomy.copy(width = "100") to LiveDecision.NARROW,
             roomy.copy(length = "100") to LiveDecision.SHORT,
         )) {
-            val rows = LivePlanning.solve(input)
+            val rows = solveUnhurried(input)
             assertEquals(listOf("8", "6"), rows.map { it.sleeve })
             rows.forEach {
                 assertNull(it.fit)
@@ -46,7 +46,7 @@ class LiveDecisionTest {
     @Test
     fun `exactly checked rows preserve spare cloth and handle rectangles beyond the raster cap`() = runBlocking {
         for (input in listOf(roomy, roomy.copy(length = "5000", width = "5000"))) {
-            val rows = LivePlanning.solve(input)
+            val rows = solveUnhurried(input)
             assertEquals(listOf(false, true), rows.map { it.shorter })
             rows.forEach {
                 assertEquals(LiveDecision.ROWS, it.decision)
@@ -62,7 +62,7 @@ class LiveDecisionTest {
 
     @Test
     fun `an incomplete or cautious search cannot claim no fit`() = runBlocking {
-        val basis = assertNotNull(LivePlanning.solve(roomy).first().fit).basis
+        val basis = assertNotNull(solveUnhurried(roomy).first().fit).basis
         val incomplete = basis.copy(proof = Proof.INCOMPLETE)
         assertEquals(LiveDecision.UNKNOWN, gridDecision(Verdict.NoFit(incomplete, emptyList())))
         assertEquals(LiveDecision.UNKNOWN, gridDecision(Verdict.Unresolved(incomplete, "Time budget exhausted")))

@@ -42,7 +42,6 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToLong
 import kotlin.math.sin
-import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -51,8 +50,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -157,7 +158,7 @@ class PhotoClothOrderTest {
             .newInstance(out.toByteArray(), 1600, 1600, 0, 0L) as CameraJpeg
     }
 
-    @AfterTest
+    @After
     fun close() = scope.cancel()
 
     private fun LiveOrders.settle() {
@@ -179,7 +180,7 @@ class PhotoClothOrderTest {
 
     private fun studio(scene: Scene): LiveOrders {
         store = StudioStore.open(app, scope)
-        return LiveOrders(app, store, audit(scene)).also { it.settle() }
+        return unhurriedOrders(app, store, audit(scene)).also { it.settle() }
     }
 
     private fun photographed(scene: Scene) = studio(scene).run { configure(survey) {} }
@@ -196,7 +197,10 @@ class PhotoClothOrderTest {
 
     private fun LiveOrders.log(count: Int) = runBlocking {
         val order = OrderId(assertNotNull(active).id)
-        withTimeout(60_000) { store.runLog.forOrder(order).first { it.size >= count } }.map { it as LogEntry.ClothSize }
+        withTimeout(60_000) {
+            store.runLog.forOrder(order).map { all -> all.filterNot { it is LogEntry.StageTimes } }
+                .first { it.size >= count }
+        }.map { it as LogEntry.ClothSize }
     }
 
     private fun types(id: String) = runBlocking {
@@ -341,7 +345,7 @@ class PhotoClothOrderTest {
         val model = photographed(Scene(cloth))
         val read = assertNotNull(model.active).input.copy(values = sampleSizeM)
         val plain = read.copy(photo = model.scan().photoCloth(read))
-        val pieces = runBlocking { LivePlanning.solve(plain) }.single()
+        val pieces = runBlocking { solveUnhurried(plain) }.single()
         var planned = 0
         for (piece in assertNotNull(LivePlanning.replay(plain, pieces))) {
             // Back to the tailor's own distances, from the cloth's left and top edges.
@@ -359,7 +363,7 @@ class PhotoClothOrderTest {
                     val box =
                         FlawBox("${left.toInt()}", "${left.toInt() + 41}", "${top.toInt()}", "${top.toInt() + 41}")
                     val sized = plain.copy(flaw = box)
-                    val option = runBlocking { LivePlanning.solve(sized) }.single()
+                    val option = runBlocking { solveUnhurried(sized) }.single()
                     val cuts = LivePlanning.replay(sized, option) ?: continue
                     planned++
                     val (u, v) = box.left.toInt() + 122.0 to 1347.0 - box.top.toInt()
@@ -390,7 +394,7 @@ class PhotoClothOrderTest {
         val input = scan.applyTo(TapeInput(values = sampleSizeM, alternate = "6"))
         val ticket = taken.copy(
             scan = scan, input = input,
-            options = if (step > LiveStep.SIZE) runBlocking { LivePlanning.solve(input) } else emptyList(),
+            options = if (step > LiveStep.SIZE) runBlocking { solveUnhurried(input) } else emptyList(),
         )
         runBlocking {
             for (next in LiveStep.entries.filter { it in LiveStep.CLOTH..step }) {
@@ -490,12 +494,12 @@ class PhotoClothOrderTest {
     @Test
     fun `a miss by a few millimetres on an estimate is undecided, where a tape proves it`() {
         val wanted = TapeInput("5000", "300", sampleSizeM)
-        val least = runBlocking { LivePlanning.solve(wanted) }.single().minimumMm
+        val least = runBlocking { solveUnhurried(wanted) }.single().minimumMm
         // The estimate may be inset by 5 mm on each side.
         val fits = wanted.copy(width = "${least + 6}")
-        assertNotNull(runBlocking { LivePlanning.solve(fits) }.single().fit, "The real cloth is large enough")
+        assertNotNull(runBlocking { solveUnhurried(fits) }.single().fit, "The real cloth is large enough")
         val narrow = wanted.copy(width = "${least - 4}")
-        assertEquals(LiveDecision.NARROW, runBlocking { LivePlanning.solve(narrow) }.single().decision)
+        assertEquals(LiveDecision.NARROW, runBlocking { solveUnhurried(narrow) }.single().decision)
 
         val model = restored(estimate.copy(grain = 5000, width = (least - 4).toInt(), skipped = emptyList()))
         model.sized().run { plan(assertNotNull(active).input.copy(values = sampleSizeM, alternate = "")) }

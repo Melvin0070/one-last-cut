@@ -23,6 +23,7 @@ Pin exact versions in `gradle/libs.versions.toml`. "Verify" means confirm the ve
 | NDK | 28.2 | Apache-2.0 | 16 KB aligned by default. The Mac has 27.1 and 30.0; install 28.2 or verify 30.0 with AGP 9.5.3 |
 | Kotlin | 2.4.21 | Apache-2.0 | 2.5.0 came out on 2 Dec 2026; its plugin is listed for AGP up to 9.4.1 and ours is 9.5.3. Revisit after the Final |
 | Compose BOM | 2026.12.00 (needs Android platform 37.1; it will not build against 37.0) | Apache-2.0 | |
+| AndroidX Tracing | 1.3.0, the version Compose and CameraX bring in. 2.0.5 exists; pinning it would change theirs too | Apache-2.0 | |
 | CameraX, with `camera-compose` | 1.7.0, confirmed stable on Google Maven when the repository was created, 17 Dec 2026 | Apache-2.0 | Not 1.8.0-alpha. The live view is the `CameraXViewfinder` composable (0023), currently included only by the debug exit diagnostic |
 | Navigation 3 | 1.2.2, newest stable on Google Maven on 18 Dec 2026 | Apache-2.0 | Back stack as state, derived from the order state machine (0023) |
 | LiteRT (+ GPU) | 2.5.0, newest stable on Google Maven on 18 Dec 2026 | Apache-2.0 | One `.tflite` per model. 2.5.0 moved Qualcomm compiler plugins into separate SDK packages; the self-test also probes the `CompiledModel` NPU path (0005, amended) |
@@ -46,7 +47,7 @@ One model file, an ordered chain: **NPU (Qualcomm QNN delegate) → GPU (LiteRT 
 - A self-test at first launch runs the encoder on each available backend, checks the output against a stored reference tensor, and records latency and the share of graph nodes actually delegated. The test itself takes about a second per backend; the first NPU graph compilation can take several seconds more, so it runs behind a progress screen and is cached.
 - A backend is used only if its output matches the reference and at least 90% of nodes are delegated. A published MobileSAM result shows why: the same file runs in 33 ms on the 8 Elite Extreme Gen 6 and 403 ms on the 8 Elite Gen 5, most likely because operations fell back to the CPU. An "NPU" label alone proves nothing.
 - Ahead-of-time NPU binaries are not shipped. The Gen 6 Hexagon version is not in LiteRT's public module list (it stops at v81), so graphs are compiled on the device and cached.
-- Thermal status MODERATE or worse moves one step down the chain and skips optional refinement.
+- Thermal status MODERATE or worse moves one step down the chain and skips optional refinement. The steps are in proposed decision 0034.
 - Every inference writes a log record (requested chain, actual backend, delegated nodes, init and run times, peak memory, thermal status) and shows a chip on screen, for example "Outline · NPU · 34 ms".
 
 ## Performance budget (design targets)
@@ -72,12 +73,12 @@ HackTracker records battery, temperature, memory, processor load, phone capabili
 |---|---|
 | Camera | Bound only on the capture screen; released as soon as the still is taken and in `onPause` |
 | Inference | Only on a new photo or a tap. No model runs on the preview stream. One worker thread |
-| Models | Warmed once off the main thread; released after 30 s idle or on leaving the capture flow |
+| Models | Warmed once off the main thread; released after 30 s idle, when the app is hidden, or when the phone is hot or short of memory (proposed 0034) |
 | Solver | Bounded by a time budget; never a busy loop; cancelled when the user leaves |
 | Wake locks, background work | None. Everything completes in the foreground |
 | Display | System-managed brightness; dark answer screens on AMOLED |
 | Phone features, each with a purpose | Camera (measurement), NPU (reading the cloth), rotation-vector sensor (tilt gate), speaker (instructions), haptics (capture lock and verdict), microphone only if speech input ships |
-| Traces | `android.os.Trace` sections `OLC/capture`, `OLC/encode`, `OLC/decode`, `OLC/solve` so any system monitor sees short, labelled bursts |
+| Traces | `androidx.tracing` sections named `OLC/...`: `capture` (one judged frame), `preview`, `still`, `rectify`, `colour`, `load`, `encode`, `decode`, `compare`, `solve`, `marking`, `draw`, `card`, so any system monitor sees short, labelled bursts. The run log holds their times (proposed 0034), and test builds show them on the phone check |
 | Integrity | The app never queries, throttles or hides from another process |
 
 Open question for the organisers: what counts as an "AI agent step", and does a vision pipeline with a decision engine register as one? See the decision record on LLM use.

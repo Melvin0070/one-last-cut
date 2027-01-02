@@ -69,7 +69,7 @@ class SignedCardTest {
     @After
     fun close() = scope.cancel()
 
-    private fun studio() = LiveOrders(app, StudioStore.open(app, scope)).also { it.settle() }
+    private fun studio() = unhurriedOrders(app, StudioStore.open(app, scope)).also { it.settle() }
 
     private fun LiveOrders.settle() {
         val deadline = System.nanoTime() + 60_000_000_000

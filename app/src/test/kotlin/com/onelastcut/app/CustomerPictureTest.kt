@@ -58,7 +58,7 @@ class CustomerPictureTest {
         val corners = listOf(0.0 to 0.0, w to 0.0, w to h, 0.0 to h)
             .map { (x, y) -> ImageFraction((100 + left + x) / 1000, (100 + top + y) / 800) }
         val scan = ClothScan("estimate", corners, 1600, 1200, survey, outline = outline, origin = um(0, 0))
-        val options = runBlocking { LivePlanning.solve(input) }
+        val options = runBlocking { solveUnhurried(input) }
         return LiveTicket(
             "A", input = input, scan = scan, photo = OrderPhoto("a.jpg", 0, "a"), step = LiveStep.LAYOUT,
             options = options,

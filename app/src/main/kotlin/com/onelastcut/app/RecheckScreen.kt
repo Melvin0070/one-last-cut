@@ -101,7 +101,7 @@ private fun RecheckQuestions(model: LiveOrders, ticket: LiveTicket, session: Rec
             }
             Detail(stringResource(R.string.recheck_lay))
             if (camera && answered) {
-                GuidedCapture(table) { image, shot ->
+                GuidedCapture(table, model::frameIntervalNanos) { image, shot ->
                     camera = false
                     model.checkByPhoto(claim, image, shot)
                 }

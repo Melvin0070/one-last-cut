@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onelastcut.app.design.OlcCard
 import com.onelastcut.app.design.OlcColors
 import com.onelastcut.app.design.OlcPage
@@ -69,6 +70,7 @@ internal fun LiveStudio(
 ) {
     var creating by rememberSaveable { mutableStateOf(false) }
     val ticket = model.active
+    val heat by model.heatState.collectAsStateWithLifecycle()
     var setup by rememberSaveable { mutableStateOf(false) }
     var checking by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(ticket?.id) {
@@ -99,6 +101,7 @@ internal fun LiveStudio(
     if (ticket == null && !creating) {
         StudioLanding({ if (!model.busy) creating = true }, model::practice, onLanguage) {
             if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            HeatNote(heat)
             model.fault?.let { RecordFault(it) }
             model.error?.let { Text(stringResource(it), color = OlcColors.Negative) }
             if (model.orders.isEmpty()) {
@@ -212,6 +215,7 @@ internal fun LiveStudio(
             }
             SeamProgress(step.ordinal + 1, LiveStep.entries.size)
             Text(stringResource(step.title), style = MaterialTheme.typography.headlineLarge)
+            HeatNote(heat)
             when (step) {
                 LiveStep.PHOTO -> if (!blocked) {
                     TextButton({ setup = true }) {
@@ -224,7 +228,7 @@ internal fun LiveStudio(
                     ) {
                         OrderCamera(false, onPhoto = model::capture)
                     } else {
-                        GuidedCapture(table, model::capture)
+                        GuidedCapture(table, model::frameIntervalNanos, model::capture)
                     }
                     if (ticket.photo == null && ticket.consentAt != null) {
                         SecondaryAction(model::switchToTape) { Text(stringResource(R.string.live_tape)) }

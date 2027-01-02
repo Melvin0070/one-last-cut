@@ -67,7 +67,7 @@ class PhotoClothTest {
         val damaged = input.copy(photo = estimate.photoCloth(input))
         val ticket = LiveTicket(
             "A", photo = OrderPhoto("p.jpg", 0, "hash"), consentAt = 1, input = damaged, scan = estimate,
-            step = LiveStep.LAYOUT, options = LivePlanning.solve(damaged),
+            step = LiveStep.LAYOUT, options = solveUnhurried(damaged),
         )
         assertEquals(SizeBasis.ESTIMATE, ticket.basis)
         // From the real edge: 5 mm of doubt and the 10 mm guard, and on the far side the 5 mm the rectangle is inset.
@@ -97,7 +97,7 @@ class PhotoClothTest {
 
     @Test
     fun `a tape order is planned exactly as before`() = runBlocking<Unit> {
-        val option = LivePlanning.solve(input).first()
+        val option = solveUnhurried(input).first()
         val problem = assertNotNull(LivePlanning.problem(input, false))
         val placed = assertNotNull(replayFit(problem, assertNotNull(option.fit)))
         assertEquals(placed.map { it.cutLine }, LivePlanning.replay(input, option)?.map { it.outline })
@@ -108,7 +108,7 @@ class PhotoClothTest {
     fun `cuts measured from the real edges clear the real damage wherever an estimate's edges are`() =
         runBlocking<Unit> {
             val plain = input.copy(alternate = "")
-            val pieces = assertNotNull(LivePlanning.replay(plain, LivePlanning.solve(plain).single()))
+            val pieces = assertNotNull(LivePlanning.replay(plain, solveUnhurried(plain).single()))
             val beside = pieces.flatMap { piece ->
                 val ring = piece.outline.vertices
                 val right = ring.maxBy { it.x.value }
@@ -131,7 +131,7 @@ class PhotoClothTest {
                 val onPhoto = slit(seen.left.value + 50_000, seen.top.value + 40_000, seen.wide(), seen.high())
                 val scan = estimate.copy(skipped = listOf(ScanGap(emptyList(), onPhoto, true, GapAnswer.DAMAGE)))
                 val sized = plain.copy(photo = scan.photoCloth(plain))
-                val option = LivePlanning.solve(sized).single()
+                val option = solveUnhurried(sized).single()
                 val cuts = LivePlanning.replay(sized, option) ?: continue
                 planned++
                 // The edge is up to the 5 mm inset outside the rectangle, and edge and slit are each read to 2.5 mm.
@@ -175,19 +175,19 @@ class PhotoClothTest {
     fun `a hand-drawn box is kept clear but never proves that nothing fits`() = runBlocking<Unit> {
         val box = FlawBox("5", "1790", "5", "1290")
         val onPhoto = input.copy(photo = estimate.photoCloth(input), flaw = box)
-        for (option in LivePlanning.solve(onPhoto)) {
+        for (option in solveUnhurried(onPhoto)) {
             assertNull(option.fit)
             assertTrue(option.decision !in NO_FIT, "${option.decision}")
         }
         assertEquals(
             listOf(LiveDecision.BOXED, LiveDecision.BOXED),
-            LivePlanning.solve(input.copy(flaw = box)).map {
+            solveUnhurried(input.copy(flaw = box)).map {
                 it.decision
             },
         )
         // Too small without the box as well, so the box is not what proves it.
         val small = TapeInput("950", "800", sampleSizeM, flaw = FlawBox("0", "100", "0", "100"))
-        assertEquals(LiveDecision.NO_FIT, LivePlanning.solve(small).single().decision)
+        assertEquals(LiveDecision.NO_FIT, solveUnhurried(small).single().decision)
     }
 
     private companion object {

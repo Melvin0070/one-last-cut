@@ -23,7 +23,7 @@ class CustomerApprovalTest {
     private val ticket = runBlocking {
         LiveTicket(
             "A", id = "order", tapeOnly = true, consentAt = 1, input = input, step = LiveStep.LAYOUT,
-            options = LivePlanning.solve(input),
+            options = solveUnhurried(input),
         )
     }
     private val layouts = ticket.options.indices.associateWith {

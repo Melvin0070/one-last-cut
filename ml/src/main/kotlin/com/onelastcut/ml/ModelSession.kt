@@ -135,7 +135,7 @@ internal class ModelSession<Model : Any, Input, Output>(
         return null
     }
 
-    private companion object {
+    companion object {
         const val IDLE_MILLIS = 30_000L
     }
 }

@@ -13,6 +13,8 @@ import android.system.OsConstants
 import com.onelastcut.core.model.Backend
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class CameraRow(
@@ -86,7 +88,9 @@ internal object PhoneProbeText {
 
 /** Read-only queries. Opens no camera session and requests no permission. */
 internal class PhoneProber(private val context: Context) {
-    suspend fun probe(): PhoneProbe = PhoneProbe(
+    suspend fun probe(): PhoneProbe = withContext(Dispatchers.IO) { read(voices()) }
+
+    private fun read(voices: VoiceProbe) = PhoneProbe(
         manufacturer = Build.MANUFACTURER,
         model = Build.MODEL,
         soc = PhoneProbeText.soc(Build.SOC_MANUFACTURER, Build.SOC_MODEL),
@@ -96,7 +100,7 @@ internal class PhoneProber(private val context: Context) {
         cameras = cameras(),
         // Listed in the self-test order; the per-backend self-test is not wired into the app yet.
         backends = Backend.entries,
-        voices = voices(),
+        voices = voices,
         internetPermission = hasInternetPermission(),
     )
 

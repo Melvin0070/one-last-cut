@@ -12,7 +12,6 @@ import com.onelastcut.core.model.Verdict
 import com.onelastcut.core.planning.RestrictedFlatOptionPlanner
 import com.onelastcut.core.solver.BitLayoutSolver
 import kotlin.io.path.createTempDirectory
-import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -21,13 +20,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Test
 
 class BundledFlatSampleTest {
     private val filesDir = createTempDirectory().toFile()
     private val guard = Mm(5.0)
 
-    @AfterTest
+    @After
     fun deleteFiles() {
         filesDir.deleteRecursively()
     }

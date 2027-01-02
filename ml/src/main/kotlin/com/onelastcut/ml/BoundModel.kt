@@ -80,6 +80,7 @@ internal sealed interface InvocationResult {
 internal class ModelBinder<Handle : Any>(
     private val dispatcher: CoroutineDispatcher,
     private val monotonicMillis: () -> Long,
+    private val keepEncoder: Boolean = false,
     private val providerFor: (ModelId, Backend) -> InvocationProvider<Handle>?,
 ) {
     private val gate = Mutex()
@@ -145,7 +146,7 @@ internal class ModelBinder<Handle : Any>(
             }
             trial.backend to SessionInvoker(ModelSession(dispatcher, monotonicMillis, capture))
         }
-        return BindResult.Ready(BoundModel(report, contract, dispatcher, sessions))
+        return BindResult.Ready(BoundModel(report, contract, dispatcher, sessions, keepEncoder))
     }
 }
 
@@ -154,6 +155,7 @@ internal class BoundModel internal constructor(
     private val contract: InferenceContract,
     private val dispatcher: CoroutineDispatcher,
     private val sessions: Map<Backend, CaptureSession>,
+    private val keepEncoder: Boolean = false,
 ) {
     private val gate = Mutex()
     private val departing = AtomicBoolean()
@@ -191,9 +193,15 @@ internal class BoundModel internal constructor(
         currentCoroutineContext().ensureActive()
         if (departing.get()) return InvocationResult.Closed
         val invoker = sessions.getValue(selected.backend)
+        // A step down must not leave the hotter backend's session loaded beside the new one.
+        val left = active?.takeIf { it != selected.backend }?.let { sessions.getValue(it).discard() }
+        if (left is SessionResult.ReleaseFailed) {
+            releaseFailed = left
+            return InvocationResult.SessionFailed(left)
+        }
         active = selected.backend
         onUse(invoker)
-        val result = invoker.run(owned, releaseAfter = encoding)
+        val result = invoker.run(owned, releaseAfter = encoding && !keepEncoder)
         when (result) {
             is SessionResult.ReleaseFailed -> releaseFailed = result
             is SessionResult.RunFailed -> result.cleanupFailure?.let { releaseFailed = SessionResult.ReleaseFailed(it) }
@@ -252,7 +260,7 @@ internal class BoundModel internal constructor(
         departing.set(true)
         return withContext(NonCancellable + dispatcher) {
             gate.withLock {
-                // Only a decoder caches a handle and its backend never changes with encode thermal policy.
+                // Only the active backend can hold a handle: a change of backend discards the one before.
                 unexpectedRelease?.let { throw it }
                 val closed = active?.let { sessions.getValue(it).close() } ?: SessionResult.Ok(Unit)
                 releaseFailed ?: closed

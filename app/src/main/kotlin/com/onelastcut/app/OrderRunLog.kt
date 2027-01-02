@@ -7,6 +7,8 @@ import com.onelastcut.core.model.InferenceStage
 import com.onelastcut.core.model.LogEntry
 import com.onelastcut.core.model.OrderId
 import com.onelastcut.core.model.RunLog
+import com.onelastcut.core.model.StageTime
+import java.util.Locale
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -63,6 +65,14 @@ private fun LogEntry.toRow(): RunLogRow = when (this) {
     is LogEntry.ApprovalKey -> RunLogRow(
         time, R.string.log_approval_key, details = listOfNotNull(level.name, keyId?.value, cause),
     )
+    is LogEntry.Heat -> RunLogRow(
+        time, R.string.log_heat,
+        details = listOfNotNull(
+            from.name, to.name, thermalStatus?.let { "status $it" },
+            thermalHeadroom?.let { "headroom %.2f".format(Locale.ROOT, it) },
+        ),
+    )
+    is LogEntry.StageTimes -> RunLogRow(time, R.string.log_stages, details = stages.map { it.text() })
     is LogEntry.Session -> RunLogRow(time, R.string.log_session, details = listOf(event.name))
 }
 
@@ -96,3 +106,10 @@ private fun LogEntry.Inference.toInferenceRow(): RunLogRow {
 }
 
 private fun resultLabel(refused: Boolean) = if (refused) R.string.log_refused else R.string.log_passed
+
+/** One stage as the run log and the phone check show it. The stage names are the ones in a system trace. */
+internal fun StageTime.text() = if (runs == 1) {
+    "%s %.0f ms".format(Locale.ROOT, stage, maxMs)
+} else {
+    "%s %d x, median %.1f ms, p95 %.1f ms, max %.0f ms".format(Locale.ROOT, stage, runs, medianMs, p95Ms, maxMs)
+}

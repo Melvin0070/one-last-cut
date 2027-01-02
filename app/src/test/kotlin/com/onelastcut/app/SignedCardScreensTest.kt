@@ -95,7 +95,7 @@ class SignedCardScreensTest {
     }
 
     private fun phone(use: Phone.() -> Unit) {
-        val model = LiveOrders(app, StudioStore.open(app, scope))
+        val model = unhurriedOrders(app, StudioStore.open(app, scope))
         val customer = CustomerApproval(Dispatchers.Main)
         try {
             Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->

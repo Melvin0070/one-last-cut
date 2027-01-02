@@ -263,6 +263,8 @@ class SerialisationTest {
                     now, order, null, ClothSizeSource.TAPE, ClothSizeOutcome.SWITCHED_TO_TAPE, "camera not used",
                 ),
                 LogEntry.ApprovalKey(now, order, null, null, KeyLevel.NONE, "no such device"),
+                LogEntry.Heat(now, null, null, HeatStep.NORMAL, HeatStep.HOT, 3, null),
+                LogEntry.StageTimes(now, order, null, listOf(StageTime("OLC/solve", 2, 1.5, 9.0, 9.0))),
                 LogEntry.Session(now, null, null, SessionEvent.START, "debug", 0),
             ),
         )

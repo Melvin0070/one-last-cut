@@ -76,6 +76,8 @@ class CameraXSession internal constructor(
     clock: () -> Long = SystemClock::elapsedRealtimeNanos,
     /** On main, before each bind's first frame. Null when the device does not describe its camera. */
     onOptics: (CameraOptics?) -> Unit = {},
+    /** Read at every frame, so a warm phone can be given less to judge while the camera runs. */
+    frameIntervalNanos: () -> Long = { FRAME_INTERVAL_NANOS },
 ) : AutoCloseable {
     constructor(
         context: Context,
@@ -96,6 +98,7 @@ class CameraXSession internal constructor(
                 providerRequest,
                 clock,
                 onOptics,
+                frameIntervalNanos,
             ),
         )
     private var closed = false
@@ -220,6 +223,7 @@ private class CameraXBackend(
     private val providerRequest: CameraXProviderRequest,
     private val clock: () -> Long,
     private val onOptics: (CameraOptics?) -> Unit,
+    private val frameIntervalNanos: () -> Long,
 ) : CameraBackend<CameraJpeg> {
     private val main = context.mainExecutor
 
@@ -286,7 +290,7 @@ private class CameraXBackend(
             try {
                 val now = clock()
                 val last = lastFrameNanos
-                if (active.get() && (last == null || now - last >= FRAME_INTERVAL_NANOS)) {
+                if (active.get() && (last == null || now - last >= frameIntervalNanos())) {
                     lastFrameNanos = now
                     analyze(frame)
                 }
@@ -384,12 +388,14 @@ private class CameraXBackend(
 
     private companion object {
         val ANALYSIS_SIZE = Size(1280, 960)
-        const val FRAME_INTERVAL_NANOS = 66_666_667L
 
         // Bound the main-thread copy independently of later structural or provenance admission.
         const val MAX_JPEG_TRANSPORT_BYTES = 24 * 1024 * 1024
     }
 }
+
+/** At most 15 frames a second are judged (section 5.2). */
+internal const val FRAME_INTERVAL_NANOS = 66_666_667L
 
 private const val MAX_STILL_SIDE = 6144
 private const val MAX_STILL_PIXELS = 16_000_000L
