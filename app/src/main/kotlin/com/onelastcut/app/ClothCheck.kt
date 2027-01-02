@@ -4,6 +4,7 @@ import com.onelastcut.core.model.Backend
 import com.onelastcut.core.model.DeviceFacts
 import com.onelastcut.core.model.InferenceStage
 import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.ModelId
 import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.Um
 import com.onelastcut.ml.ModelInstall
@@ -98,6 +99,9 @@ internal data class ClothCheck(
     val cause: String? = null,
     /** Why a later look at the same photo gave nothing. This older disagreement then still stands. */
     val later: CheckFault? = null,
+    val backends: BackendRun? = null,
+    /** The backends of the [later] look. */
+    val laterBackends: BackendRun? = null,
 ) {
     fun turned(degrees: Int) = copy(
         places = places.map { place -> place.copy(corners = place.corners.map { it.turned(degrees) }) },
@@ -108,7 +112,7 @@ internal data class ClothCheck(
 internal fun ClothCheck?.then(next: ClothCheck?): ClothCheck? = when {
     this?.outcome != CheckOutcome.DISAGREES -> next
     next == null -> this
-    next.outcome == CheckOutcome.COULD_NOT_CHECK -> copy(later = next.fault)
+    next.outcome == CheckOutcome.COULD_NOT_CHECK -> copy(later = next.fault, laterBackends = next.backends)
     else -> next
 }
 
@@ -123,6 +127,8 @@ internal class CheckedView(
 
 internal fun interface ClothModel {
     suspend fun check(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck
+
+    suspend fun selfTest(): ModelTest = ModelTest(CheckFault.NOT_IN_BUILD)
 
     /** False when [check] can only say that there is nothing to run. */
     val installed: Boolean get() = true
@@ -158,25 +164,50 @@ internal class ClothChecker(
 
     /** After a run that stopped the app the model runs only when the tailor asks [again]. */
     suspend fun check(view: CheckedView, again: Boolean = false, record: (MobileSamCall) -> Unit = {}): ClothCheck {
-        if (last?.isCompleted == false) return notChecked(CheckFault.TIMED_OUT, 0, "an earlier run has not ended")
-        if (!again && installed && running?.exists() == true) return InterruptedCheck
-        val run = scope.async { guarded(view, record) }
-        last = run
+        val stopped = { InterruptedCheck.takeIf { !again && installed && running?.exists() == true } }
+        return alone(::notChecked, stopped) { model.check(view, record) }
+    }
+
+    /** The self-test alone, under the same guard, because it loads the same models. */
+    suspend fun selfTest(): ModelTest {
+        // It may have run on another backend than the run that stopped the app, so it does not clear that run's mark.
+        val marked = running?.exists() == true
+        return alone({ fault, _, cause -> ModelTest(fault, cause) }, keepMark = marked) { model.selfTest() }
+    }
+
+    private suspend fun <T> alone(
+        failed: (CheckFault, Long, String?) -> T,
+        refused: () -> T? = { null },
+        keepMark: Boolean = false,
+        act: suspend () -> T,
+    ): T {
+        // The phone check and the cloth step can ask at the same moment. The later one waits, unless the earlier one
+        // was already given up.
+        last?.takeIf { it.isActive }?.let { earlier -> withTimeoutOrNull(limit) { earlier.join() } }
+        val run = synchronized(this) {
+            if (last?.isCompleted == false) return failed(CheckFault.TIMED_OUT, 0, "an earlier run has not ended")
+            refused()?.let { return it }
+            scope.async { guarded(failed, keepMark, act) }.also { last = it }
+        }
         return try {
             withContext(Dispatchers.Default) { withTimeoutOrNull(limit) { run.await() } }
-                ?: notChecked(CheckFault.TIMED_OUT, limit.inWholeMilliseconds)
+                ?: failed(CheckFault.TIMED_OUT, limit.inWholeMilliseconds, null)
         } finally {
             run.cancel()
         }
     }
 
-    private suspend fun guarded(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck {
+    private suspend fun <T> guarded(
+        result: (CheckFault, Long, String?) -> T,
+        keepMark: Boolean,
+        act: suspend () -> T,
+    ): T {
         val start = TimeSource.Monotonic.markNow()
         fun failed(fault: CheckFault, cause: String? = null) =
-            notChecked(fault, start.elapsedNow().inWholeMilliseconds, cause)
+            result(fault, start.elapsedNow().inWholeMilliseconds, cause)
         return try {
             if (model.installed) running?.createNewFile()
-            model.check(view, record)
+            act()
         } catch (e: CancellationException) {
             throw e
         } catch (_: OutOfMemoryError) {
@@ -188,7 +219,7 @@ internal class ClothChecker(
         } catch (e: IOException) {
             failed(CheckFault.RUN_FAILED, e.javaClass.simpleName)
         } finally {
-            running?.delete()
+            if (!keepMark) running?.delete()
         }
     }
 }
@@ -198,13 +229,14 @@ private val CHECK_LIMIT = 30.seconds
 
 /**
  * The pair a person put in [folder]. It is opened for each photo and closed after, because the two models and their
- * working memory are too much to keep beside the camera.
+ * working memory are too much to keep beside the camera. [withPair] is the only place that opens and closes a pair.
  */
 internal class InstalledClothModel(
     private val folder: File,
     private val soc: String,
     private val fingerprint: String,
     private val scope: CoroutineScope,
+    private val cpuOnly: () -> Boolean = { false },
     private val device: () -> DeviceFacts,
 ) : ClothModel {
     private val dispatcher by lazy {
@@ -217,38 +249,69 @@ internal class InstalledClothModel(
 
     override suspend fun check(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck {
         val start = TimeSource.Monotonic.markNow()
-        fun none(fault: CheckFault, cause: String? = null) =
-            notChecked(fault, start.elapsedNow().inWholeMilliseconds, cause)
-        val ready = when (val opened = openModelFolder(folder, device, soc, fingerprint, dispatcher, scope)) {
-            ModelInstall.NotInBuild -> return none(CheckFault.NOT_IN_BUILD)
-            ModelInstall.Missing -> return none(CheckFault.NOT_INSTALLED)
+        val check = withPair(view.rgb.size, { fault, cause -> notChecked(fault, 0, cause) }) { ready, cpuOnly ->
+            check(view, ready, cpuOnly, record)
+        }
+        return check.copy(millis = start.elapsedNow().inWholeMilliseconds)
+    }
+
+    override suspend fun selfTest() = withPair(0, { fault, cause -> ModelTest(fault, cause) }) { ready, cpuOnly ->
+        val report = ready.runtime.selfTest()
+        val fault = CheckFault.SELF_TEST.takeIf { report.chosen.isEmpty() || report.chosen.values.any { it == null } }
+        // With a ladder the reason is on its steps. Without one the files failed before any backend was tried.
+        val cause = listOf(ModelId.MOBILESAM_ENC, ModelId.MOBILESAM_DEC).filter { ready.ladder(it) == null }
+            .joinToString("; ") { model ->
+                val said = report.trials.filter { it.model == model }.mapNotNull { it.reason?.name }.distinct()
+                "$model: " + said.joinToString().ifEmpty { "reference files not usable" }
+            }.ifEmpty { null }
+        ModelTest(fault, cause, selfTestRun(cpuOnly, ready.ladders()), report)
+    }
+
+    private suspend fun <T> withPair(
+        pixels: Int,
+        none: (CheckFault, String?) -> T,
+        use: suspend (ModelInstall.Ready, Boolean) -> T,
+    ): T {
+        // Read once, so that a switch turned during the run cannot change what the run says about itself.
+        val cpuOnly = cpuOnly()
+        val opened = openModelFolder(folder, device, soc, fingerprint, dispatcher, scope, cpuOnly)
+        val ready = when (opened) {
+            ModelInstall.NotInBuild -> return none(CheckFault.NOT_IN_BUILD, null)
+            ModelInstall.Missing -> return none(CheckFault.NOT_INSTALLED, null)
             is ModelInstall.Refused -> return none(CheckFault.REFUSED_FILES, opened.reason)
             is ModelInstall.Ready -> opened
         }
         try {
-            val needed = heapNeeded(view.rgb.size, weightBytes(folder))
+            val needed = heapNeeded(pixels, weightBytes(folder))
             if (needed > availableHeap()) System.gc()
-            if (needed > availableHeap()) return none(CheckFault.LOW_MEMORY)
-            val check = check(view, ready, record)
-            return check.copy(millis = start.elapsedNow().inWholeMilliseconds)
+            if (needed > availableHeap()) return none(CheckFault.LOW_MEMORY, null)
+            return use(ready, cpuOnly)
         } finally {
             withContext(NonCancellable) { ready.close() }
         }
     }
 }
 
+private fun ModelInstall.Ready.ladders() = listOf(ModelId.MOBILESAM_ENC, ModelId.MOBILESAM_DEC).mapNotNull(ladder)
+
 /** Compares with a pair that opened. The caller closes the pair and times the whole. */
 internal suspend fun check(
     view: CheckedView,
     ready: ModelInstall.Ready,
+    cpuOnly: Boolean,
     record: (MobileSamCall) -> Unit,
 ): ClothCheck {
     var backend: Backend? = null
+    val calls = mutableListOf<MobileSamCall>()
     val result = ClothCrossCheck(ready.runtime, ready.abi) { call ->
         if (call.stage == InferenceStage.ENCODE && call.facts.delegateStatus == "ok") backend = call.facts.actual
+        calls += call
         record(call)
     }.check(view.width, view.height, view.rgb, view.shape)
-    return result.asCheck(view.onPhoto).copy(backend = backend, model = ready.encoder.takeIf { backend != null })
+    return result.asCheck(view.onPhoto).copy(
+        backend = backend, model = ready.encoder.takeIf { backend != null },
+        backends = backendRun(cpuOnly, ready.ladders(), calls),
+    )
 }
 
 internal fun CrossCheckResult.asCheck(onPhoto: (List<ScanPoint>) -> List<ImageFraction>?): ClothCheck = when (this) {
@@ -309,7 +372,7 @@ internal fun ClothCheck.logged(): String {
     val ran = "$millis ms"
     if (outcome == CheckOutcome.COULD_NOT_CHECK) {
         return "Model check $outcome on ${backend ?: "no backend"}, $ran: " +
-            listOfNotNull(fault?.name, cause).joinToString(", ")
+            listOfNotNull(fault?.name, cause).joinToString(", ") + backends?.let { ". ${it.logged()}" }.orEmpty()
     }
     val limit = "${if (places.isEmpty()) "within" else "past"} ${tolerance?.inMm()} mm"
     val said = "Model check $outcome $limit on $backend, $ran. " +
@@ -320,7 +383,8 @@ internal fun ClothCheck.logged(): String {
             "at ${place.left.inMm()}, ${place.top.inMm()} mm: $word"
     }
     val kept = later?.let { "Kept, a later look gave nothing: $it" }
-    return (listOf(said) + where + listOfNotNull(kept)).joinToString(". ")
+    val ways = listOfNotNull(backends?.logged(), kept, laterBackends?.logged())
+    return (listOf(said) + where + ways).joinToString(". ")
 }
 
 private fun Um.inMm() = value / 1e3

@@ -363,6 +363,8 @@ One row per record in `run_log_entry`, one JSON object per line when exported as
 | `SOLVE` | `variant_id`, `solver_version`, `basis{grid_um, turns[], guard_um, piece_gap_um, proof, joins_tried, fold_scheme}` (one entry per solve attempt, so `fold_scheme` is the scheme attempted), `nodes`, `millis`, `threads`, `verdict_kind` (`FITS`, `FITS_WITH_JOIN`, `TIGHT`, `NO_FIT`, `UNRESOLVED`), `min_clearance_um`, `join_kind`, `cancelled` |
 | `STALE_CHECK` | `result`, `slide_um{dx, dy}`, `rot_microdeg`, `residual_um`, `threshold_um` |
 | `BACKEND_SELFTEST` | `report_id`, `backends[]`, `chosen`, `reason` |
+| `BACKEND_CHOICE` | `cpu_only`; written each time "Use CPU" is turned on or off (decision 0033) |
+| `BACKEND_PATH` | `path`: every step from NPU to CPU in words, with its reason; written with a self-test asked for on the phone check (decision 0033) |
 | `CLOTH_SIZE` | `source`, `outcome` (`ESTIMATED`, `REFUSED`, `SWITCHED_TO_TAPE`, `CONFIRMED`), `cause`; a manual order only (decision 0026) |
 | `SESSION` | `event` (`START`, `STOP`), `build`, `report_id`, `thermal_status` |
 

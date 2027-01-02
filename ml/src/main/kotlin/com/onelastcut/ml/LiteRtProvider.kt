@@ -14,6 +14,9 @@ internal enum class LiteRtFault {
     ModelBytes,
     RuntimeUnavailable,
     DelegateUnavailable,
+
+    /** The runtime finds no such accelerator on this phone. */
+    AcceleratorAbsent,
     UnexpectedDelegate,
     ModelLoad,
     TensorAbi,
@@ -62,8 +65,12 @@ internal class LiteRtBinder(
     private val providers = openers.mapValues { (backend, open) -> LiteRtProvider(backend, contract, open) }
     private val binder = ModelBinder(dispatcher, monotonicMillis) { _, backend -> providers[backend] }
 
-    suspend fun bind(asset: SelfTestAsset, fixture: ReferenceFixture, qnnUnsupported: Boolean = false): BindResult =
-        binder.bind(asset, contract, fixture, qnnUnsupported)
+    suspend fun bind(
+        asset: SelfTestAsset,
+        fixture: ReferenceFixture,
+        qnnUnsupported: Boolean = false,
+        cpuOnly: Boolean = false,
+    ): BindResult = binder.bind(asset, contract, fixture, qnnUnsupported, cpuOnly)
 }
 
 private class LiteRtProvider(

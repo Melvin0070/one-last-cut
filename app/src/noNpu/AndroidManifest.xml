@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- LiteRT declares the NPU by itself. Only the target-37 build may (decision 0033). -->
+    <uses-feature android:name="android.hardware.npu" tools:node="remove" />
+</manifest>

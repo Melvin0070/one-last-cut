@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.ClothSizeOutcome
+import com.onelastcut.core.model.OrderId
 import com.onelastcut.vision.capture.CameraJpeg
 import java.io.File
 import java.io.IOException
@@ -316,8 +317,15 @@ internal class LiveOrders(
     private val studio: StudioStore,
     private val audit: PhotoAudit = StillAudit,
     private val checker: ClothChecker = ClothChecker(),
+    val backendPreference: BackendPreference =
+        BackendPreference(app.getSharedPreferences("backend", Application.MODE_PRIVATE), studio.runLog::record),
 ) : AndroidViewModel(app) {
-    constructor(app: Application) : this(app, (app as OneLastCutApp).studio, checker = app.clothChecker)
+    constructor(app: Application) : this(
+        app, (app as OneLastCutApp).studio, checker = app.clothChecker, backendPreference = app.backendPreference,
+    )
+
+    /** From the next look at a photo on. What the last one ran on stays as it was. */
+    fun useCpu(only: Boolean) = backendPreference.useCpu(only, active?.let { OrderId(it.id) })
 
     private val setup = AtomicFile(File(app.noBackupFilesDir, "scan-table.json"))
     var table by mutableStateOf<ScanTable?>(null)

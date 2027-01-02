@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- An app that targets Android 17 must declare the NPU to open it directly. No phone is turned away for lacking one. -->
+    <uses-feature android:name="android.hardware.npu" android:required="false" />
+</manifest>

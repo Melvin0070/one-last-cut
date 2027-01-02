@@ -50,7 +50,7 @@ internal object PhoneProbeText {
         listOf(manufacturer, model).filter { it.isNotBlank() && it != Build.UNKNOWN }.joinToString(" ")
             .ifEmpty { UNKNOWN }
 
-    fun export(probe: PhoneProbe): String = buildString {
+    fun export(probe: PhoneProbe, model: ModelTestState? = null): String = buildString {
         appendLine("Device: ${probe.manufacturer} ${probe.model}")
         appendLine("SoC: ${probe.soc}")
         appendLine("Android: ${probe.android}")
@@ -67,7 +67,11 @@ internal object PhoneProbeText {
             val focus = it.focusModes.joinToString(",").ifEmpty { UNKNOWN }
             appendLine("  ${it.id} ${it.facing} still=$still level=${it.hardwareLevel} focus=$focus")
         }
-        appendLine("ML backend candidates: ${probe.backends.joinToString(", ")} (self-test not run)")
+        if (model == null || model == ModelTestState.NotRun) {
+            appendLine("ML backend candidates: ${probe.backends.joinToString(", ")} (self-test not run)")
+        } else {
+            appendLine(model.exported())
+        }
         when (val v = probe.voices) {
             is VoiceProbe.Listed -> appendLine(
                 "Voices (${v.engine ?: UNKNOWN}): ${v.voices.joinToString(", ").ifEmpty {
@@ -94,7 +98,7 @@ internal class PhoneProber(private val context: Context) {
         totalRamBytes = totalRam(),
         pageSizeBytes = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE) }.getOrNull()?.takeIf { it > 0 },
         cameras = cameras(),
-        // Listed in the self-test order; the per-backend self-test is not wired into the app yet.
+        // Listed in the self-test order. ModelTester runs the self-test, only when asked.
         backends = Backend.entries,
         voices = voices(),
         internetPermission = hasInternetPermission(),

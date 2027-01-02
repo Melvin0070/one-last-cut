@@ -22,7 +22,8 @@ sealed interface ModelInstall {
 
     /**
      * The folder's own description is consistent. Each file is hashed and self-tested when [runtime] first needs it.
-     * [clothReference] is false when the self-test compares against a drawn pattern. [close] frees both models.
+     * [clothReference] is false when the self-test compares against a drawn pattern. [ladder] says which backend each
+     * model got and why, once [runtime] has tested it. [close] frees both models.
      */
     class Ready(
         val runtime: ModelRuntime,
@@ -30,11 +31,21 @@ sealed interface ModelInstall {
         val encoder: Sha256,
         val decoder: Sha256,
         val clothReference: Boolean,
+        val ladder: (ModelId) -> BackendLadder?,
         val close: suspend () -> Unit,
     ) : ModelInstall
 }
 
-/** [dispatcher] must be single-threaded: a GPU delegate has to run on the thread that created it. */
+/** Loads the verified bytes. The file holds the same model, for a runtime that cannot load from memory. */
+internal typealias ModelOpener = (ByteBuffer, File) -> LiteRtInterpreter
+
+/** The backends this build has code for, whether or not this phone can run them. */
+fun backendsInBuild(): Set<Backend> = bundledOpeners().keys
+
+/**
+ * [dispatcher] must be single-threaded: a GPU delegate has to run on the thread that created it. With [cpuOnly] no
+ * accelerator is opened, and the ladder says that this was asked for.
+ */
 fun openModelFolder(
     folder: File,
     device: () -> DeviceFacts,
@@ -42,7 +53,8 @@ fun openModelFolder(
     fingerprint: String,
     dispatcher: CoroutineDispatcher,
     releaseScope: CoroutineScope,
-): ModelInstall = openModelFolder(folder, device, soc, fingerprint, dispatcher, releaseScope, bundledOpeners())
+    cpuOnly: Boolean = false,
+): ModelInstall = openFolder(folder, device, soc, fingerprint, dispatcher, releaseScope, bundledOpeners(), cpuOnly)
 
 internal fun openModelFolder(
     folder: File,
@@ -52,6 +64,21 @@ internal fun openModelFolder(
     dispatcher: CoroutineDispatcher,
     releaseScope: CoroutineScope,
     openers: Map<Backend, (ByteBuffer) -> LiteRtInterpreter>,
+    cpuOnly: Boolean = false,
+): ModelInstall = openFolder(
+    folder, device, soc, fingerprint, dispatcher, releaseScope,
+    openers.mapValues { (_, open) -> { bytes, _ -> open(bytes) } }, cpuOnly,
+)
+
+private fun openFolder(
+    folder: File,
+    device: () -> DeviceFacts,
+    soc: String,
+    fingerprint: String,
+    dispatcher: CoroutineDispatcher,
+    releaseScope: CoroutineScope,
+    openers: Map<Backend, ModelOpener>,
+    cpuOnly: Boolean,
 ): ModelInstall {
     if (openers.isEmpty()) return ModelInstall.NotInBuild
     val pack = when (val opened = ModelFolder.open(folder)) {
@@ -64,8 +91,10 @@ internal fun openModelFolder(
         if (fixture == null) {
             BindResult.InvalidReference(null)
         } else {
-            LiteRtBinder(dispatcher, { System.nanoTime() / NANOS_PER_MS }, contract, openers)
-                .bind(pack.asset(model), fixture)
+            val file = pack.file(model)
+            val loaders = openers.mapValues { (_, open) -> { bytes: ByteBuffer -> open(bytes, file) } }
+            LiteRtBinder(dispatcher, { System.nanoTime() / NANOS_PER_MS }, contract, loaders)
+                .bind(pack.asset(model), fixture, cpuOnly = cpuOnly)
         }
     }
     val runtime = BoundModelRuntime(
@@ -77,7 +106,7 @@ internal fun openModelFolder(
     )
     return ModelInstall.Ready(
         runtime, pack.abi, pack.pin(ModelId.MOBILESAM_ENC), pack.pin(ModelId.MOBILESAM_DEC), pack.clothReference,
-        runtime::close,
+        runtime::ladder, runtime::close,
     )
 }
 

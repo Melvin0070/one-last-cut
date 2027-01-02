@@ -90,6 +90,12 @@ internal class InferenceContract(
         }
     }
 
+    /** The output whose size matters as well as its direction or sign. */
+    val dense: String get() = when (reference) {
+        is ReferenceOutputs.Encoder -> reference.embedding
+        is ReferenceOutputs.Decoder -> reference.masks
+    }
+
     fun compare(expected: Map<String, Tensor>, actual: Map<String, Tensor>): ReferenceMatch? = when (reference) {
         is ReferenceOutputs.Encoder -> encoderMatch(expected, actual, reference)
         is ReferenceOutputs.Decoder -> decoderMatch(expected, actual, reference)
@@ -162,7 +168,7 @@ internal fun Map<String, Tensor>.freshViews(): Map<String, Tensor> = mapValues {
     Tensor(tensor.type, tensor.shape, tensor.data.readOnlyNative())
 }
 
-private fun ByteBuffer.nativeDuplicate(): ByteBuffer = duplicate().order(ByteOrder.nativeOrder())
+internal fun ByteBuffer.nativeDuplicate(): ByteBuffer = duplicate().order(ByteOrder.nativeOrder())
 private fun ByteBuffer.readOnlyNative(): ByteBuffer = asReadOnlyBuffer().order(ByteOrder.nativeOrder())
 
 private fun encoderMatch(

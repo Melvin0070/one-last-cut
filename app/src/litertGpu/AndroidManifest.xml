@@ -3,7 +3,6 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <uses-feature android:name="android.hardware.npu" tools:node="remove" />
     <application>
         <activity android:name=".DebugPreviewActivity" android:exported="false" />
         <!-- The GPU build may load the phone's OpenCL driver and no other vendor library. -->

@@ -105,14 +105,21 @@ jobs:
           name: reports
           path: "**/build/reports/"
 
-  # The model runtimes are behind Gradle properties, so the build job above never compiles them.
+  # These builds are behind Gradle properties, so the build job above never makes them.
   opt-in:
+    name: opt-in (${{ matrix.build }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        runtime: [Cpu, Gpu]
+        include:
+          - build: Cpu
+            flag: olc.enableLiteRtCpu
+          - build: Gpu
+            flag: olc.enableLiteRtGpu
+          - build: Target37
+            flag: olc.target37
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,5 +135,14 @@ jobs:
       - name: Install SDK packages
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
 
-      - name: Compile, test, lint and check the offline manifest
-        run: ./gradlew -Polc.enableLiteRt${{ matrix.runtime }}=true :ml:testDebugUnitTest :ml:lintDebug :app:checkDebugOfflineManifest
+      - name: Build, test, lint and check the manifests
+        run: >-
+          ./gradlew -P${{ matrix.flag }}=true :ml:testDebugUnitTest :ml:lintDebug :app:lintDebug :app:assembleDebug
+          :app:testDebugUnitTest --tests '*Backend*'
+          :app:checkDebugOfflineManifest :app:checkDebugTargetManifest
+
+      # LiteRT brings an NPU declaration of its own, so the two properties can undo each other.
+      - name: The same build for target 37
+        run: >-
+          ./gradlew -P${{ matrix.flag }}=true -Polc.target37=true
+          :app:checkDebugOfflineManifest :app:checkDebugTargetManifest

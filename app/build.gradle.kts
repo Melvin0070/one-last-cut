@@ -1,5 +1,7 @@
 import com.android.build.api.artifact.SingleArtifact
 import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 
 plugins {
     alias(libs.plugins.android.application)
@@ -7,10 +9,14 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+fun optIn(name: String) = providers.gradleProperty(name).map { it.toBooleanStrict() }.getOrElse(false)
+
+// Decision 0033. Apps that target Android 17 must declare the NPU to open it directly.
+val target37 = optIn("olc.target37")
+
 android {
     namespace = "com.onelastcut.app"
     sourceSets.named("test") { resources.srcDir(rootProject.file("testdata/scenes")) }
-    fun optIn(name: String) = providers.gradleProperty(name).map { it.toBooleanStrict() }.getOrElse(false)
     if (optIn("olc.enableLiteRtGpu")) {
         sourceSets.named("debug") { manifest.srcFile("src/litertGpu/AndroidManifest.xml") }
     } else if (optIn("olc.enableLiteRtCpu")) {
@@ -18,7 +24,7 @@ android {
     }
     defaultConfig {
         applicationId = "com.onelastcut.app"
-        targetSdk = libs.versions.androidTargetSdk.get().toInt()
+        targetSdk = (if (target37) libs.versions.androidNpuTargetSdk else libs.versions.androidTargetSdk).get().toInt()
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "com.onelastcut.app.DebugPreviewInstrumentation"
@@ -79,6 +85,44 @@ abstract class CheckOfflineManifest : DefaultTask() {
             )
         }
         report.get().asFile.writeText("offline\n")
+    }
+}
+
+/** The two variants differ only here, so a build that mixes them up must not pass. */
+@CacheableTask
+abstract class CheckTargetManifest : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mergedManifest: RegularFileProperty
+
+    @get:Input
+    abstract val expectedTarget: Property<String>
+
+    @get:Input
+    abstract val declaresNpu: Property<Boolean>
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val android = "http://schemas.android.com/apk/res/android"
+        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val manifest = factory.newDocumentBuilder().parse(mergedManifest.get().asFile)
+        fun all(tag: String) = manifest.getElementsByTagName(tag).let { found ->
+            List(found.length) { found.item(it) as Element }
+        }
+        val target = all("uses-sdk").single().getAttributeNS(android, "targetSdkVersion")
+        if (target != expectedTarget.get()) {
+            throw GradleException("The merged manifest targets $target, not ${expectedTarget.get()}")
+        }
+        val npu = all("uses-feature").filter { it.getAttributeNS(android, "name") == "android.hardware.npu" }
+            .map { it.getAttributeNS(android, "required") }
+        val expected = if (declaresNpu.get()) listOf("false") else emptyList()
+        if (npu != expected) {
+            throw GradleException("android.hardware.npu is declared with required=$npu, expected $expected (0033)")
+        }
+        report.get().asFile.writeText("target $target, NPU declared: ${npu.isNotEmpty()}\n")
     }
 }
 
@@ -154,5 +198,19 @@ androidComponents.onVariants { variant ->
         mergedManifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
         report = layout.buildDirectory.file("reports/offline-manifest/${variant.name}.txt")
     }
-    tasks.named("check") { dependsOn(checkOffline) }
+    val checkTarget = tasks.register<CheckTargetManifest>(
+        "check${variant.name.replaceFirstChar(Char::uppercase)}TargetManifest",
+    ) {
+        mergedManifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
+        expectedTarget = (if (target37) libs.versions.androidNpuTargetSdk else libs.versions.androidTargetSdk)
+        declaresNpu = target37
+        report = layout.buildDirectory.file("reports/target-manifest/${variant.name}.txt")
+    }
+    val withLiteRt = variant.buildType == "debug" && (optIn("olc.enableLiteRtCpu") || optIn("olc.enableLiteRtGpu"))
+    if (target37) {
+        variant.sources.manifests.addStaticManifestFile("src/target37/AndroidManifest.xml")
+    } else if (withLiteRt) {
+        variant.sources.manifests.addStaticManifestFile("src/noNpu/AndroidManifest.xml")
+    }
+    tasks.named("check") { dependsOn(checkOffline, checkTarget) }
 }

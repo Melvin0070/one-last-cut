@@ -8,6 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,6 +41,10 @@ class CustomerApprovalTest {
         LayoutPicture(Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888), PictureSource.ENTERED_SIZE, false)
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** Compose keeps one dispatcher for the whole process. A turn left on it here would blank every later screen test. */
+    @After
+    fun drain() = idle()
 
     @Test
     fun `each layout is drawn once however often the customer moves between cards`() {

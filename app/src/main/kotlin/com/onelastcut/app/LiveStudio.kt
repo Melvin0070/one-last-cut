@@ -264,6 +264,7 @@ internal fun LiveStudio(
                             confirmed = false
                             model.answerCheck(index, right)
                         }
+                        ClothCheckBackends(check, model.backendPreference, !blocked, model::useCpu)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Dimension(stringResource(R.string.live_grain), input.length, Modifier.weight(1f)) {

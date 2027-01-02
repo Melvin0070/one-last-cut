@@ -9,22 +9,31 @@ import com.google.ai.edge.litert.TensorBuffer
 import com.google.ai.edge.litert.TensorType as RuntimeTensorType
 import com.onelastcut.core.model.Backend
 import com.onelastcut.core.model.TensorType
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.Channels
 import kotlinx.coroutines.CoroutineDispatcher
 
 /**
- * How one packaged model is reached through `CompiledModel`, which loads an asset by name and addresses tensors by
+ * How one model is reached through `CompiledModel`, which loads an asset or a file by name and addresses tensors by
  * signature. Each map goes from the contract's tensor name to the signature's name for the same tensor.
  */
 internal class CompiledModelAsset(
-    val assets: AssetManager,
-    val name: String,
+    val open: () -> InputStream,
+    val create: (CompiledModel.Options) -> CompiledModel,
     val signature: String,
     val inputs: Map<String, String>,
     val outputs: Map<String, String>,
-)
+) {
+    constructor(
+        assets: AssetManager,
+        name: String,
+        signature: String,
+        inputs: Map<String, String>,
+        outputs: Map<String, String>,
+    ) : this({ assets.open(name) }, { CompiledModel.create(assets, name, it) }, signature, inputs, outputs)
+}
 
 /** Present only in the opt-in debug build. GPU through `CompiledModel` with CPU fallback off, then the CPU adapter. */
 internal fun bundledLiteRtGpuBinder(
@@ -45,13 +54,18 @@ internal fun bundledLiteRtGpuBinder(
 
 // LiteRT 2.5.0 marks disableAutoFallbackToCpu as test-only, but it is the only public way to refuse a silent CPU step.
 @SuppressLint("RestrictedApi")
-private fun openCompiledGpu(model: ByteBuffer, asset: CompiledModelAsset, gpuPackage: String): LiteRtInterpreter {
+internal fun openCompiledGpu(model: ByteBuffer, asset: CompiledModelAsset, gpuPackage: String): LiteRtInterpreter {
     val runtime = bundledRuntimeBuild()
-    // CompiledModel cannot load from memory. An installed asset cannot change, so equal bytes now mean the runtime
-    // reads what the provider authenticated.
+    // CompiledModel cannot load from memory. An installed asset cannot change and only this app can write its private
+    // files, so equal bytes now mean the runtime reads what the provider authenticated.
     if (!asset.matches(model)) throw LiteRtFailure(LiteRtFault.ModelBytes)
     val options = CompiledModel.Options(Accelerator.GPU).disableAutoFallbackToCpu()
-    val compiled = runtimeCall(LiteRtFault.ModelLoad) { CompiledModel.create(asset.assets, asset.name, options) }
+    val compiled = try {
+        runtimeCall(LiteRtFault.ModelLoad) { asset.create(options) }
+    } catch (failure: LiteRtFailure) {
+        if (runtimeFindsNoGpu()) throw LiteRtFailure(LiteRtFault.AcceleratorAbsent, failure.cause)
+        throw failure
+    }
     return try {
         CompiledGpu(compiled, asset, runtime, gpuPackage)
     } catch (failure: Throwable) {
@@ -63,7 +77,7 @@ private fun openCompiledGpu(model: ByteBuffer, asset: CompiledModelAsset, gpuPac
 private fun CompiledModelAsset.matches(model: ByteBuffer): Boolean {
     val expected = model.duplicate()
     val chunk = ByteBuffer.allocate(1 shl 16)
-    return assets.open(name).use { stream ->
+    return open().use { stream ->
         val channel = Channels.newChannel(stream)
         while (true) {
             chunk.clear()
@@ -135,8 +149,16 @@ private class CompiledGpu(
     }
 
     override fun close() {
-        (inputBuffers.values + outputBuffers.values).forEach(TensorBuffer::close)
-        model.close()
+        var first: LiteRtFailure? = null
+        for (part in inputBuffers.values + outputBuffers.values + model) {
+            try {
+                runtimeCall(LiteRtFault.Release) { part.close() }
+            } catch (failure: LiteRtFailure) {
+                // The rest is still freed.
+                first = first ?: failure
+            }
+        }
+        first?.let { throw it }
     }
 }
 
@@ -149,7 +171,7 @@ private fun describe(name: String, type: RuntimeTensorType): LiteRtTensor {
     return LiteRtTensor(name, element, shape, shape, shape.fold(Float.SIZE_BYTES, Int::times))
 }
 
-private inline fun <T> runtimeCall(fault: LiteRtFault, action: () -> T): T = nativeCall(fault) {
+internal inline fun <T> runtimeCall(fault: LiteRtFault, action: () -> T): T = nativeCall(fault) {
     try {
         action()
     } catch (failure: LiteRtException) {

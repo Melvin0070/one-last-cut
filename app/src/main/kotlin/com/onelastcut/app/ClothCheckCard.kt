@@ -75,7 +75,7 @@ private fun DifferenceKind.label() = when (this) {
     DifferenceKind.MODEL_PIECE -> R.string.check_piece
 }
 
-private fun CheckFault.message() = when (this) {
+internal fun CheckFault.message() = when (this) {
     CheckFault.NOT_IN_BUILD -> R.string.check_not_in_build
     CheckFault.NOT_INSTALLED -> R.string.check_not_installed
     CheckFault.REFUSED_FILES -> R.string.check_refused_files
@@ -88,6 +88,6 @@ private fun CheckFault.message() = when (this) {
 }
 
 @Composable
-private fun Small(text: String) {
+internal fun Small(text: String) {
     Text(text, color = OlcColors.MutedInk, style = MaterialTheme.typography.bodySmall)
 }

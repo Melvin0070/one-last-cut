@@ -20,11 +20,17 @@ internal data class TrialEvidence(
     val reference: ReferenceMatch?,
     val delegation: DelegationEvidence?,
     val identity: ProviderIdentity? = null,
+    val agreement: CpuAgreement? = null,
+    val initMs: Long? = null,
+    val runMs: Long? = null,
 )
 
 internal sealed interface TrialOutcome {
     data object SocUnsupported : TrialOutcome
     data object BackendUnavailable : TrialOutcome
+
+    /** This build has the backend, and the user chose the CPU. */
+    data object ForcedOff : TrialOutcome
     data object SessionClosed : TrialOutcome
     data class InvocationRefused(val refusal: ProviderRefusal) : TrialOutcome
     data class Assessed(val eligibility: SelfTestEligibility) : TrialOutcome
@@ -105,6 +111,7 @@ internal suspend fun <Model : Any> runBackendTrials(
     model: ModelId,
     pin: Sha256,
     qnnUnsupported: Boolean,
+    cpuOnly: Boolean = false,
     client: (Backend) -> ModelSessionClient<Model, Unit, TrialEvidence>?,
 ): BackendSelfTest {
     val attempts = mutableListOf<BackendAttempt>()
@@ -114,10 +121,10 @@ internal suspend fun <Model : Any> runBackendTrials(
             BackendAttempt(backend, TrialOutcome.SocUnsupported)
         } else {
             val prepared = client(backend)
-            if (prepared == null) {
-                BackendAttempt(backend, TrialOutcome.BackendUnavailable)
-            } else {
-                trial(model, backend, ModelSession(dispatcher, monotonicMillis, prepared))
+            when {
+                prepared == null -> BackendAttempt(backend, TrialOutcome.BackendUnavailable)
+                cpuOnly && backend != Backend.CPU -> BackendAttempt(backend, TrialOutcome.ForcedOff)
+                else -> trial(model, backend, ModelSession(dispatcher, monotonicMillis, prepared))
             }
         }
         attempts += attempt
@@ -192,6 +199,7 @@ private fun TrialOutcome.isTerminal(): Boolean = when (this) {
     is TrialOutcome.Assessed -> eligibility == SelfTestEligibility.ModelNotVerified
     TrialOutcome.SocUnsupported,
     TrialOutcome.BackendUnavailable,
+    TrialOutcome.ForcedOff,
     is TrialOutcome.InvocationRefused,
     is TrialOutcome.LoadFailed,
     is TrialOutcome.RunFailed,

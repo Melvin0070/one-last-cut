@@ -263,6 +263,8 @@ class SerialisationTest {
                     now, order, null, ClothSizeSource.TAPE, ClothSizeOutcome.SWITCHED_TO_TAPE, "camera not used",
                 ),
                 LogEntry.ApprovalKey(now, order, null, null, KeyLevel.NONE, "no such device"),
+                LogEntry.BackendChoice(now, order, null, cpuOnly = true),
+                LogEntry.BackendPath(now, null, null, "NPU not in this build -> CPU"),
                 LogEntry.Session(now, null, null, SessionEvent.START, "debug", 0),
             ),
         )

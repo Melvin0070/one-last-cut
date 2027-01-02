@@ -42,6 +42,8 @@ internal class ModelFolder private constructor(
 
     fun pin(model: ModelId): Sha256 = pins.getValue(model).sha256
 
+    fun file(model: ModelId): File = File(root, pins.getValue(model).file)
+
     fun asset(model: ModelId): SelfTestAsset {
         val pin = pins.getValue(model)
         return SelfTestAsset(model, pin.sha256) { File(root, pin.file).inputStream() }

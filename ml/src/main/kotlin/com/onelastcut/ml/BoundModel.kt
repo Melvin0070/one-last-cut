@@ -89,8 +89,9 @@ internal class ModelBinder<Handle : Any>(
         contract: InferenceContract,
         fixture: ReferenceFixture,
         qnnUnsupported: Boolean = false,
+        cpuOnly: Boolean = false,
     ): BindResult = withContext(dispatcher) {
-        gate.withLock { bindLocked(asset, contract, fixture, qnnUnsupported) }
+        gate.withLock { bindLocked(asset, contract, fixture, qnnUnsupported, cpuOnly) }
     }
 
     private suspend fun bindLocked(
@@ -98,6 +99,7 @@ internal class ModelBinder<Handle : Any>(
         contract: InferenceContract,
         fixture: ReferenceFixture,
         qnnUnsupported: Boolean,
+        cpuOnly: Boolean,
     ): BindResult {
         if (asset.model == ModelId.MAGICTOUCH) return BindResult.SelfTestRefused(BackendSelfTest.ModelOutsideChain)
         if (!contract.validFor(asset.model)) return BindResult.InvalidContract
@@ -117,8 +119,11 @@ internal class ModelBinder<Handle : Any>(
         if (!contract.validReference(expected)) return BindResult.InvalidReference(null)
 
         val candidates = mutableMapOf<Backend, ProviderClient<Handle>>()
-        val report =
-            runBackendTrials(dispatcher, monotonicMillis, verified.id, verified.pin, qnnUnsupported) { backend ->
+        val answers = mutableMapOf<Backend, Map<String, Tensor>>()
+        val trials =
+            runBackendTrials(
+                dispatcher, monotonicMillis, verified.id, verified.pin, qnnUnsupported, cpuOnly,
+            ) { backend ->
                 val provider = providerFor(verified.id, backend) ?: return@runBackendTrials null
                 val client = ProviderClient(verified, contract, backend, provider, monotonicMillis)
                 candidates[backend] = client
@@ -128,10 +133,14 @@ internal class ModelBinder<Handle : Any>(
                     override suspend fun run(model: TimedHandle<Handle>, input: Unit): TrialEvidence {
                         val output = client.runChecked(model, inputs)
                         val match = contract.compare(expected, output.outputs)
-                        return TrialEvidence(match, output.delegation, output.identity)
+                        answers[backend] = output.outputs
+                        return TrialEvidence(
+                            match, output.delegation, output.identity, initMs = output.initMs, runMs = output.runMs,
+                        )
                     }
                 }
             }
+        val report = trials.checkedAgainstCpu(contract, answers)
         if (report !is BackendSelfTest.Completed || report.chosen == null) return BindResult.SelfTestRefused(report)
         val eligible = report.attempts.filter { it.outcome == TrialOutcome.Assessed(SelfTestEligibility.Eligible) }
         val sessions = eligible.associate { trial ->

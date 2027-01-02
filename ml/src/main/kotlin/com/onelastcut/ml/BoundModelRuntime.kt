@@ -50,6 +50,13 @@ internal class BoundModelRuntime(
         return BackendReport(trials, chosen, soc, fingerprint, delegate)
     }
 
+    /** What was tried for [model], or null while it is unbound or when its files stopped it before any backend. */
+    fun ladder(model: ModelId): BackendLadder? = when (val result = bound[model]) {
+        is BindResult.Ready -> result.model.report.ladder(model)
+        is BindResult.SelfTestRefused -> result.report.ladder(model)
+        else -> null
+    }
+
     override suspend fun warm(model: ModelId) {
         bind(model)
     }
@@ -163,8 +170,8 @@ private fun BindResult.fallback(): FallbackReason? {
     return when (report) {
         is BackendSelfTest.AssetRefused ->
             if (report.preflight == ModelPreflight.Corrupt) FallbackReason.CHECKSUM_MISMATCH else null
-        is BackendSelfTest.Completed -> report.attempts.firstNotNullOfOrNull { it.reason() }
-        is BackendSelfTest.Aborted -> report.attempts.firstNotNullOfOrNull { it.reason() }
+        is BackendSelfTest.Completed -> report.attempts.passedOver()
+        is BackendSelfTest.Aborted -> report.attempts.passedOver()
         BackendSelfTest.ModelOutsideChain -> null
     }
 }
@@ -182,14 +189,21 @@ private fun InvocationResult.statusReason(): String = when (this) {
     is InvocationResult.SessionFailed -> "session_failed"
 }
 
-/** The reason the first backend that was passed over before [actual] could not be used. */
-private fun BackendSelfTest.Completed.fallbackBefore(actual: Backend?): FallbackReason? {
-    if (actual == null) return attempts.firstNotNullOfOrNull { it.reason() }
-    return attempts.takeWhile { it.backend != actual }.firstNotNullOfOrNull { it.reason() }
+private fun BackendSelfTest.Completed.fallbackBefore(actual: Backend?): FallbackReason? =
+    attempts.takeWhile { it.backend != actual }.passedOver()
+
+/**
+ * Why the first of these could not be used. One that this build has comes before one it lacks, so that a
+ * GPU's own failure is not hidden behind an NPU that was never there. The ladder has them all.
+ */
+private fun List<BackendAttempt>.passedOver(): FallbackReason? {
+    if (any { it.outcome == TrialOutcome.ForcedOff }) return FallbackReason.USER_FORCED
+    return sortedBy { it.outcome == TrialOutcome.BackendUnavailable }.firstNotNullOfOrNull { it.reason() }
 }
 
 private fun BackendAttempt.reason(): FallbackReason? = when (val outcome = outcome) {
     TrialOutcome.SocUnsupported -> FallbackReason.SOC_UNSUPPORTED
+    TrialOutcome.ForcedOff -> FallbackReason.USER_FORCED
     TrialOutcome.BackendUnavailable,
     is TrialOutcome.LoadFailed,
     is TrialOutcome.RunFailed,
@@ -212,13 +226,14 @@ private fun BackendAttempt.reason(): FallbackReason? = when (val outcome = outco
         SelfTestEligibility.ReferenceUnavailable,
         SelfTestEligibility.InvalidReference,
         SelfTestEligibility.ReferenceMismatch,
+        SelfTestEligibility.DiffersFromCpu,
+        SelfTestEligibility.NoCpuAnswer,
         -> FallbackReason.SELFTEST_MISMATCH
     }
 }
 
 /**
- * Self-test trials. Timings are not kept per trial by [BoundModel], so `initMs` and `runMs` are 0 here and only
- * [InferenceFacts] carries measured time. Unmeasured comparison figures are 0 with `passed = false` or are null.
+ * Self-test trials, with the time each took. A trial that gave no output has no time, which is 0 here. Unmeasured comparison figures are 0 with `passed = false` or are null.
  */
 private fun BindResult.trials(model: ModelId): List<BackendTrial> {
     val attempts = when (this) {
@@ -247,8 +262,8 @@ private fun BindResult.trials(model: ModelId): List<BackendTrial> {
             cosine = (reference as? ReferenceMatch.Encoder)?.cosine ?: 0.0,
             maxAbsErr = (reference as? ReferenceMatch.Decoder)?.predictedIouAbsError ?: 0.0,
             maskIoU = (reference as? ReferenceMatch.Decoder)?.maskIou,
-            initMs = 0,
-            runMs = 0,
+            initMs = attempt.evidence?.initMs ?: 0,
+            runMs = attempt.evidence?.runMs ?: 0,
             passed = attempt.outcome == TrialOutcome.Assessed(SelfTestEligibility.Eligible),
             reason = attempt.reason(),
         )
