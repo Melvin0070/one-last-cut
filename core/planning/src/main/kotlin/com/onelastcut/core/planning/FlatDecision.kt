@@ -27,6 +27,7 @@ internal data class RoutedVerdict(val verdict: Verdict, val route: PlanRoute)
 internal class FlatDecision(
     private val search: LayoutSolver = BitLayoutSolver(),
     private val alternative: LayoutSolver? = BitLayoutSolver(push = false),
+    private val rankingMillis: Long = RANKING_MILLIS,
 ) : LayoutSolver {
     override suspend fun decide(
         problem: Problem,
@@ -79,7 +80,7 @@ internal class FlatDecision(
     private suspend fun Problem.another(budget: Budget, first: Verdict.Fits, start: TimeMark): Verdict.Fits? {
         val engine = alternative ?: return null
         val left = Budget(
-            minOf(RANKING_MILLIS, budget.millis - start.elapsedNow().inWholeMilliseconds),
+            minOf(rankingMillis, budget.millis - start.elapsedNow().inWholeMilliseconds),
             budget.nodes - first.basis.nodes,
         )
         if (left.millis <= 0 || left.nodes <= 0) return null
@@ -124,4 +125,4 @@ internal fun Problem.basis(proof: Proof, nodes: Long, start: TimeMark) = SearchB
 
 /** Residual clearance worth paying cloth for (solver spec, section 9). */
 internal val CLEARANCE_TARGET = Um(5_000)
-private const val RANKING_MILLIS = 300L
+internal const val RANKING_MILLIS = 300L
