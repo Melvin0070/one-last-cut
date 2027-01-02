@@ -36,6 +36,7 @@ class CameraXLiveSession internal constructor(
     private val clock: () -> Long,
     private val onFailed: (CameraFailure) -> Unit = {},
     private val onOptics: (CameraOptics?) -> Unit = {},
+    private val frameIntervalNanos: () -> Long = { FRAME_INTERVAL_NANOS },
 ) : AutoCloseable {
     constructor(
         context: Context,
@@ -49,9 +50,11 @@ class CameraXLiveSession internal constructor(
         onTimeout: (Refused) -> Unit,
         onFailed: (CameraFailure) -> Unit = {},
         onOptics: (CameraOptics?) -> Unit = {},
+        frameIntervalNanos: () -> Long = { FRAME_INTERVAL_NANOS },
     ) : this(
         context, owner, surfaceProvider, analysisExecutor, evaluate, maxUnobservedNanos,
         onState, onCapture, onTimeout, null, SystemClock::elapsedRealtimeNanos, onFailed, onOptics,
+        frameIntervalNanos,
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -104,7 +107,7 @@ class CameraXLiveSession internal constructor(
         val analyze = gate.start()
         session = CameraXSession(
             context, owner, surfaceProvider, analysisExecutor, analyze,
-            providerRequest ?: processCameraProviderRequest, clock, onOptics,
+            providerRequest ?: processCameraProviderRequest, clock, onOptics, frameIntervalNanos,
         )
         running = true
         session?.start()
