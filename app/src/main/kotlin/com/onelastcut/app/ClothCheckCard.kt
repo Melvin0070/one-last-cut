@@ -85,6 +85,7 @@ private fun CheckFault.message() = when (this) {
     CheckFault.NO_CLEAR_OUTLINE -> R.string.check_no_outline
     CheckFault.TIMED_OUT -> R.string.check_timed_out
     CheckFault.INTERRUPTED -> R.string.check_interrupted
+    CheckFault.TOO_HOT -> R.string.check_too_hot
 }
 
 @Composable

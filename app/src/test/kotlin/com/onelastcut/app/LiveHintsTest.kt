@@ -22,21 +22,21 @@ class LiveHintsTest {
         val hints = LivePlanning.hints(refused, false, patient).toList()
         val sleeve = assertIs<LiveHint.Sleeve>(hints[0])
         val offered = refused.copy(alternate = sleeve.inches)
-        val (long, short) = LivePlanning.solve(offered)
+        val (long, short) = solveUnhurried(offered)
         assertEquals(LiveDecision.AREA, long.decision)
         assertNotNull(LivePlanning.replay(offered, short))
 
         val length = assertIs<LiveHint.Length>(hints[1])
         val bought = refused.copy(length = length.mm.toString())
-        assertNotNull(LivePlanning.solve(bought).single().fit)
-        val less = LivePlanning.solve(refused.copy(length = (length.mm - 10).toString())).single()
+        assertNotNull(solveUnhurried(bought).single().fit)
+        val less = solveUnhurried(refused.copy(length = (length.mm - 10).toString())).single()
         if (length.shorterFails) assertEquals(LiveDecision.NO_FIT, less.decision)
     }
 
     @Test
     fun `a verified option on the board is offered even when the search has no time`() = runBlocking<Unit> {
         val input = refused.copy(alternate = "6")
-        val board = LivePlanning.solve(input)
+        val board = solveUnhurried(input)
         assertNotNull(LivePlanning.replay(input, board.last()))
         val spent = AdviceBudget(0, Budget(1, 1))
         val hints = LivePlanning.hints(input, false, spent, board).toList()

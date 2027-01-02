@@ -1,6 +1,7 @@
 package com.onelastcut.app
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Looper
@@ -13,6 +14,7 @@ import com.onelastcut.core.model.DeviceFacts
 import com.onelastcut.core.model.DistortionCorrection
 import com.onelastcut.core.model.FileRef
 import com.onelastcut.core.model.GateState
+import com.onelastcut.core.model.HeatStep
 import com.onelastcut.core.model.Homography
 import com.onelastcut.core.model.InferenceFacts
 import com.onelastcut.core.model.InferenceStage
@@ -52,6 +54,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -169,7 +172,7 @@ class ClothCheckTest {
 
     private fun studio(checker: ClothChecker, audit: PhotoAudit = audit()): LiveOrders {
         store = StudioStore.open(app, scope)
-        return LiveOrders(app, store, audit, checker).also { it.settle() }
+        return unhurriedOrders(app, store, audit, checker).also { it.settle() }
     }
 
     private fun photographed(model: ClothModel, audit: PhotoAudit = audit()) =
@@ -188,7 +191,10 @@ class ClothCheckTest {
 
     private fun LiveOrders.log(count: Int) = runBlocking {
         val order = OrderId(assertNotNull(active).id)
-        withTimeout(60_000) { store.runLog.forOrder(order).first { it.size >= count } }
+        withTimeout(60_000) {
+            store.runLog.forOrder(order).map { all -> all.filterNot { it is LogEntry.StageTimes } }
+                .first { it.size >= count }
+        }
     }
 
     private fun LiveOrders.causes(count: Int) =
@@ -338,7 +344,9 @@ class ClothCheckTest {
             shadowOf(Looper.getMainLooper()).idle()
         }
         // What an app that was killed here would find.
-        val found = LiveOrders(app, StudioStore.open(app, scope)).also { it.settle() }.run { open(orders.single()) }
+        val found = unhurriedOrders(app, StudioStore.open(app, scope)).also {
+            it.settle()
+        }.run { open(orders.single()) }
         assertEquals(LiveStep.CLOTH, found.active?.step)
         assertNotNull(found.scan().grain)
         assertNotNull(found.active?.photo)
@@ -448,12 +456,97 @@ class ClothCheckTest {
         assertEquals(bare.lines(app), receipt.lines(app))
     }
 
+    /** The order from photo to layouts on a phone that reports [status], with what its run log says. */
+    private fun plannedAt(status: Int): Pair<LiveOrders, List<LogEntry>> {
+        store = StudioStore.open(app, scope)
+        val source = FakeHeat()
+        val guard = HeatGuard(source, scope, changed = store::logHeat)
+        val checker = ClothChecker(says(agrees), tooHot = { guard.hot })
+        val order = unhurriedOrders(app, store, audit(), checker, guard).also { it.settle() }
+        guard.start()
+        order.run { configure(survey) {} }.run { create("Blue silk", false) }
+        source.report(status)
+        order.run { capture(jpeg(), shot) }.useCloth().planned()
+        val id = OrderId(assertNotNull(order.active).id)
+        val log = runBlocking {
+            withTimeout(60_000) {
+                store.runLog.forOrder(id).first { log -> log.count { it is LogEntry.StageTimes } == 2 }
+            }
+        }
+        guard.stop()
+        return order to log
+    }
+
+    @Test
+    fun `heat changes what is judged and checked, says so, and never the size, layouts or answers`() {
+        val (cool, coolLog) = plannedAt(0)
+        val expected = assertNotNull(cool.active)
+        val layouts = cool.layouts
+        assertEquals(emptyList(), coolLog.filterIsInstance<LogEntry.Heat>())
+        assertEquals(CheckOutcome.AGREES, expected.scan?.check?.outcome)
+        cool.run { home() }
+        for ((status, step) in listOf(2 to HeatStep.WARM, 3 to HeatStep.HOT)) {
+            val (order, log) = plannedAt(status)
+            val ticket = assertNotNull(order.active)
+            assertEquals(step, order.heatState.value.step)
+            assertTrue(order.frameIntervalNanos() > cool.frameIntervalNanos())
+            val heat = log.filterIsInstance<LogEntry.Heat>().single()
+            assertEquals(listOf(HeatStep.NORMAL, step), listOf(heat.from, heat.to))
+            assertEquals(status, heat.thermalStatus)
+            val fault = CheckFault.TOO_HOT.takeIf { step == HeatStep.HOT }
+            assertEquals(fault, ticket.scan?.check?.fault)
+            assertEquals(
+                fault != null,
+                log.filterIsInstance<LogEntry.ClothSize>().any {
+                    "TOO_HOT" in it.cause.orEmpty()
+                },
+            )
+
+            assertEquals(expected.scan?.copy(check = null), ticket.scan?.copy(check = null))
+            assertEquals(expected.input, ticket.input)
+            assertEquals(layouts, order.layouts)
+            // Only how long the search took may differ.
+            fun LiveTicket.answers() = options.map {
+                it.copy(fit = it.fit?.run { copy(basis = basis.copy(millis = 0)) })
+            }
+            assertEquals(expected.answers(), ticket.answers())
+            order.run { home() }
+        }
+    }
+
+    @Test
+    fun `the run log times the photo and the search under their trace names`() {
+        val (_, log) = plannedAt(0)
+        val (photo, search) = log.filterIsInstance<LogEntry.StageTimes>().map { entry -> entry.stages.map { it.stage } }
+        assertTrue(photo.containsAll(listOf("OLC/preview", "OLC/rectify", "OLC/colour")), "$photo")
+        assertEquals(listOf("OLC/solve"), search)
+    }
+
+    @Test
+    fun `a hidden app drops the photo on screen and reads it back`() {
+        val order = photographed(says(agrees))
+        assertNotNull(order.preview)
+        app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+        assertNotNull(order.preview, "It is still on screen")
+        order.pause(true)
+        app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        assertNull(order.preview)
+        order.pause(false)
+        val deadline = System.nanoTime() + 30_000_000_000
+        while (order.preview == null && System.nanoTime() < deadline) {
+            Thread.sleep(5)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertNotNull(order.preview)
+        assertEquals(LiveStep.CLOTH, order.active?.step)
+    }
+
     @Test
     fun `the model is not asked about a photo colour could not read`() {
         val never = ClothModel { _, _ -> fail("Asked") }
         assertNull(photographed(never, audit(visible = false)).scan().check)
         val refusal = Refused(SpokenText("rectify.detector_unavailable"), SpokenText("rectify.retake"))
-        val refused = LiveOrders(app, store, { _, _, _, _ ->
+        val refused = unhurriedOrders(app, store, { _, _, _, _ ->
             AuditedPhoto.No(refusal)
         }, ClothChecker(never)).also { it.settle() }
             .run { create("Red", false) }.run { capture(jpeg(), shot) }

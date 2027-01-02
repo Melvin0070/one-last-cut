@@ -26,7 +26,6 @@ import com.onelastcut.orders.openOrderStore
 import com.onelastcut.vision.capture.CameraJpeg
 import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlin.test.AfterTest
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,8 +37,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,13 +61,13 @@ class StudioStoreTest {
     private val stores = mutableMapOf<LiveOrders, StudioStore>()
     private val input = TapeInput("1800", "1300", sampleSizeM, "6")
 
-    @AfterTest
+    @After
     fun close() = scope.cancel()
 
     /** A new process: nothing carries over but what is on disk. */
     private fun studio(): LiveOrders {
         val store = StudioStore.open(app, scope)
-        return LiveOrders(app, store).also {
+        return unhurriedOrders(app, store).also {
             stores[it] = store
             it.settle()
         }
@@ -112,7 +113,10 @@ class StudioStoreTest {
     /** Waits for the write itself, through the log that makes it. The timeout only stops a hang if none comes. */
     private fun LiveOrders.logged(id: String, count: Int) = runBlocking {
         val log = stores.getValue(this@logged).runLog
-        withTimeout(60_000) { log.forOrder(OrderId(id)).first { it.size >= count } }.map { it as LogEntry.ClothSize }
+        withTimeout(60_000) {
+            log.forOrder(OrderId(id)).map { all -> all.filterNot { it is LogEntry.StageTimes } }
+                .first { it.size >= count }
+        }.map { it as LogEntry.ClothSize }
     }
 
     private fun photo(): CameraJpeg {
@@ -329,7 +333,7 @@ class StudioStoreTest {
     private fun old(step: LiveStep, change: LiveTicket.() -> LiveTicket = { this }): LiveTicket {
         val planned = LiveTicket(
             "Old", tapeOnly = true, consentAt = 5, created = 4, input = input, step = LiveStep.LAYOUT,
-            options = runBlocking { LivePlanning.solve(input) },
+            options = runBlocking { solveUnhurried(input) },
         )
         val ticket = when {
             step < LiveStep.LAYOUT -> planned.revise(step)

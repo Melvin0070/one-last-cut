@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="heat_warm">The phone is getting warm. The camera checks fewer pictures a second.</string>
+    <string name="heat_hot">The phone is hot. The camera checks fewer pictures a second, and the AI model does not check the cloth.</string>
+    <string name="heat_same">Sizes and layouts are worked out as before.</string>
+    <string name="heat_recovered">The phone has cooled down. Everything runs as usual again.</string>
+    <string name="log_heat">Phone heat</string>
+    <string name="log_stages">Time taken</string>
+    <string name="perf_title">Performance</string>
+    <string name="perf_note">Shown in test builds only. Frame times count since the app was opened.</string>
+    <string name="perf_frames">Frames: %1$d · median %2$.1f ms · 90%% within %3$.1f ms · 99%% within %4$.1f ms</string>
+    <string name="perf_late">Late frames: %1$d (%2$.1f%%)</string>
+    <string name="perf_no_frames">No frames measured yet.</string>
+    <string name="perf_memory">Memory: app heap %1$d of %2$d MB · native heap %3$d MB</string>
+    <string name="perf_heat">Heat: step %1$s · status %2$s · forecast %3$s</string>
+    <string name="perf_stages">Last run of each stage</string>
+    <string name="perf_no_stages">No stage has run yet.</string>
+</resources>

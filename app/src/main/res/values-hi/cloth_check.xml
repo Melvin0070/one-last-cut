@@ -25,4 +25,5 @@
     <string name="check_kept">AI दोबारा नहीं देख सका, इसलिए उसका पहले वाला जवाब बना हुआ है।</string>
     <string name="check_timed_out">AI मॉडल ने समय पर जवाब नहीं दिया।</string>
     <string name="check_interrupted">AI मॉडल चलते समय ऐप बंद हो गया। इस फ़ोटो की जाँच के लिए फिर स्कैन करें।</string>
+    <string name="check_too_hot">जाँच नहीं हो सकी: फ़ोन गर्म है। ठंडा होने दें, फिर स्कैन करें।</string>
 </resources>

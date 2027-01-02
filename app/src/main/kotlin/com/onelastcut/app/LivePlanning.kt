@@ -154,13 +154,28 @@ internal class PlanSheet(
 internal object LivePlanning {
     private val guard = Um(10_000)
     private val drafter by lazy { TemplateDrafter.bundledPlainDartedBlouse() }
-    private val planner by lazy {
-        val shop = PlanSettings(grid = Um(10_000), pieceGap = Um(3_000))
-        OrderPlanner(drafter, shop)
-    }
+    internal val shop = PlanSettings(grid = Um(10_000), pieceGap = Um(3_000))
+    private val planner by lazy { OrderPlanner(drafter, shop) }
 
-    suspend fun solve(input: TapeInput): List<LiveOption> = withContext(Dispatchers.Default) {
-        val order = input.order(false) ?: return@withContext emptyList()
+    suspend fun solve(input: TapeInput): List<LiveOption> = solve(input, shop)
+
+    /** [limits] says how long to search. A search they cut short is undecided, never a miss. */
+    internal suspend fun solve(input: TapeInput, limits: PlanSettings): List<LiveOption> =
+        withContext(Dispatchers.Default) {
+            solve(
+                input,
+                if (limits ==
+                    shop
+                ) {
+                    planner
+                } else {
+                    OrderPlanner(drafter, limits)
+                },
+            )
+        }
+
+    private suspend fun solve(input: TapeInput, planner: OrderPlanner): List<LiveOption> {
+        val order = input.order(false) ?: return emptyList()
         val shorter = listOfNotNull(quarterInput(input.alternate)?.mm)
         val asked = order.copy(options = order.options.copy(acceptableSleeveLengths = shorter))
         val plan = if (input.plainTape) {
@@ -173,7 +188,7 @@ internal object LivePlanning {
         val boxed = input.plainTape && input.flaw != null && options.any { it.isNoFit() }
         // Cloth inside a hand-drawn box may be sound, so only a proof that ignores the box says no fit.
         val open = if (boxed) planner.plan(cloth(input.copy(flaw = null)), asked).last().options else null
-        options.mapIndexed { index, outcome ->
+        return options.mapIndexed { index, outcome ->
             val certain = open?.get(index)?.outcome
             when {
                 certain == null || !outcome.isNoFit() -> liveOption(input, sheet, index > 0, outcome)

@@ -189,7 +189,7 @@ class LiveRecheckTest {
 
     private fun studio(): LiveOrders {
         store = StudioStore.open(app, scope)
-        return LiveOrders(app, store, audit).also { it.settle() }
+        return unhurriedOrders(app, store, audit).also { it.settle() }
     }
 
     private fun reopened() = studio().run { open(orders.single()) }
@@ -743,7 +743,7 @@ class LiveRecheckTest {
         assertTrue(CustomerBoard.cards(model.ticket, model.layouts).all { it.leftOver == null })
         // Nor can a cloth with a hole in it be described by one length that would be enough.
         val small = model.ticket.input.copy(length = "300")
-        for (option in runBlocking { LivePlanning.solve(small) }) {
+        for (option in runBlocking { solveUnhurried(small) }) {
             assertEquals(LiveDecision.NO_FIT to 0L, option.decision to option.minimumMm)
         }
     }

@@ -29,6 +29,7 @@ import com.onelastcut.core.model.PolygonUm
 import com.onelastcut.core.model.Proof
 import com.onelastcut.core.model.RefusalReason
 import com.onelastcut.core.model.Sha256
+import com.onelastcut.core.model.StageTime
 import com.onelastcut.core.model.StaleResult
 import com.onelastcut.core.model.StatedBasis
 import com.onelastcut.core.model.StoredDoc
@@ -314,6 +315,22 @@ internal class StudioStore(
             call.model, call.preprocessMs, call.postprocessMs, call.prompts, call.facts, call.figures,
         ),
     )
+
+    /** The order now open, which a change of heat is logged with. Null between orders, and for the practice order. */
+    @Volatile
+    var working: OrderId? = null
+
+    fun logHeat(change: HeatChange) = runLog.record(
+        LogEntry.Heat(
+            Clock.System.now(), working, null, change.from, change.to, change.reading.status,
+            change.reading.headroom?.toDouble(),
+        ),
+    )
+
+    fun logStages(ticket: LiveTicket, stages: List<StageTime>) {
+        if (stages.isEmpty() || ticket.practice) return
+        runLog.record(LogEntry.StageTimes(Clock.System.now(), OrderId(ticket.id), null, stages))
+    }
 
     private suspend fun write(
         id: OrderId,

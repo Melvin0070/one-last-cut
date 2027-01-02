@@ -25,4 +25,5 @@
     <string name="check_kept">The AI could not look again, so its earlier answer stands.</string>
     <string name="check_timed_out">The AI model did not answer in time.</string>
     <string name="check_interrupted">The app stopped while the AI model was running. Scan again to check this photo.</string>
+    <string name="check_too_hot">Could not check: the phone is hot. Let it cool, then scan again.</string>
 </resources>

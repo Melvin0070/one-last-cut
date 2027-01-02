@@ -23,6 +23,8 @@ junit4 = "4.13.2"
 
 camerax = "1.7.0"   # T-403. 1.7.0 is the newest stable on Google Maven, checked 17 Dec 2026; not 1.8.0-alpha
 
+tracing = "1.3.0"   # The version Compose and CameraX already bring in. 2.0.5 is newer; a rise would change theirs too
+
 opencv = "4.14.0"   # T-406. org.opencv:opencv on Maven Central; stay on 4.x
 
 # Placeholders: no library entry uses these yet. The ticket that first needs the library adds its
@@ -53,6 +55,7 @@ kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", versi
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-tracing = { module = "androidx.tracing:tracing", version.ref = "tracing" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
 compose-rules-ktlint = { module = "io.nlopez.compose.rules:ktlint", version.ref = "composeRules" }

@@ -37,7 +37,7 @@ class LiveWorkflowTest {
         val damaged = input.copy(flaw = FlawBox("0", "200", "0", "1300"))
         val review = LiveTicket(
             "A", tapeOnly = true, consentAt = 1, input = damaged,
-            options = LivePlanning.solve(damaged), step = LiveStep.LAYOUT,
+            options = solveUnhurried(damaged), step = LiveStep.LAYOUT,
         ).select(1)!!
         assertNull(review.copy(consentAt = null).decide(true))
         assertNull(review.copy(tapeOnly = false).decide(true))
@@ -60,7 +60,7 @@ class LiveWorkflowTest {
     fun practiceCannotPersistOrExportApproval() = runBlocking<Unit> {
         val practice = LiveTicket(
             "M", practice = true, tapeOnly = true, input = input,
-            options = LivePlanning.solve(input), step = LiveStep.LAYOUT,
+            options = solveUnhurried(input), step = LiveStep.LAYOUT,
         )
         val checked = assertNotNull(practice.select(0)?.decide(true))
         val shapes = assertNotNull(LivePlanning.replay(input, assertNotNull(checked.chosen)))

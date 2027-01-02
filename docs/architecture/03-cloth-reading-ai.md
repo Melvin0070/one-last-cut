@@ -207,9 +207,11 @@ A backend is accepted for a model only if the outputs pass **and** `nodesDelegat
 ### 8.5 Compiled-graph cache and lifecycle
 
 - QNN: delegate context cache, GPU: delegate serialisation, both in `noBackupFilesDir/ml-cache/` under a key of model SHA-256, delegate version and build fingerprint. A key mismatch deletes and rebuilds. The exact API names are to be confirmed when the dependency is pinned. First NPU initialisation is slow while the graph compiles; R1 cites 7.5 s then 0.2 s cached for ResNet-152 on LiteRT's JIT path (Google's page, not our model or phone).
-- States: `Released → Loading → Warm → Running → Warm → Released`. Warm on entering the capture screen (load plus one run on the reference input, off the main thread). The encoder is released after its single encode; the decoder stays warm while the reading screen is open; everything is released after 30 s idle or on leaving the capture flow (07). All calls are serialised on the `Inference` dispatcher.
+- States: `Released → Loading → Warm → Running → Warm → Released`. Warm on entering the capture screen (load plus one run on the reference input, off the main thread). The encoder is released after its single encode (proposed 0034: 30 s after the last one, so that a retake finds it loaded); the decoder stays warm while the reading screen is open; everything is released after 30 s idle or on leaving the capture flow (07). All calls are serialised on the `Inference` dispatcher.
 
 ### 8.6 Thermal step-down
+
+The thresholds, the recovery and what else steps down are in proposed decision 0034.
 
 Before each encode, read `PowerManager.currentThermalStatus` and `getThermalHeadroom(10)`. At MODERATE or worse, move one step down the chain for that encode and skip optional refinement (section 11.1), per 07. At SEVERE, do not encode: propose CLASSIC or MANUAL to the tailor. Never switch mid-inference. Whether stepping from NPU to GPU actually reduces heat is open item O5.
 
@@ -230,7 +232,7 @@ One `LogEntry` per inference through `RunLog`, JSONL in the order's log, and a c
 | Device | `pss_mb_peak`, `thermal_status`, `thermal_headroom`, `battery_pct`, `soc_model`, `device_model`, `page_size` |
 | Fallback | `fallback_reason`: `soc_unsupported`, `delegate_load_failed`, `partial_delegation<90%`, `selftest_mismatch`, `checksum_mismatch`, `thermal_moderate`, `thermal_severe`, `user_forced` |
 
-`android.os.Trace` sections `OLC/encode` and `OLC/decode` wrap each call.
+Trace sections `OLC/encode` and `OLC/decode` wrap each call (07).
 
 ## 9. Model cards
 

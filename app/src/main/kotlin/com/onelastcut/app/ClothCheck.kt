@@ -4,6 +4,7 @@ import com.onelastcut.core.model.Backend
 import com.onelastcut.core.model.DeviceFacts
 import com.onelastcut.core.model.InferenceStage
 import com.onelastcut.core.model.Mm
+import com.onelastcut.core.model.ModelRuntime
 import com.onelastcut.core.model.Sha256
 import com.onelastcut.core.model.Um
 import com.onelastcut.ml.ModelInstall
@@ -22,6 +23,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +31,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -55,6 +61,9 @@ internal enum class CheckFault {
 
     /** The app was stopped while the model ran. */
     INTERRUPTED,
+
+    /** The phone's heat has stepped the model down to nothing (decision 0034). */
+    TOO_HOT,
 }
 
 /** The sizes on screen, in millimetres, when the tailor answered. */
@@ -126,6 +135,9 @@ internal fun interface ClothModel {
 
     /** False when [check] can only say that there is nothing to run. */
     val installed: Boolean get() = true
+
+    /** Frees what a check left loaded for the next one. That one loads it again. */
+    suspend fun release() = Unit
 }
 
 private fun notChecked(fault: CheckFault, millis: Long, cause: String? = null) =
@@ -152,14 +164,27 @@ internal class ClothChecker(
     private val running: File? = null,
     private val limit: Duration = CHECK_LIMIT,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val tooHot: () -> Boolean = { false },
 ) {
+    @Volatile
     private var last: Job? = null
     val installed get() = model.installed
+
+    /** Frees a model that waits for the next photo. One that is running, or hangs, keeps what it has. */
+    suspend fun release() {
+        if (last?.isCompleted != false) model.release()
+    }
+
+    /** A colour reading comes first, so the model gives way when the two may not fit in memory together. */
+    suspend fun makeRoom(free: Long = availableHeap()) {
+        if (free < READING_BYTES) release()
+    }
 
     /** After a run that stopped the app the model runs only when the tailor asks [again]. */
     suspend fun check(view: CheckedView, again: Boolean = false, record: (MobileSamCall) -> Unit = {}): ClothCheck {
         if (last?.isCompleted == false) return notChecked(CheckFault.TIMED_OUT, 0, "an earlier run has not ended")
         if (!again && installed && running?.exists() == true) return InterruptedCheck
+        if (installed && tooHot()) return notChecked(CheckFault.TOO_HOT, 0)
         val run = scope.async { guarded(view, record) }
         last = run
         return try {
@@ -196,17 +221,30 @@ internal class ClothChecker(
 /** Not measured on a phone. A laptop needs under a second, and a phone also hashes and self-tests both files. */
 private val CHECK_LIMIT = 30.seconds
 
+/** The largest crop with its masks, the audited raster and the marker search's garbage (*estimate*, not measured). */
+private const val READING_BYTES = 300_000_000L
+
 /**
- * The pair a person put in [folder]. It is opened for each photo and closed after, because the two models and their
- * working memory are too much to keep beside the camera.
+ * The pair a person put in [folder]. It stays open between photos, so that a retake does not hash, test and compile
+ * both files again, and is closed [idle] after the last one. A run that failed is not kept.
  */
 internal class InstalledClothModel(
     private val folder: File,
     private val soc: String,
     private val fingerprint: String,
     private val scope: CoroutineScope,
+    private val idle: Duration = MODEL_IDLE,
+    private val open: (CoroutineDispatcher, () -> DeviceFacts) -> ModelInstall = { dispatcher, device ->
+        openModelFolder(folder, device, soc, fingerprint, dispatcher, scope)
+    },
     private val device: () -> DeviceFacts,
 ) : ClothModel {
+    private class Held(val ready: ModelInstall.Ready, val runtime: ModelRuntime)
+
+    private val gate = Mutex()
+    private var held: Held? = null
+    private var closing: Job? = null
+
     private val dispatcher by lazy {
         Executors.newSingleThreadExecutor {
             Thread(it, "cloth-model").apply { isDaemon = true }
@@ -215,36 +253,64 @@ internal class InstalledClothModel(
 
     override val installed get() = folder.isDirectory
 
-    override suspend fun check(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck {
+    override suspend fun release() = gate.withLock { close() }
+
+    private suspend fun close() {
+        closing?.cancel()
+        val open = held ?: return
+        held = null
+        withContext(NonCancellable) { open.ready.close() }
+    }
+
+    override suspend fun check(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck = gate.withLock {
+        closing?.cancel()
+        var keep = false
+        try {
+            look(view, record).also { keep = it.fault == null || it.fault == CheckFault.NO_CLEAR_OUTLINE }
+        } finally {
+            if (keep) {
+                closing = scope.launch {
+                    delay(idle)
+                    release()
+                }
+            } else {
+                close()
+            }
+        }
+    }
+
+    private suspend fun look(view: CheckedView, record: (MobileSamCall) -> Unit): ClothCheck {
         val start = TimeSource.Monotonic.markNow()
         fun none(fault: CheckFault, cause: String? = null) =
             notChecked(fault, start.elapsedNow().inWholeMilliseconds, cause)
-        val ready = when (val opened = openModelFolder(folder, device, soc, fingerprint, dispatcher, scope)) {
+        // What is still loaded already has its weights in the heap that is no longer free.
+        val weights = if (held == null) weightBytes(folder) else 0
+        val open = held ?: when (val opened = open(dispatcher, device)) {
             ModelInstall.NotInBuild -> return none(CheckFault.NOT_IN_BUILD)
             ModelInstall.Missing -> return none(CheckFault.NOT_INSTALLED)
             is ModelInstall.Refused -> return none(CheckFault.REFUSED_FILES, opened.reason)
-            is ModelInstall.Ready -> opened
+            is ModelInstall.Ready -> Held(opened, TimedRuntime(opened.runtime)).also { held = it }
         }
-        try {
-            val needed = heapNeeded(view.rgb.size, weightBytes(folder))
-            if (needed > availableHeap()) System.gc()
-            if (needed > availableHeap()) return none(CheckFault.LOW_MEMORY)
-            val check = check(view, ready, record)
-            return check.copy(millis = start.elapsedNow().inWholeMilliseconds)
-        } finally {
-            withContext(NonCancellable) { ready.close() }
-        }
+        val needed = heapNeeded(view.rgb.size, weights)
+        if (needed > availableHeap()) System.gc()
+        if (needed > availableHeap()) return none(CheckFault.LOW_MEMORY)
+        return check(view, open.ready, record, open.runtime).copy(millis = start.elapsedNow().inWholeMilliseconds)
     }
 }
 
-/** Compares with a pair that opened. The caller closes the pair and times the whole. */
+/** The idle time of docs/architecture/07. */
+private val MODEL_IDLE = 30.seconds
+
+/** Compares with a pair that opened, called through [runtime]. The caller closes the pair and times the whole. */
 internal suspend fun check(
     view: CheckedView,
     ready: ModelInstall.Ready,
     record: (MobileSamCall) -> Unit,
+    runtime: ModelRuntime = ready.runtime,
 ): ClothCheck {
     var backend: Backend? = null
-    val result = ClothCrossCheck(ready.runtime, ready.abi) { call ->
+    val compare: (() -> CrossCheckResult) -> CrossCheckResult = { Stages.time(Stage.COMPARE, it) }
+    val result = ClothCrossCheck(runtime, ready.abi, compare) { call ->
         if (call.stage == InferenceStage.ENCODE && call.facts.delegateStatus == "ok") backend = call.facts.actual
         record(call)
     }.check(view.width, view.height, view.rgb, view.shape)
@@ -253,7 +319,11 @@ internal suspend fun check(
 
 internal fun CrossCheckResult.asCheck(onPhoto: (List<ScanPoint>) -> List<ImageFraction>?): ClothCheck = when (this) {
     is CrossCheckResult.NotChecked ->
-        notChecked(fault.seen(), 0, listOfNotNull(fault.name, detail).joinToString(" "))
+        notChecked(
+            // The runtime reads the heat again right before an encode, so it can refuse after the check has begun.
+            if (detail.orEmpty().contains("failed:thermal_")) CheckFault.TOO_HOT else fault.seen(),
+            0, listOfNotNull(fault.name, detail).joinToString(" "),
+        )
     is CrossCheckResult.Compared -> ClothCheck(
         if (differences.isEmpty()) CheckOutcome.AGREES else CheckOutcome.DISAGREES, 0,
         tolerance = tolerance.um(),

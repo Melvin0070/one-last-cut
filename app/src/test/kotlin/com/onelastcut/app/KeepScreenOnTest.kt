@@ -29,7 +29,7 @@ class KeepScreenOnTest {
         val input = TapeInput("1800", "1300", sampleSizeM, "6")
         val review = LiveTicket(
             "A", tapeOnly = true, consentAt = 1, input = input,
-            options = LivePlanning.solve(input), step = LiveStep.LAYOUT,
+            options = solveUnhurried(input), step = LiveStep.LAYOUT,
         ).select(0)
         val check = assertNotNull(review?.decide(true))
         val marking = check.copy(step = LiveStep.MARK)

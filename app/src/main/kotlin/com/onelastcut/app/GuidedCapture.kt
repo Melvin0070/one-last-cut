@@ -142,7 +142,11 @@ internal fun spoken(refusal: Refused): String =
 
 /** The camera for a surveyed table: it coaches, takes the photo by itself, and says why it will not. */
 @Composable
-internal fun ColumnScope.GuidedCapture(table: ScanTable, onPhoto: (CameraJpeg, ShotRecord) -> Unit) {
+internal fun ColumnScope.GuidedCapture(
+    table: ScanTable,
+    frameIntervalNanos: () -> Long = { HeatGuard.FULL_RATE_NANOS },
+    onPhoto: (CameraJpeg, ShotRecord) -> Unit,
+) {
     var plain by rememberSaveable { mutableStateOf<EstimateReason?>(null) }
     val reason = plain
     val centres = remember(table) { (table.solve() as? SurveyResult.Solved)?.centres }
@@ -150,13 +154,14 @@ internal fun ColumnScope.GuidedCapture(table: ScanTable, onPhoto: (CameraJpeg, S
         Text(stringResource(R.string.guided_plain_note))
         OrderCamera(true) { onPhoto(it, ShotRecord(manual = true, notAudited = reason)) }
     } else if (centres != null) {
-        GuidedCamera(centres, onPhoto) { plain = it }
+        GuidedCamera(centres, frameIntervalNanos, onPhoto) { plain = it }
     }
 }
 
 @Composable
 private fun ColumnScope.GuidedCamera(
     centres: Map<TagId, PointMm>,
+    frameIntervalNanos: () -> Long,
     onPhoto: (CameraJpeg, ShotRecord) -> Unit,
     onPlain: (EstimateReason) -> Unit,
 ) {
@@ -164,6 +169,7 @@ private fun ColumnScope.GuidedCamera(
     val owner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val deliver by rememberUpdatedState(onPhoto)
+    val interval by rememberUpdatedState(frameIntervalNanos)
     val permitted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     var asked by remember { mutableStateOf(permitted) }
     if (!asked) {
@@ -195,7 +201,7 @@ private fun ColumnScope.GuidedCamera(
             context, owner,
             Preview.SurfaceProvider { if (active) surface = it else it.willNotProvideSurface() },
             executor,
-            evaluate = { source.evaluate(it, CaptureConfig.Full) },
+            evaluate = { frame -> Stages.time(Stage.ANALYSE) { source.evaluate(frame, CaptureConfig.Full) } },
             maxUnobservedNanos = source.maxUnobservedNanos,
             onState = { state ->
                 seenAt = System.nanoTime()
@@ -209,6 +215,7 @@ private fun ColumnScope.GuidedCamera(
                 }
             },
             onCapture = { manual, outcome ->
+                motion.stop()
                 taking = false
                 val atShutter = gates
                 if (active) {
@@ -223,9 +230,17 @@ private fun ColumnScope.GuidedCamera(
                     }
                 }
             },
-            onTimeout = { stopped = it },
-            onFailed = { stopped = it.refusal() },
+            // The camera is off now, so nothing needs the sensors until it starts again.
+            onTimeout = {
+                motion.stop()
+                stopped = it
+            },
+            onFailed = {
+                motion.stop()
+                stopped = it.refusal()
+            },
             onOptics = { source.optics = it },
+            frameIntervalNanos = { interval() },
         )
         session = camera
         scope.launch { motion.tilt.collect { tilt = it } }
@@ -269,6 +284,7 @@ private fun ColumnScope.GuidedCamera(
     if (stopped != null) {
         SecondaryAction({
             stopped = null
+            motion.start()
             session?.start()
         }) { Text(stringResource(R.string.live_restart)) }
     } else {

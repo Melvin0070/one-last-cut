@@ -2,7 +2,6 @@ package com.onelastcut.app
 
 import android.os.Looper
 import java.io.File
-import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -11,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,7 +27,7 @@ class LiveMarkingTest {
     private val scope = CoroutineScope(SupervisorJob())
     private val input = TapeInput("1800", "1300", sampleSizeM)
 
-    @AfterTest
+    @After
     fun close() = scope.cancel()
 
     private fun studio() = StudioStore.open(app, scope)
@@ -35,7 +35,7 @@ class LiveMarkingTest {
     private fun approved() = runBlocking {
         val review = LiveTicket(
             "A", tapeOnly = true, consentAt = 1, input = input,
-            options = LivePlanning.solve(input), step = LiveStep.LAYOUT,
+            options = solveUnhurried(input), step = LiveStep.LAYOUT,
         ).select(0)
         assertNotNull(review?.decide(true))
     }
@@ -50,7 +50,7 @@ class LiveMarkingTest {
     }
 
     private fun reopen(): LiveOrders {
-        val model = LiveOrders(app, studio())
+        val model = unhurriedOrders(app, studio())
         model.settle()
         model.open(model.orders.single())
         model.settle()
@@ -123,6 +123,19 @@ class LiveMarkingTest {
         model.advance(1)
         model.settle()
         assertEquals(LiveStep.DONE, model.active?.step)
+    }
+
+    @Test
+    fun `a pause while a step is worked out keeps the order at the cloth check`() {
+        val model = reopened(approved().copy(point = 3))
+        model.confirm()
+        model.settle()
+        assertEquals(LiveStep.MARK to 3, model.active?.let { it.step to it.point })
+        model.advance(1)
+        model.pause(true)
+        model.pause(false)
+        model.settle()
+        assertEquals(LiveStep.CHECK to 3, model.active?.let { it.step to it.point })
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.onelastcut.app
 
 import android.app.Application
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -12,6 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.onelastcut.core.model.ChainStatus
 import com.onelastcut.core.model.ClothSizeOutcome
+import com.onelastcut.core.model.OrderId
 import com.onelastcut.vision.capture.CameraJpeg
 import java.io.File
 import java.io.IOException
@@ -20,6 +23,8 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -223,7 +228,9 @@ internal class TicketFiles(
     }
 
     /** Display only. Measure with [scan]. */
-    fun preview(ticket: LiveTicket): Bitmap {
+    fun preview(ticket: LiveTicket): Bitmap = Stages.time(Stage.PREVIEW) { decodePreview(ticket) }
+
+    private fun decodePreview(ticket: LiveTicket): Bitmap {
         val photo = checkNotNull(ticket.photo)
         val file = verified(ticket)
         val opts = bounds(file)
@@ -233,11 +240,14 @@ internal class TicketFiles(
         }
         opts.inJustDecodeBounds = false
         val raw = checkNotNull(BitmapFactory.decodeFile(file.path, opts))
+        if (photo.rotation == 0) return raw
         val rotation = Matrix().apply { postRotate(photo.rotation.toFloat()) }
-        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, rotation, true)
+        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, rotation, true).also { raw.recycle() }
     }
 
-    private fun still(ticket: LiveTicket): StillDecode {
+    private fun still(ticket: LiveTicket): StillDecode = Stages.time(Stage.STILL) { decodeStill(ticket) }
+
+    private fun decodeStill(ticket: LiveTicket): StillDecode {
         val file = verified(ticket)
         val size = bounds(file)
         if (size.outWidth !in 1..8192 || size.outHeight !in 1..8192) return StillDecode.Unreadable
@@ -316,8 +326,16 @@ internal class LiveOrders(
     private val studio: StudioStore,
     private val audit: PhotoAudit = StillAudit,
     private val checker: ClothChecker = ClothChecker(),
+    private val solve: suspend (TapeInput) -> List<LiveOption> = LivePlanning::solve,
+    private val heat: HeatGuard? = null,
 ) : AndroidViewModel(app) {
-    constructor(app: Application) : this(app, (app as OneLastCutApp).studio, checker = app.clothChecker)
+    constructor(app: Application) :
+        this(app, (app as OneLastCutApp).studio, checker = app.clothChecker, heat = app.heat)
+
+    val heatState: StateFlow<HeatState> = heat?.state ?: MutableStateFlow(HeatState())
+
+    /** How often a camera frame is judged now. */
+    fun frameIntervalNanos() = heat?.frameIntervalNanos ?: HeatGuard.FULL_RATE_NANOS
 
     private val setup = AtomicFile(File(app.noBackupFilesDir, "scan-table.json"))
     var table by mutableStateOf<ScanTable?>(null)
@@ -331,10 +349,47 @@ internal class LiveOrders(
         private set
     val logFailures get() = studio.logFailures
     val cards get() = studio.cards
-    var active by mutableStateOf<LiveTicket?>(null)
-        private set
+    private var shown by mutableStateOf<LiveTicket?>(null)
+    var active: LiveTicket?
+        get() = shown
+        private set(value) {
+            shown = value
+            studio.working = value?.takeUnless { it.practice }?.let { OrderId(it.id) }
+        }
     var preview by mutableStateOf<Bitmap?>(null)
         private set
+
+    /** The photo is only shown, and is on disk, so a hidden app does not keep it in memory. */
+    private val trims = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && !busy) preview = null
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+        @Deprecated("Replaced by onTrimMemory")
+        override fun onLowMemory() = Unit
+    }
+
+    override fun onCleared() {
+        getApplication<Application>().unregisterComponentCallbacks(trims)
+        studio.working = null
+    }
+
+    private fun reloadPreview() {
+        val item = active?.takeIf { it.photo != null && preview == null } ?: return
+        viewModelScope.launch {
+            // Without it the order still works: the picture is missing, as after a failed drawing.
+            val image = try {
+                withContext(Dispatchers.IO) { files.preview(item) }
+            } catch (_: IOException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            }
+            if (active?.id == item.id && active?.photo == item.photo && preview == null) preview = image
+        }
+    }
     var layouts by mutableStateOf(emptyMap<Int, List<Outline>>())
         private set
     var busy by mutableStateOf(false)
@@ -359,7 +414,9 @@ internal class LiveOrders(
         val item = active?.takeIf { it.approved != null && !it.practice } ?: return
         if (item.step != LiveStep.MARK && !(item.step == LiveStep.CHECK && item.disputed)) return
         runTask(R.string.recheck_error) {
-            val marking = withContext(Dispatchers.Default) { StudioMarker.marking(item) } ?: return@runTask
+            val marking = withContext(Dispatchers.Default) {
+                Stages.time(Stage.MARKING) { StudioMarker.marking(item) }
+            } ?: return@runTask
             val open = item.uncheckedCuts(marking)
             if (open.isNotEmpty()) recheck = RecheckSession(open)
         }
@@ -474,6 +531,7 @@ internal class LiveOrders(
     }
 
     init {
+        app.registerComponentCallbacks(trims)
         load()
     }
 
@@ -627,6 +685,7 @@ internal class LiveOrders(
     fun capture(image: CameraJpeg, shot: ShotRecord? = null) {
         val old = active?.takeIf { it.step == LiveStep.PHOTO } ?: return
         runTask(R.string.live_photo_error) {
+            checker.makeRoom()
             val next = withContext(Dispatchers.IO) { files.attach(old, image, shot) }
             var view: CheckedView? = null
             val (picture, result) = try {
@@ -647,6 +706,7 @@ internal class LiveOrders(
     fun scanAgain() {
         val item = active?.takeIf { it.step == LiveStep.CLOTH && it.photo != null } ?: return
         runTask(R.string.live_scan_error) {
+            checker.makeRoom()
             var view: CheckedView? = null
             val result = files.measure(item, table, audit) { view = it }
             val input = draft ?: item.input
@@ -679,6 +739,7 @@ internal class LiveOrders(
         commit(whole)
         if (seen == null || !checker.installed) saved()
         logScan(whole)
+        studio.logStages(whole, Stages.drain())
     }
 
     /** The tailor's word on one place where the model disagrees. It stays with the scan and the size shown. */
@@ -731,7 +792,8 @@ internal class LiveOrders(
         runTask(R.string.live_plan_error) {
             val draft = current.revise(LiveStep.SIZE).copy(input = input)
             commit(draft)
-            val solved = LivePlanning.solve(input)
+            val solved = Stages.timeSuspending(Stage.SOLVE) { solve(input) }
+            studio.logStages(draft, Stages.drain())
             val options = if (draft.basis == SizeBasis.ESTIMATE) solved.map { it.onEstimate() } else solved
             if (options.isEmpty()) {
                 error = R.string.live_sizes_error
@@ -801,15 +863,23 @@ internal class LiveOrders(
     }
     fun advance(delta: Int) {
         val item = active?.takeIf { it.step == LiveStep.MARK && it.approved != null && !it.disputed } ?: return
-        if (held(item)) return
-        val count = markingStepCount(item) ?: return
-        val to = item.point + delta
-        if (delta !in setOf(-1, 1) || to !in 0..count) return
-        if (to == count && !item.practice) {
-            val open = StudioMarker.marking(item)?.let(item::uncheckedCuts).orEmpty().map { it.piece }
-            if (open.isNotEmpty()) studio.logUnchecked(item, open)
+        if (delta !in setOf(-1, 1) || held(item)) return
+        val session = checkSession
+        runTask(R.string.live_save_error) {
+            val marking = withContext(Dispatchers.Default) {
+                Stages.time(Stage.MARKING) { StudioMarker.marking(item) }
+            } ?: return@runTask
+            // A pause since the tap asks for the cloth check again. This step must not carry the order past it.
+            if (session != checkSession) return@runTask
+            val count = marking.steps.size
+            val to = item.point + delta
+            if (to !in 0..count) return@runTask
+            if (to == count && !item.practice) {
+                val open = item.uncheckedCuts(marking).map { it.piece }
+                if (open.isNotEmpty()) studio.logUnchecked(item, open)
+            }
+            commit(if (to == count) item.copy(step = LiveStep.DONE) else item.copy(point = to))
         }
-        save(if (to == count) item.copy(step = LiveStep.DONE) else item.copy(point = to))
     }
     fun edit() {
         val item = active ?: return
@@ -846,6 +916,8 @@ internal class LiveOrders(
         if (value) {
             checkSession++
             active = active?.resume()
+        } else {
+            reloadPreview()
         }
     }
     fun home() {
@@ -862,6 +934,9 @@ internal class LiveOrders(
         }
     }
     private fun clearOrder() {
+        // Drawing and cards ran on the screen of this order, so what is left belongs to it.
+        val left = Stages.drain()
+        active?.let { studio.logStages(it, left) }
         draft = null
         recheck = null
         active = null

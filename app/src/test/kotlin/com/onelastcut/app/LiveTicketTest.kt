@@ -23,7 +23,7 @@ class LiveTicketTest {
         val input = TapeInput("1800", "1300", sampleSizeM, "6")
         val ticket = LiveTicket(
             "QA", input = input, step = LiveStep.LAYOUT, photo = OrderPhoto("test.jpg", 0, "test"),
-            options = LivePlanning.solve(input),
+            options = solveUnhurried(input),
         )
         assertNull(ticket.decide(true))
         assertNull(ticket.copy(options = ticket.options.map { it.copy(fit = null) }).select(0))

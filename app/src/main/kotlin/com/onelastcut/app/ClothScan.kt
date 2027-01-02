@@ -183,8 +183,8 @@ internal object ClothScanner {
         } finally {
             crop.recycle()
         }
-        val shape = ClassicMatSegmenter.segment(w, height, rgb, matPresent = true)
-            as? ClassicMatResult.Outline ?: return ClothScan(SCAN_UNCLEAR)
+        val read = Stages.time(Stage.COLOUR) { ClassicMatSegmenter.segment(w, height, rgb, matPresent = true) }
+        val shape = read as? ClassicMatResult.Outline ?: return ClothScan(SCAN_UNCLEAR)
         if (shape.outer.any { it.x.value !in 30.0..(w * 0.5 - 30) || it.y.value !in 30.0..(height * 0.5 - 30) }) {
             return ClothScan(SCAN_BARE)
         }

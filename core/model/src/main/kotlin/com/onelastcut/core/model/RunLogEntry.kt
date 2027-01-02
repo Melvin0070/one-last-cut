@@ -143,6 +143,27 @@ sealed interface LogEntry {
         val cause: String?,
     ) : LogEntry
 
+    /** The phone's heat moved the app one or more steps down, or one step back up (decision 0034). */
+    @Serializable
+    data class Heat(
+        override val time: Instant,
+        override val orderId: OrderId?,
+        override val captureId: CaptureId?,
+        val from: HeatStep,
+        val to: HeatStep,
+        val thermalStatus: Int?,
+        val thermalHeadroom: Double?,
+    ) : LogEntry
+
+    /** How long each stage took since the last such entry (decision 0034). Times only; no verdict depends on them. */
+    @Serializable
+    data class StageTimes(
+        override val time: Instant,
+        override val orderId: OrderId?,
+        override val captureId: CaptureId?,
+        val stages: List<StageTime>,
+    ) : LogEntry
+
     @Serializable
     data class Session(
         override val time: Instant,
@@ -153,6 +174,23 @@ sealed interface LogEntry {
         val thermalStatus: Int?,
     ) : LogEntry
 }
+
+/**
+ * What heat has turned down. `WARM` judges fewer camera frames and moves an encode one backend down the chain. `HOT`
+ * judges fewer still and runs no model. Neither shortens a search.
+ */
+@Serializable
+enum class HeatStep { NORMAL, WARM, HOT }
+
+/** [stage] is the name the stage has in a system trace, such as `OLC/solve`. */
+@Serializable
+data class StageTime(
+    val stage: String,
+    val runs: Int,
+    val medianMs: Double,
+    val p95Ms: Double,
+    val maxMs: Double,
+)
 
 /** The edge figures are null when the decoded mask was not snapped to the cloth edge. */
 @Serializable

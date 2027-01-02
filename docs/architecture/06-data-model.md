@@ -365,6 +365,8 @@ One row per record in `run_log_entry`, one JSON object per line when exported as
 | `BACKEND_SELFTEST` | `report_id`, `backends[]`, `chosen`, `reason` |
 | `CLOTH_SIZE` | `source`, `outcome` (`ESTIMATED`, `REFUSED`, `SWITCHED_TO_TAPE`, `CONFIRMED`), `cause`; a manual order only (decision 0026) |
 | `SESSION` | `event` (`START`, `STOP`), `build`, `report_id`, `thermal_status` |
+| `HEAT` (proposed 0034) | `from`, `to` (`NORMAL`, `WARM`, `HOT`), `thermal_status`, `thermal_headroom` |
+| `STAGE_TIMES` (proposed 0034) | `stages[]`: `stage`, `runs`, `median_ms`, `p95_ms`, `max_ms` |
 
 Example `SOLVE`:
 

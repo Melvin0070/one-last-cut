@@ -49,7 +49,13 @@ internal class ProbeViewModel(application: Application) : AndroidViewModel(appli
 }
 
 @Composable
-internal fun ProbeScreen(state: ProbeState, onRun: () -> Unit, onExport: (String) -> Unit, onBack: () -> Unit) {
+internal fun ProbeScreen(
+    state: ProbeState,
+    onRun: () -> Unit,
+    onExport: (String) -> Unit,
+    onBack: () -> Unit,
+    performance: (() -> Performance)? = null,
+) {
     Scaffold { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
@@ -60,6 +66,7 @@ internal fun ProbeScreen(state: ProbeState, onRun: () -> Unit, onExport: (String
                 ProbeState.Idle, ProbeState.Running -> Text(stringResource(R.string.probe_running))
                 is ProbeState.Ready -> ProbeBody(state.probe, onExport)
             }
+            if (performance != null) PerformanceReadout(performance)
             SecondaryAction(onRun) { Text(stringResource(R.string.probe_again)) }
             SecondaryAction(onBack) { Text(stringResource(R.string.story_back)) }
         }
